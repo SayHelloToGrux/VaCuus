@@ -1,9 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "VaCuusTestCompat.h"
 
 #include "VaCuusCommandBuffer.h"
 #include "VaCuusEngine.h"
@@ -310,10 +307,10 @@ bool FVaCuusGlassNonBlurRefusalTest::RunTest(const FString& Parameters)
 	// TWO elements with the same refused type: the VaCuus line must appear ONCE (latched
 	// per type), while RmlUi's own warning names each element (ElementEffects.cpp:155-167,
 	// routed through FVaCuusSystemInterface as a LogVaCuus warning).
-	AddExpectedMessagePlain(TEXT("filter type 'brightness' is not supported"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("Could not compile filter on element"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 2);
+	VaCuusExpectMessage(*this, TEXT("filter type 'brightness' is not supported"), ELogVerbosity::Warning,
+		1);
+	VaCuusExpectMessage(*this, TEXT("Could not compile filter on element"), ELogVerbosity::Warning,
+		2);
 
 	static const TCHAR* Source =
 		TEXT("<rml><head><style>")
@@ -892,7 +889,7 @@ bool FVaCuusGlassBackdropOpacityTest::RunTest(const FString& Parameters)
 	}
 
 	// `filter: opacity()` still comes through as "opacity" and is still refused.
-	AddExpectedMessagePlain(TEXT("filter type 'opacity' is not supported"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("filter type 'opacity' is not supported"), ELogVerbosity::Warning, 1);
 	TestTrue(TEXT("\"opacity\" (a stylesheet filter) is still refused"),
 		Recorder.CompileFilter("opacity", Rml::Dictionary{{"value", Rml::Variant(0.5f)}}) == Rml::CompiledFilterHandle(0));
 
@@ -900,4 +897,3 @@ bool FVaCuusGlassBackdropOpacityTest::RunTest(const FString& Parameters)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

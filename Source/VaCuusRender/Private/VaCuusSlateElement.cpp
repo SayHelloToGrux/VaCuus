@@ -1,8 +1,5 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: not built there -- the screen Slate host, glass, UE materials in documents and the demos are UE5-only (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
 #include "VaCuusSlateElement.h"
 
 #include "VaCuusCommandBuffer.h"
@@ -10,13 +7,16 @@
 #include "VaCuusStats.h"
 #include "VaCuusUIShaders.h"
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "RenderUtils.h"
+#else
 #include "GlobalRenderResources.h"
+#endif
 #include "PipelineStateCache.h"
-#include "RHIResourceUtils.h"
 #include "RHIStaticStates.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
-#include "ScreenPass.h"
+#include "VaCuusScreenPassCompat.h"
 
 /**
  * Exp-GLASS-BACKBUFFER-SRV's runtime switch. The engine's own Slate blur binds the very
@@ -104,6 +104,28 @@ void FVaCuusSlateElement::ReleaseResources_RenderThread()
 	GlassHalfRT[1].SafeRelease();
 }
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+void FVaCuusSlateElement::DrawRenderThread(FRHICommandListImmediate& RHICmdList, const void* InWindowBackBuffer)
+{
+	// SlateRHIRenderingPolicy passes the address of FSlateBackBuffer's texture ref,
+	// after ending its pass. Finish our graph before Slate starts drawing again.
+	const FTexture2DRHIRef& BackBuffer = *static_cast<const FTexture2DRHIRef*>(InWindowBackBuffer);
+	if (!BackBuffer.IsValid())
+	{
+		return;
+	}
+
+	FRDGBuilder GraphBuilder(RHICmdList);
+	FVaCuusDrawPassInputs Inputs;
+	Inputs.OutputTexture = RegisterExternalTexture(GraphBuilder, BackBuffer, TEXT("VaCuusSlateBackBuffer"));
+	Inputs.SceneViewRect = FIntRect(FIntPoint::ZeroValue, BackBuffer->GetSizeXY());
+	// A float backbuffer can be SDR. Use the widget's game-thread HDR mirror.
+	Draw_RenderThread(GraphBuilder, Inputs);
+	GraphBuilder.SetTextureAccessFinal(Inputs.OutputTexture, ERHIAccess::RTV);
+	GraphBuilder.Execute();
+}
+#endif
+
 void FVaCuusSlateElement::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVaCuusDrawPassInputs& Inputs)
 {
 	// Engine-version seam (VaCuusEngineCompat.h hotspot 1): every FDrawPassInputs
@@ -115,6 +137,17 @@ void FVaCuusSlateElement::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVa
 
 	if (PendingBuffers.Num() > 0)
 	{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		// Replay writes into a persistent texture before this graph registers it.
+		// The legacy graph cannot defer its first external texture barrier.
+		for (int32 Index = 0; Index < PendingBuffers.Num() - 1; ++Index)
+		{
+			Replayer.ConsumeResources(GraphBuilder.RHICmdList, *PendingBuffers[Index]);
+		}
+		Replayer.EnsureOutputRT(GraphBuilder.RHICmdList, PendingBuffers.Last()->ViewSize);
+		Replayer.Replay(GraphBuilder.RHICmdList, *PendingBuffers.Last());
+		PendingBuffers.Reset();
+#else
 		// 1. Setup-time (graph build): make sure the persistent RT exists at
 		// the newest buffer's size NOW — RegisterExternalTexture below needs
 		// the RHI texture, and the replay pass lambda runs too late for that.
@@ -170,6 +203,7 @@ void FVaCuusSlateElement::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVa
 		// MoveTemp above leaves the member in a valid-but-unspecified state;
 		// make it definitively empty.
 		PendingBuffers.Reset();
+#endif
 	}
 
 	FRHITexture* OutputRT = Replayer.GetOutputRT();
@@ -211,8 +245,12 @@ void FVaCuusSlateElement::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVa
 	// (RenderGraphResources.h:110) resolves to the SRVMask that Replay's last Transition
 	// tracked (RHICommandList.cpp:2128-2132). Registered here and nowhere else in the
 	// graph, so the early return that would drop the flag never fires (RenderGraphUtils.h:273-276).
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	FRDGTextureRef UITexture = RegisterExternalTexture(GraphBuilder, OutputRT, TEXT("VaCuusUIRT"));
+#else
 	FRDGTextureRef UITexture = RegisterExternalTexture(GraphBuilder, OutputRT, TEXT("VaCuusUIRT"),
 		ERDGTextureFlags::ForceImmediateFirstBarrier);
+#endif
 
 	// DestRect is window-space; the elements texture may host the window at an
 	// offset (same convention as the Slate post-process blur pass).
@@ -346,8 +384,9 @@ static void AddBlurPass(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, 
 	FVaCuusBlurPS::FParameters* Parameters = GraphBuilder.AllocParameters<FVaCuusBlurPS::FParameters>();
 	Parameters->BlurTexture = Source;
 	Parameters->BlurSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-	Parameters->BufferSizeAndDirection = FVector4f(InputParameters.ExtentInverse, Direction);
-	Parameters->UVBounds = FVector4f(InputParameters.UVViewportBilinearMin, InputParameters.UVViewportBilinearMax);
+	Parameters->BufferSizeAndDirection = FVector4f(InputParameters.ExtentInverse.X, InputParameters.ExtentInverse.Y, Direction.X, Direction.Y);
+	Parameters->UVBounds = FVector4f(InputParameters.UVViewportBilinearMin.X, InputParameters.UVViewportBilinearMin.Y,
+		InputParameters.UVViewportBilinearMax.X, InputParameters.UVViewportBilinearMax.Y);
 	Parameters->RenderTargets[0] = FRenderTargetBinding(Dest, ERenderTargetLoadAction::ELoad);
 	FillBlurWeights(Parameters, Sigma);
 
@@ -479,21 +518,21 @@ void FVaCuusSlateElement::RefreshGlassDrawResources(FRHICommandList& RHICmdList)
 		}
 
 		const TConstArrayView<FVaCuusVertex> VertexView = Entry.MaskGeometry.IsValid()
-			? MakeConstArrayView(Entry.MaskGeometry->Vertices.GetData(), Entry.MaskGeometry->Vertices.Num())
-			: MakeConstArrayView(QuadVertices.GetData(), QuadVertices.Num());
+			? MakeArrayView(Entry.MaskGeometry->Vertices.GetData(), Entry.MaskGeometry->Vertices.Num())
+			: MakeArrayView(QuadVertices.GetData(), QuadVertices.Num());
 		const TConstArrayView<int32> IndexView = Entry.MaskGeometry.IsValid()
-			? MakeConstArrayView(Entry.MaskGeometry->Indices.GetData(), Entry.MaskGeometry->Indices.Num())
-			: MakeConstArrayView(QuadIndices.GetData(), QuadIndices.Num());
+			? MakeArrayView(Entry.MaskGeometry->Indices.GetData(), Entry.MaskGeometry->Indices.Num())
+			: MakeArrayView(QuadIndices.GetData(), QuadIndices.Num());
 
 		if (VertexView.Num() == 0 || IndexView.Num() < 3)
 		{
 			continue; // Keep the (empty) slot so GlassDraws stays parallel to the entries.
 		}
 
-		Draw.VB = UE::RHIResourceUtils::CreateVertexBufferFromArray<FVaCuusVertex>(
-			RHICmdList, TEXT("VaCuusGlassVB"), EBufferUsageFlags::Static, VertexView);
-		Draw.IB = UE::RHIResourceUtils::CreateIndexBufferFromArray<int32>(
-			RHICmdList, TEXT("VaCuusGlassIB"), EBufferUsageFlags::Static, IndexView);
+		Draw.VB = VaCuusRHI::CreateVertexBufferFromArray<FVaCuusVertex>(
+			RHICmdList, TEXT("VaCuusGlassVB"), VertexView);
+		Draw.IB = VaCuusRHI::CreateIndexBufferFromArray<int32>(
+			RHICmdList, TEXT("VaCuusGlassIB"), IndexView);
 		Draw.NumVertices = VertexView.Num();
 		Draw.NumIndices = IndexView.Num();
 
@@ -572,16 +611,16 @@ void FVaCuusSlateElement::AddGlassPasses(FRDGBuilder& GraphBuilder, const FVaCuu
 	const EPixelFormat HalfFormat = OutputTexture->Desc.Format;
 	for (FTextureRHIRef& RT : GlassHalfRT)
 	{
-		if (!RT.IsValid() || RT->GetSizeXY() != NeededExtent || RT->GetFormat() != HalfFormat)
+		if (!RT.IsValid() || VaCuusRHI::GetSizeXY(RT) != NeededExtent || RT->GetFormat() != HalfFormat)
 		{
 			const FRHITextureCreateDesc Desc =
 				FRHITextureCreateDesc::Create2D(TEXT("VaCuusGlassHalfRT"), NeededExtent, HalfFormat)
-					.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
+					.SetFlags(VaCuusTexCreate::RenderTargetable | VaCuusTexCreate::ShaderResource)
 					.SetClearValue(FClearValueBinding::Transparent)
 					// Invariant: outside the glass passes both RTs sit in SRVMask —
 					// consistent with RDG's external-texture default, like the UI RT.
 					.SetInitialState(ERHIAccess::SRVMask);
-			RT = GraphBuilder.RHICmdList.CreateTexture(Desc);
+			RT = VaCuusRHI::CreateTexture(GraphBuilder.RHICmdList, Desc);
 		}
 	}
 	FRDGTextureRef HalfA = RegisterExternalTexture(GraphBuilder, GlassHalfRT[0], TEXT("VaCuusGlassHalfA"));
@@ -602,7 +641,26 @@ void FVaCuusSlateElement::AddGlassPasses(FRDGBuilder& GraphBuilder, const FVaCuu
 			FRDGTextureDesc::Create2D(SampleBounds.Size(), HalfFormat, FClearValueBinding::Black,
 				TexCreate_RenderTargetable | TexCreate_ShaderResource),
 			TEXT("VaCuusGlassSceneCopy"));
-		AddCopyTexturePass(GraphBuilder, OutputTexture, SceneCopy, SampleBounds.Min, FIntPoint::ZeroValue, SampleBounds.Size());
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		// VulkanSwapChain.cpp creates native images with SAMPLED and TRANSFER_DST,
+		// so a sampleable swapchain can use a rectangle blit for the bounded copy.
+		if (bOutputSampleable && IsVulkanPlatform(GMaxRHIShaderPlatform))
+		{
+			FGlobalShaderMap* CopyShaders = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			TShaderMapRef<FScreenPassVS> CopyVS(CopyShaders);
+			TShaderMapRef<FVaCuusCompositePS> CopyPS(CopyShaders, FVaCuusCompositePS::FPermutationDomain());
+			FVaCuusCompositePS::FParameters* Copy = GraphBuilder.AllocParameters<FVaCuusCompositePS::FParameters>();
+			Copy->CompositeTexture = OutputTexture;
+			Copy->CompositeSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+			Copy->RenderTargets[0] = FRenderTargetBinding(SceneCopy, ERenderTargetLoadAction::ENoAction);
+			AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("VaCuusGlassSceneBlit"), FScreenPassViewInfo(),
+				FScreenPassTextureViewport(SceneCopy), FScreenPassTextureViewport(OutputTexture, SampleBounds), CopyVS, CopyPS, Copy);
+		}
+		else
+#endif
+		{
+			AddCopyTexturePass(GraphBuilder, OutputTexture, SceneCopy, SampleBounds.Min, FIntPoint::ZeroValue, SampleBounds.Size());
+		}
 		SceneSource = SceneCopy;
 		SourceShift = SampleBounds.Min;
 	}
@@ -678,7 +736,11 @@ void FVaCuusSlateElement::AddGlassPasses(FRDGBuilder& GraphBuilder, const FVaCuu
 
 			GraphBuilder.AddPass(RDG_EVENT_NAME("VaCuusGlassDraw"), PSParameters, ERDGPassFlags::Raster,
 				[PSParameters, VSParameters, GlassVertexShader, GlassPixelShader, Draw, DrawRect, OutputExtent](
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+					FRHICommandListImmediate& RHICmdList)
+#else
 					FRDGAsyncTask, FRHICommandList& RHICmdList)
+#endif
 				{
 					RHICmdList.SetViewport(0.0f, 0.0f, 0.0f, float(OutputExtent.X), float(OutputExtent.Y), 1.0f);
 					RHICmdList.SetScissorRect(
@@ -694,6 +756,10 @@ void FVaCuusSlateElement::AddGlassPasses(FRDGBuilder& GraphBuilder, const FVaCuu
 					GraphicsPSOInit.BoundShaderState.VertexShaderRHI = GlassVertexShader.GetVertexShader();
 					GraphicsPSOInit.BoundShaderState.PixelShaderRHI = GlassPixelShader.GetPixelShader();
 					GraphicsPSOInit.PrimitiveType = PT_TriangleList;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit);
+					SetShaderParameters(RHICmdList, GlassVertexShader, GlassVertexShader.GetVertexShader(), VSParameters);
+#else
 					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
 					{
@@ -701,6 +767,7 @@ void FVaCuusSlateElement::AddGlassPasses(FRDGBuilder& GraphBuilder, const FVaCuu
 						SetShaderParameters(BatchedParameters, GlassVertexShader, VSParameters);
 						RHICmdList.SetBatchedShaderParameters(GlassVertexShader.GetVertexShader(), BatchedParameters);
 					}
+#endif
 					SetShaderParameters(RHICmdList, GlassPixelShader, GlassPixelShader.GetPixelShader(), *PSParameters);
 
 					RHICmdList.SetStreamSource(0, Draw.VB, 0);
@@ -713,4 +780,3 @@ void FVaCuusSlateElement::AddGlassPasses(FRDGBuilder& GraphBuilder, const FVaCuu
 		}
 	}
 }
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

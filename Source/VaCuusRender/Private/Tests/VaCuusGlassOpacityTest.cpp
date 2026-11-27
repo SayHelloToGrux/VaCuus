@@ -1,8 +1,5 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
 #include "Misc/AutomationTest.h"
 
 #include "VaCuusCommandBuffer.h"
@@ -10,10 +7,18 @@
 #include "VaCuusRecordingRenderInterface.h"
 #include "VaCuusSlateElement.h"
 
+#include "VaCuusScreenPassCompat.h"
 #include "RHIGPUReadback.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "ImageUtils.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#endif
 
 #include <RmlUi/Core/Dictionary.h>
 #include <RmlUi/Core/Variant.h>
@@ -83,7 +88,8 @@ static TUniquePtr<FVaCuusCommandBuffer> RecordFrame(FVaCuusRecordingRenderInterf
 }
 
 /** Inverting the scene on an idle frame makes a stale scene/blur distinguishable in the readback. */
-static FFrameResult DrawAndRead(FRHICommandListImmediate& RHICmdList, FVaCuusSlateElement& Element, bool bInvertScene)
+static FFrameResult DrawAndRead(FRHICommandListImmediate& RHICmdList, FVaCuusSlateElement& Element, bool bInvertScene,
+	TArray<FColor>* Capture = nullptr)
 {
 	FFrameResult Result;
 	TArray<FColor> Checker;
@@ -98,13 +104,23 @@ static FFrameResult DrawAndRead(FRHICommandListImmediate& RHICmdList, FVaCuusSla
 	}
 
 	const FRHITextureCreateDesc SceneDesc = FRHITextureCreateDesc::Create2D(TEXT("VaCuusGlassOpacityScene"), ViewSize, PF_B8G8R8A8)
-		.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
+		.SetFlags(VaCuusTexCreate::RenderTargetable | VaCuusTexCreate::ShaderResource)
 		.SetInitialState(ERHIAccess::SRVMask);
-	FTextureRHIRef Scene = RHICmdList.CreateTexture(SceneDesc);
-	RHICmdList.UpdateTexture2D(Scene, 0,
+	FTextureRHIRef Scene = VaCuusRHI::CreateTexture(RHICmdList, SceneDesc);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	FTexture2DRHIRef UploadTarget = Scene->GetTexture2D();
+#else
+	FRHITexture* UploadTarget = Scene;
+#endif
+	RHICmdList.UpdateTexture2D(UploadTarget, 0,
 		FUpdateTextureRegion2D(0, 0, 0, 0, uint32(ViewSize.X), uint32(ViewSize.Y)),
 		uint32(ViewSize.X * sizeof(FColor)), reinterpret_cast<const uint8*>(Checker.GetData()));
 
+	FRHIGPUTextureReadback Readback(TEXT("VaCuusGlassOpacityReadback"));
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	Element.DrawRenderThread(RHICmdList, &UploadTarget);
+	Readback.EnqueueCopy(RHICmdList, Scene);
+#else
 	FRDGBuilder GraphBuilder(RHICmdList);
 	FRDGTextureRef Output = RegisterExternalTexture(GraphBuilder, Scene, TEXT("VaCuusGlassOpacityScene"));
 	FVaCuusDrawPassInputs Inputs;
@@ -114,20 +130,25 @@ static FFrameResult DrawAndRead(FRHICommandListImmediate& RHICmdList, FVaCuusSla
 	Inputs.ElementsMatrix = FMatrix44f::Identity;
 	Element.Draw_RenderThread(GraphBuilder, Inputs);
 
-	FRHIGPUTextureReadback Readback(TEXT("VaCuusGlassOpacityReadback"));
 	AddEnqueueCopyPass(GraphBuilder, &Readback, Output);
 	GraphBuilder.Execute();
-	RHICmdList.SubmitAndBlockUntilGPUIdle();
-	if (Readback.IsReady())
+#endif
+	VaCuusRHI::WaitForGPU(RHICmdList);
+	int32 RowPitchInPixels = 0;
+	if (const void* Data = VaCuusRHI::LockTextureReadback(RHICmdList, Readback, RowPitchInPixels))
 	{
-		int32 RowPitchInPixels = 0;
-		if (const void* Data = Readback.Lock(RowPitchInPixels))
+		const FColor* Pixels = static_cast<const FColor*>(Data);
+		Result.Pixel = Pixels[(ViewSize.Y / 2) * RowPitchInPixels + ViewSize.X / 2].G / 255.0f;
+		Result.bRead = true;
+		if (Capture)
 		{
-			const FColor* Pixels = static_cast<const FColor*>(Data);
-			Result.Pixel = Pixels[(ViewSize.Y / 2) * RowPitchInPixels + ViewSize.X / 2].G / 255.0f;
-			Result.bRead = true;
-			Readback.Unlock();
+			Capture->Reserve(ViewSize.X * ViewSize.Y);
+			for (int32 Y = 0; Y < ViewSize.Y; ++Y)
+			{
+				Capture->Append(Pixels + Y * RowPitchInPixels, ViewSize.X);
+			}
 		}
+		Readback.Unlock();
 	}
 	return Result;
 }
@@ -171,6 +192,11 @@ bool FVaCuusGlassOpacityGPUTest::RunTest(const FString& Parameters)
 	}
 
 	FCaseResult Results[NumCases];
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	FString EvidencePath;
+	FParse::Value(FCommandLine::Get(), TEXT("VaCuusGlassEvidence="), EvidencePath);
+	TArray<FColor> SharpPixels, BlurredPixels;
+#endif
 	ENQUEUE_RENDER_COMMAND(VaCuusGlassOpacityGPUCases)
 	([&](FRHICommandListImmediate& RHICmdList)
 		{
@@ -180,7 +206,12 @@ bool FVaCuusGlassOpacityGPUTest::RunTest(const FString& Parameters)
 			{
 				Element.SetPendingBuffer_RenderThread(RHICmdList, MoveTemp(Buffers[Index]));
 				const uint64 Before = Element.GetNumGlassFrames_RenderThread();
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+				TArray<FColor>* Capture = EvidencePath.IsEmpty() ? nullptr : Index == 0 ? &SharpPixels : Index == 4 ? &BlurredPixels : nullptr;
+				Results[Index].Published = DrawAndRead(RHICmdList, Element, false, Capture);
+#else
 				Results[Index].Published = DrawAndRead(RHICmdList, Element, false);
+#endif
 				Results[Index].Idle = DrawAndRead(RHICmdList, Element, true);
 				Results[Index].GlassFrames = Element.GetNumGlassFrames_RenderThread() - Before;
 			}
@@ -202,6 +233,21 @@ bool FVaCuusGlassOpacityGPUTest::RunTest(const FString& Parameters)
 	// every expected result back to the untouched scene.
 	const float FullBlur = Results[4].Published.Pixel;
 	TestTrue(TEXT("Full blur removes the checker detail"), FullBlur > 0.45f && FullBlur < 0.55f);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	if (!EvidencePath.IsEmpty())
+	{
+		TArray<FColor> Comparison;
+		Comparison.Reserve(2 * ViewSize.X * ViewSize.Y);
+		for (int32 Y = 0; Y < ViewSize.Y; ++Y)
+		{
+			Comparison.Append(SharpPixels.GetData() + Y * ViewSize.X, ViewSize.X);
+			Comparison.Append(BlurredPixels.GetData() + Y * ViewSize.X, ViewSize.X);
+		}
+		TArray<uint8> Png;
+		FImageUtils::CompressImageArray(2 * ViewSize.X, ViewSize.Y, Comparison, Png);
+		TestTrue(TEXT("The sharp and blurred scene capture was saved"), FFileHelper::SaveArrayToFile(Png, *EvidencePath));
+	}
+#endif
 	for (int32 Index = 0; Index < NumCases; ++Index)
 	{
 		const float Opacity = Opacities[Index];
@@ -224,4 +270,3 @@ bool FVaCuusGlassOpacityGPUTest::RunTest(const FString& Parameters)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

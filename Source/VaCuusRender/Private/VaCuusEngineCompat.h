@@ -4,12 +4,25 @@
 
 #include "CoreMinimal.h"
 #include "Misc/EngineVersionComparison.h"
+#include "VaCuusLegacyEngineCompat.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "MaterialShader.h"
 #include "RHICommandList.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/RenderingCommon.h"
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+struct FVaCuusDrawPassInputs
+{
+	class FRDGTexture* OutputTexture = nullptr;
+	FIntRect SceneViewRect;
+	FVector2D ElementsOffset = FVector2D::ZeroVector;
+	bool bOutputIsHDRDisplay = false;
+};
+#else
+using FVaCuusDrawPassInputs = ICustomSlateElement::FDrawPassInputs;
+#endif
 
 /**
  * THE ENGINE-VERSION SEAM (M6 spec §2(f)/§3.3). The four engine call sites judged
@@ -54,22 +67,20 @@ namespace VaCuusCompat
 // ViewRect for SceneViewRect, bIsHDR for bOutputIsHDRDisplay.
 // ---------------------------------------------------------------------------
 
-// UE 4.27: the screen Slate host (the only user of hotspots 1, 3 and 4) is not built there.
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 /** The Slate elements texture the element replays/composites into (5.8: `OutputTexture`, RenderingCommon.h:947). */
-inline FRDGTexture* GetOutputTexture(const ICustomSlateElement::FDrawPassInputs& Inputs)
+inline FRDGTexture* GetOutputTexture(const FVaCuusDrawPassInputs& Inputs)
 {
 	return Inputs.OutputTexture;
 }
 
 /** Scene view rect inside the output texture (5.8: `SceneViewRect`, RenderingCommon.h:948) — glass sampling bounds. */
-inline FIntRect GetSceneViewRect(const ICustomSlateElement::FDrawPassInputs& Inputs)
+inline FIntRect GetSceneViewRect(const FVaCuusDrawPassInputs& Inputs)
 {
 	return Inputs.SceneViewRect;
 }
 
 /** Window-to-elements-texture offset (5.8: `ElementsOffset`, RenderingCommon.h:950) — applied to every DestRect. */
-inline FVector2f GetElementsOffset(const ICustomSlateElement::FDrawPassInputs& Inputs)
+inline FVector2f GetElementsOffset(const FVaCuusDrawPassInputs& Inputs)
 {
 	return Inputs.ElementsOffset;
 }
@@ -80,11 +91,10 @@ inline FVector2f GetElementsOffset(const ICustomSlateElement::FDrawPassInputs& I
  * under HDR composite (SlateRHIRenderer.cpp:1068) — which is why glass gating also
  * has the game-thread r.HDR.EnableHDROutput mirror (SVaCuusWidget::OnPaint).
  */
-inline bool IsHDRDisplayOutput(const ICustomSlateElement::FDrawPassInputs& Inputs)
+inline bool IsHDRDisplayOutput(const FVaCuusDrawPassInputs& Inputs)
 {
 	return Inputs.bOutputIsHDRDisplay;
 }
-#endif
 
 // ---------------------------------------------------------------------------
 // HOTSPOT 2 — input pre-processor registration with a priority bucket.
@@ -178,13 +188,3 @@ inline void MakeCustomDrawElement(FSlateWindowElementList& ElementList, uint32 I
 }
 #endif
 } // namespace VaCuusCompat
-
-/**
- * HOTSPOT 1's type name, outside the namespace because override declarations use it.
- * An alias, not a wrapper struct: the virtual's signature must match the engine's
- * exactly for `override` to compile, and the alias IS the engine type — its value is
- * that a 5.6/5.7 rename/move of the struct is fixed by editing this one line.
- */
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-using FVaCuusDrawPassInputs = ICustomSlateElement::FDrawPassInputs;
-#endif

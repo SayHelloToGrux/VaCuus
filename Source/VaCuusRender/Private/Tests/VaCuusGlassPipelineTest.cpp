@@ -1,9 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "VaCuusTestCompat.h"
 
 #include "VaCuusCommandBuffer.h"
 #include "VaCuusEngine.h"
@@ -742,7 +739,7 @@ bool FVaCuusGlassCrossBufferSigmaTest::RunTest(const FString& Parameters)
 
 	// Frame 4: the handle is retired; a composite that still names it resolves nothing,
 	// produces no entry, and says so once.
-	AddExpectedMessagePlain(TEXT("no recorded sigma"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("no recorded sigma"), ELogVerbosity::Warning, 1);
 	Recorder.BeginFrame(GViewSize);
 	Recorder.SetScissorRegion(Rml::Rectanglei::FromCorners({30, 30}, {160, 160}));
 	RecordGlassComposite(Blur12);
@@ -823,7 +820,7 @@ bool FVaCuusGlassRetiredOpacityTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Frame 2: a same-buffer release still resolves"), Distiller.GetEntries().Num(), 1);
 
 	// Frame 3: the blur is live, the opacity is retired -- the warning once, and no entry.
-	AddExpectedMessagePlain(TEXT("no recorded sigma or opacity"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("no recorded sigma or opacity"), ELogVerbosity::Warning, 1);
 	Recorder.BeginFrame(GViewSize);
 	Recorder.SetScissorRegion(Rml::Rectanglei::FromCorners({20, 20}, {180, 180}));
 	RecordFadingGlass(Blur12, Half);
@@ -1254,4 +1251,3 @@ bool FVaCuusGlassBlurPlanTest::RunTest(const FString& Parameters)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

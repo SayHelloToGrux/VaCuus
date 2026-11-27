@@ -18,6 +18,12 @@ UE 4.27 and on an Oculus 4.27 fork.
   On 4.27 the replayer supplies a synthetic Slate-style scene view and binds both shader stages
   with 4.27's material parameter APIs. The same shader-pair lookup requests deferred compilations.
   `Tools/ue427_author_materials.py` recreates the demo and test materials under `Content/UE4`.
+- LDR backdrop blur through `backdrop-filter: blur(...)` in the screen renderer.
+  The 4.27 Slate callback builds and executes an RDG graph from the window's RHI texture.
+  A plugin vertex shader supplies the source and destination rectangles for copy, blur, and
+  composite passes. The custom drawer receives the full backbuffer bounds from 4.27 Slate.
+  The bounded-copy fallback uses a raster blit for sampleable Vulkan backbuffers because
+  4.27 Vulkan swapchain images do not carry transfer-source usage.
 - Development automation tests for the core, world-panel renderer, and editor live reload.
   The 4.27 harness matches quoted warning and error text through `AddExpectedError`. Its GPU
   probes use 4.27's texture-staging API and respect the mapped row pitch.
@@ -29,7 +35,6 @@ Each of these is compiled out whole on 4.x; UE5 builds them as before.
 - **The screen host**: `SVaCuusWidget`, the Slate custom element and `VaCuusSlateView`. They are built on
   UE5's RDG `ICustomSlateElement` pass. `UVaCuusWidget` (UMG) still exists on 4.27, so Blueprints see one
   type, but it shows a notice instead of a document. Use a world panel.
-- **Glass** (backdrop blur).
 - **JavaScript**. The `VaCuusJs` module stays in the descriptor but is empty (`VACUUS_WITH_JS=0` from its
   Build.cs). Model events from `data-event-*` attributes do not need it.
 - **Cook-time bundle packing** (BLAKE3, cook dependencies, `PreSave`/`OnCookEvent`). Documents are served
@@ -142,6 +147,13 @@ accept instead (for example a raw object pointer instead of `TObjectPtr`).
   - the `FontGlyph` member-count guard in `FontFaceHandleDefault.cpp` is C++20-only.
 
 ## Verification on 4.27
+
+- Full-port glass stage. All 23 glass tests passed on Win64 D3D11 with direct sampling
+  and with the bounded-copy path forced. The editor GPU capture
+  `.work/evidence/03-glass-checker.png` shows the sharp checker on the left and
+  its full-opacity blur on the right. The opacity probe also inverted the source
+  between publishes and verified the idle draw. Win64 editor and Quest arm64 builds
+  completed with zero errors and no new VaCuus warnings.
 
 - Full-port material stage. The Win64 editor and UEQuest Android arm64 game target built with
   zero errors and no new VaCuus warnings. All 25 targeted decorator, material-box, and registry

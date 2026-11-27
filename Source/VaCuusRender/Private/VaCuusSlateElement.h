@@ -7,6 +7,7 @@
 #include "VaCuusEngineCompat.h" // FVaCuusDrawPassInputs + the engine-version seam (M6 spec §2(f))
 #include "VaCuusFrameSink.h"
 #include "VaCuusGlassDistiller.h"
+#include "VaCuusLegacyRHICompat.h"
 #include "VaCuusReplayRenderer.h"
 
 #include "Rendering/RenderingCommon.h"
@@ -79,7 +80,12 @@ public:
 	//~ Begin ICustomSlateElement
 	// FVaCuusDrawPassInputs = the engine's FDrawPassInputs behind the version seam
 	// (VaCuusEngineCompat.h hotspot 1); field reads go through VaCuusCompat accessors.
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	virtual void DrawRenderThread(FRHICommandListImmediate& RHICmdList, const void* InWindowBackBuffer) override;
+	void Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVaCuusDrawPassInputs& Inputs);
+#else
 	virtual void Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVaCuusDrawPassInputs& Inputs) override;
+#endif
 	//~ End ICustomSlateElement
 
 	/**
@@ -118,8 +124,8 @@ private:
 	/** One glass entry's uploaded geometry: the mask copy, or a generated DrawRegion quad. */
 	struct FGlassDraw
 	{
-		FBufferRHIRef VB;
-		FBufferRHIRef IB;
+		VaCuusRHI::FVertexBufferRef VB;
+		VaCuusRHI::FIndexBufferRef IB;
 		int32 NumVertices = 0;
 		int32 NumIndices = 0;
 

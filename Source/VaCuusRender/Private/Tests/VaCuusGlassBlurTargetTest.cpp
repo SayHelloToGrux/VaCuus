@@ -1,13 +1,11 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
 #include "Misc/AutomationTest.h"
 
 #include "VaCuusDefines.h"
 #include "VaCuusUIShaders.h"
 
+#include "VaCuusScreenPassCompat.h"
 #include "RHIGPUReadback.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
@@ -48,10 +46,15 @@ static FCaseResult RunCase(FRHICommandListImmediate& RHICmdList, const TArray<ui
 		Bytes[Index * 4 + 3] = 255;
 	}
 	const FRHITextureCreateDesc SourceDesc = FRHITextureCreateDesc::Create2D(TEXT("VaCuusGlassBlurTargetSource"), SourceSize, PF_B8G8R8A8)
-												 .SetFlags(ETextureCreateFlags::ShaderResource)
+												 .SetFlags(VaCuusTexCreate::ShaderResource)
 												 .SetInitialState(ERHIAccess::SRVMask);
-	FTextureRHIRef SourceRHI = RHICmdList.CreateTexture(SourceDesc);
-	RHICmdList.UpdateTexture2D(SourceRHI, 0, FUpdateTextureRegion2D(0, 0, 0, 0, uint32(SourceSize.X), uint32(SourceSize.Y)),
+	FTextureRHIRef SourceRHI = VaCuusRHI::CreateTexture(RHICmdList, SourceDesc);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	FRHITexture2D* UploadTarget = SourceRHI->GetTexture2D();
+#else
+	FRHITexture* UploadTarget = SourceRHI;
+#endif
+	RHICmdList.UpdateTexture2D(UploadTarget, 0, FUpdateTextureRegion2D(0, 0, 0, 0, uint32(SourceSize.X), uint32(SourceSize.Y)),
 		uint32(SourceSize.X) * 4u, Bytes.GetData());
 
 	const VaCuusGlass::FBlurPlan Plan = VaCuusGlass::MakeBlurPlan(SourceSize, FVector2f(ViewSigma, ViewSigma));
@@ -76,30 +79,27 @@ static FCaseResult RunCase(FRHICommandListImmediate& RHICmdList, const TArray<ui
 	AddEnqueueCopyPass(GraphBuilder, &Readback, TargetA);
 	GraphBuilder.Execute();
 
-	RHICmdList.SubmitAndBlockUntilGPUIdle();
-	if (Readback.IsReady())
+	VaCuusRHI::WaitForGPU(RHICmdList);
+	int32 RowPitchInPixels = 0;
+	if (const void* Data = VaCuusRHI::LockTextureReadback(RHICmdList, Readback, RowPitchInPixels))
 	{
-		int32 RowPitchInPixels = 0;
-		if (const void* Data = Readback.Lock(RowPitchInPixels))
+		const FFloat16Color* Pixels16 = static_cast<const FFloat16Color*>(Data);
+		double Sum = 0.0;
+		Result.Min = TNumericLimits<float>::Max();
+		Result.Max = TNumericLimits<float>::Lowest();
+		for (int32 Y = 0; Y < Plan.TargetSize.Y; ++Y)
 		{
-			const FFloat16Color* Pixels16 = static_cast<const FFloat16Color*>(Data);
-			double Sum = 0.0;
-			Result.Min = TNumericLimits<float>::Max();
-			Result.Max = TNumericLimits<float>::Lowest();
-			for (int32 Y = 0; Y < Plan.TargetSize.Y; ++Y)
+			for (int32 X = 0; X < Plan.TargetSize.X; ++X)
 			{
-				for (int32 X = 0; X < Plan.TargetSize.X; ++X)
-				{
-					const float Value = Pixels16[Y * RowPitchInPixels + X].G.GetFloat();
-					Sum += Value;
-					Result.Min = FMath::Min(Result.Min, Value);
-					Result.Max = FMath::Max(Result.Max, Value);
-				}
+				const float Value = Pixels16[Y * RowPitchInPixels + X].G.GetFloat();
+				Sum += Value;
+				Result.Min = FMath::Min(Result.Min, Value);
+				Result.Max = FMath::Max(Result.Max, Value);
 			}
-			Result.Mean = float(Sum / double(Plan.TargetSize.X * Plan.TargetSize.Y));
-			Result.bRead = true;
-			Readback.Unlock();
 		}
+		Result.Mean = float(Sum / double(Plan.TargetSize.X * Plan.TargetSize.Y));
+		Result.bRead = true;
+		Readback.Unlock();
 	}
 	return Result;
 }
@@ -194,4 +194,3 @@ bool FVaCuusGlassBlurTargetGPUTest::RunTest(const FString& Parameters)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

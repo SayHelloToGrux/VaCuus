@@ -1,0 +1,16 @@
+// Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+
+// Address a source subrect without the renderer's private FViewInfo.
+float4 ScreenRectUVScaleBias;
+
+void MainScreenRectVS(
+	in uint VertexId : SV_VertexID,
+	out noperspective float4 UVAndScreenPos : TEXCOORD0,
+	out float4 Position : SV_POSITION)
+{
+	float2 UV = float2((VertexId << 1) & 2, VertexId & 2);
+	Position = float4(UV * float2(2, -2) + float2(-1, 1), 0, 1);
+	UVAndScreenPos = float4(UV * ScreenRectUVScaleBias.xy + ScreenRectUVScaleBias.zw, Position.xy);
+}
