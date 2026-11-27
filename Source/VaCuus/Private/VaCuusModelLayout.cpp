@@ -1,18 +1,27 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 
 #include "VaCuusModelLayout.h"
+#include "Misc/EngineVersionComparison.h"
 
 #include "VaCuusDefines.h"
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "UObject/AnsiStrProperty.h"
+#endif
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/Field.h"
 #include "UObject/SoftObjectPtr.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "UObject/UnrealType.h" // UE 4.27: FStrProperty lives here
+#else
 #include "UObject/StrProperty.h"
+#endif
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "UObject/Utf8StrProperty.h"
+#endif
 
 // Out of line only because TUniquePtr<FVaCuusModelLayout> needs the complete type to destroy
 // and the header declares the desc before the layout. All defaulted; the TUniquePtr member is
@@ -73,7 +82,7 @@ void FVaCuusModelArrayDesc::SyncCopy(void* DestValuePtr, const void* SrcValuePtr
 	// inners (PropertyStruct.cpp:114) and GetRawPtr advances by exactly it (UnrealType.h:4332).
 	if (Inner->HasAnyPropertyFlags(CPF_IsPlainOldData))
 	{
-		FMemory::Memcpy(DestHelper.GetRawPtr(0), SrcHelper.GetRawPtr(0), static_cast<size_t>(Num) * Inner->GetElementSize());
+		FMemory::Memcpy(DestHelper.GetRawPtr(0), SrcHelper.GetRawPtr(0), static_cast<size_t>(Num) * VaCuusGetElementSize(Inner));
 		return;
 	}
 
@@ -201,11 +210,18 @@ FString VaCuusModelLayoutPrivate::DescribeScalarValue(EVaCuusFieldKind Kind, con
 		case EVaCuusFieldKind::String:
 			return CastFieldChecked<FStrProperty>(Property)->GetPropertyValue(ValuePtr);
 
+// UE 4.27: FUtf8StrProperty / FAnsiStrProperty are UE5 types; the layout never assigns these kinds there.
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 		case EVaCuusFieldKind::Utf8String:
 			return FString(CastFieldChecked<FUtf8StrProperty>(Property)->GetPropertyValue(ValuePtr));
 
 		case EVaCuusFieldKind::AnsiString:
 			return FString(CastFieldChecked<FAnsiStrProperty>(Property)->GetPropertyValue(ValuePtr));
+#else
+		case EVaCuusFieldKind::Utf8String:
+		case EVaCuusFieldKind::AnsiString:
+			return FString();
+#endif
 
 		case EVaCuusFieldKind::Name:
 			return CastFieldChecked<FNameProperty>(Property)->GetPropertyValue(ValuePtr).ToString();
@@ -400,6 +416,7 @@ static bool ClassifyProperty(const FProperty* Property, EVaCuusFieldKind& OutKin
 	// Siblings of FStrProperty, not subclasses: three separate cast flags
 	// (ObjectMacros.h:361, 407, 408) generated from the same StrProperty.h.inl. Testing
 	// only FStrProperty drops them from the model with no diagnostic at all.
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	if (CastField<FUtf8StrProperty>(Property) != nullptr)
 	{
 		OutKind = EVaCuusFieldKind::Utf8String;
@@ -410,6 +427,7 @@ static bool ClassifyProperty(const FProperty* Property, EVaCuusFieldKind& OutKin
 		OutKind = EVaCuusFieldKind::AnsiString;
 		return true;
 	}
+#endif
 
 	if (CastField<FNameProperty>(Property) != nullptr)
 	{
@@ -598,7 +616,7 @@ void FVaCuusModelLayout::Build(const UScriptStruct* InStruct, TArray<const UScri
 
 	// Root build or element build? Decided by the stack rather than a flag: only the public
 	// constructor starts with an empty one.
-	const bool bRootBuild = BuildStack.IsEmpty();
+	const bool bRootBuild = (BuildStack.Num() == 0);
 
 	// STRONG, not raw. A native UScriptStruct is created with RF_MarkAsNative, which
 	// becomes EInternalObjectFlags::Native, which is one of the GC keep flags
@@ -641,10 +659,10 @@ void FVaCuusModelLayout::Build(const UScriptStruct* InStruct, TArray<const UScri
 	// before this the line pointed at "per-property lines" that a default log does not carry --
 	// the field report's lobby drew its raw {{Countdown}} template for an hour over it. Refusals
 	// need no list here: each already logged its own Warning or Error.
-	if (Fields.IsEmpty() && bRootBuild)
+	if ((Fields.Num() == 0) && bRootBuild)
 	{
 		FString Skipped;
-		if (!UnexposedNames.IsEmpty())
+		if (!(UnexposedNames.Num() == 0))
 		{
 			// Capped, so a forty-member struct still yields a readable line.
 			constexpr int32 MaxListed = 8;
@@ -926,11 +944,11 @@ void FVaCuusModelLayout::BuildLevel(const UScriptStruct* InStruct, const FString
 				// nothing, this milestone's signature failure. The element build suppressed
 				// its root-flavored "no property could be bound" line (see Build), so this
 				// Warning, naming the ARRAY property, is the one diagnostic.
-				if (Desc.ElementLayout->GetFields().IsEmpty())
+				if ((Desc.ElementLayout->GetFields().Num() == 0))
 				{
 					// The row's unexposed members are the likely reason, and its own build is an
 					// element build, which never says so itself.
-					const FString Unexposed = Desc.ElementLayout->GetUnexposedNames().IsEmpty()
+					const FString Unexposed = (Desc.ElementLayout->GetUnexposedNames().Num() == 0)
 						? FString()
 						: FString::Printf(TEXT(" (unexposed: %s)"), *FString::Join(Desc.ElementLayout->GetUnexposedNames(), TEXT(", ")));
 					UE_LOG(LogVaCuus, Warning,

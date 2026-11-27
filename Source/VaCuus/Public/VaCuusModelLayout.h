@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UObject/StrongObjectPtr.h"
+#include "VaCuusLegacyEngineCompat.h"
 
 class FArrayProperty;
 class FProperty;
@@ -507,7 +508,7 @@ private:
 	void BuildLevel(const UScriptStruct* InStruct, const FString& Prefix, int32 BaseOffset, int32 TopLevelNameIndex, int32 Depth,
 		TArray<const UScriptStruct*>& BuildStack);
 
-	TStrongObjectPtr<const UScriptStruct> Struct;
+	TVaCuusThreadSafeStrongPtr<const UScriptStruct> Struct; // TStrongObjectPtr on UE5; see VaCuusLegacyEngineCompat.h
 	TArray<FVaCuusModelField> Fields;
 	TArray<FString> TopLevelNames;
 

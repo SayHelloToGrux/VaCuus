@@ -1,4 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+// UE 4.27: JavaScript is not built there; VACUUS_WITH_JS comes from VaCuusJs.Build.cs (docs/ue4.27-port.md).
+#if VACUUS_WITH_JS
 
 #include "VaCuusJsScriptHost.h"
 
@@ -1097,3 +1099,4 @@ void FVaCuusJsScriptHost::RemoveUnresolvedAttributeListener(FVaCuusJsEventListen
 {
 	UnresolvedAttributeListeners.Remove(Listener);
 }
+#endif // VACUUS_WITH_JS

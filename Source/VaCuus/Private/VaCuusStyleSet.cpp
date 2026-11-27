@@ -1,17 +1,26 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 
 #include "VaCuusStyleSet.h"
+#include "Misc/EngineVersionComparison.h"
 
 #include "VaCuus.h"
 #include "VaCuusDefines.h"
 #include "VaCuusCoreCompat.h"
 #include "VaCuusUIThread.h"
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Engine/EngineTypes.h" // UE 4.27: EMaterialDomain
+#else
 #include "MaterialDomain.h"
+#endif
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "MaterialShared.h" // UE 4.27: FMaterialRenderProxy
+#else
 #include "Materials/MaterialRenderProxy.h"
+#endif
 #include "RenderCommandFence.h"
 #include "RenderingThread.h"
 #include "UObject/StrongObjectPtr.h"

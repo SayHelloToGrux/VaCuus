@@ -1,4 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+// UE 4.27: JavaScript is not built there; VACUUS_WITH_JS comes from VaCuusJs.Build.cs (docs/ue4.27-port.md).
+#if VACUUS_WITH_JS
 
 /*
  * Events over the DOM facade (M4 Task 5, spec 3.9 / 2(g)): the JS-backed
@@ -895,3 +897,4 @@ JSValue FVaCuusJsViewContext::DispatchEventThunk(JSContext* Ctx, JSValueConst Th
 	const bool bPropagating = Element->DispatchEvent(Type, Parameters);
 	return JS_NewBool(Ctx, bPropagating);
 }
+#endif // VACUUS_WITH_JS

@@ -351,7 +351,7 @@ private:
 	 * collected would leave a key that a freshly allocated struct could reuse -- and every
 	 * FProperty* below belongs to it.
 	 */
-	TStrongObjectPtr<const UScriptStruct> Struct;
+	TVaCuusThreadSafeStrongPtr<const UScriptStruct> Struct; // TStrongObjectPtr on UE5; see VaCuusLegacyEngineCompat.h
 
 	//~ Owned definitions. Raw pointers into these are handed to RmlUi, which owns nothing
 	//~ on the BindCustomDataVariable path, so the arrays must never reallocate their

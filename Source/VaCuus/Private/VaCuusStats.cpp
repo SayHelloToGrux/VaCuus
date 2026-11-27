@@ -1,6 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 
 #include "VaCuusStats.h"
+#include "Misc/EngineVersionComparison.h"
 
 #include "VaCuusDefines.h"
 
@@ -173,8 +174,16 @@ static FSummary Summarize(const TArray<double>& Samples)
 		Sum += Value;
 	}
 	Out.Avg = Sum / double(Out.Count);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	Out.P50 = Sorted[FMath::Clamp(FMath::CeilToInt(0.50 * Out.Count) - 1, 0, Out.Count - 1)];
+#else
 	Out.P50 = Sorted[FMath::Clamp(FMath::CeilToInt32(0.50 * Out.Count) - 1, 0, Out.Count - 1)];
+#endif
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	Out.P99 = Sorted[FMath::Clamp(FMath::CeilToInt(0.99 * Out.Count) - 1, 0, Out.Count - 1)];
+#else
 	Out.P99 = Sorted[FMath::Clamp(FMath::CeilToInt32(0.99 * Out.Count) - 1, 0, Out.Count - 1)];
+#endif
 	Out.Max = Sorted.Last();
 	return Out;
 }

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UObject/StrongObjectPtr.h"
+#include "VaCuusLegacyEngineCompat.h"
 
 class UScriptStruct;
 
@@ -137,7 +138,7 @@ private:
 	 * collectable object -- and DestroyStruct in the destructor needs the type to still
 	 * be there.
 	 */
-	TStrongObjectPtr<const UScriptStruct> Struct;
+	TVaCuusThreadSafeStrongPtr<const UScriptStruct> Struct; // TStrongObjectPtr on UE5; see VaCuusLegacyEngineCompat.h
 
 	/** Malloc'd, aligned to the type's MinAlignment. Owned. */
 	uint8* Data = nullptr;

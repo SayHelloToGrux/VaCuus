@@ -10,9 +10,12 @@
 #include "HAL/PlatformProperties.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "String/BytesToHex.h"
+#endif
 
 #if WITH_EDITOR
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "Cooker/CookDependency.h"
 // UE::Cook::FCookDependencyContext, complete (HashBundleTree below calls Update and
 // LogError on it). The 5.6 port: 5.8 forward-declares it in CookDependency.h:22 and
@@ -27,8 +30,11 @@
 #if __has_include("Cooker/CookDependencyContext.h")
 #include "Cooker/CookDependencyContext.h"
 #endif
+#endif
 #include "Interfaces/ITargetPlatform.h"
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "Serialization/CompactBinaryWriter.h"
+#endif
 #endif
 
 namespace VaCuusBundleFormat
@@ -236,9 +242,14 @@ bool ValidateEntries(const TArray<FVaCuusBundleEntry>& Entries, int64 PayloadSiz
 
 FString HashToHex(const FBlake3Hash& Hash)
 {
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// UE 4.27: no BytesToHex builder; the core helper gives the same digits.
+	return BytesToHex(Hash.Bytes, UE_ARRAY_COUNT(Hash.Bytes)).ToLower();
+#else
 	TStringBuilder<80> Builder;
 	UE::String::BytesToHexLower(Hash.GetBytes(), Builder);
 	return FString(Builder);
+#endif
 }
 }	 // namespace VaCuusBundleFormat
 
@@ -408,6 +419,7 @@ bool Pack(TArray<FSourceFile> Files, VaCuusBundleFormat::FCookedIndex& OutIndex,
 	// entry's offset/size fields (so "ab"+"c" cannot collide with "a"+"bc"), then the
 	// blob itself. Surfaced by vacuus.DumpBundle so the determinism observable
 	// persists into the field (spec M6 2(c)).
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	FBlake3 Hasher;
 	for (const FVaCuusBundleEntry& Entry : OutIndex.Entries)
 	{
@@ -421,11 +433,13 @@ bool Pack(TArray<FSourceFile> Files, VaCuusBundleFormat::FCookedIndex& OutIndex,
 		Hasher.Update(OutPayload.GetData(), OutPayload.Num());
 	}
 	OutIndex.ContentHash = Hasher.Finalize();
+#endif
 
 	return true;
 }
 }	 // namespace VaCuusBundlePack
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 namespace VaCuusBundleCook
 {
 /**
@@ -493,11 +507,14 @@ static void HashBundleTree(FCbFieldViewIterator Args, UE::Cook::FCookDependencyC
 	}
 }
 }	 // namespace VaCuusBundleCook
+#endif
 
 // At file scope, not inside the namespace: UE_COOK_DEPENDENCY_FUNCTION_CALL below
 // expands to the registration object's bare identifier, so the object must be
 // visible from UVaCuusBundle::OnCookEvent's (global) scope.
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 UE_COOK_DEPENDENCY_FUNCTION(VaCuusBundleTree, VaCuusBundleCook::HashBundleTree);
+#endif
 #endif	  // WITH_EDITOR
 
 void UVaCuusBundle::Serialize(FArchive& Ar)
@@ -535,9 +552,14 @@ void UVaCuusBundle::Serialize(FArchive& Ar)
 		// over the mapping flag (BulkData.h:133-138) -- and the feature resolves
 		// per cooking target, so a multi-platform cook diverges correctly (Win64
 		// maps, Linux/macOS inherit Generic's false and cook inline).
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		// UE 4.27: no SerializeWithFlags; the bundle is never cooked there (docs/ue4.27-port.md).
+		Payload.Serialize(Ar, this);
+#else
 		const bool bMapped = Ar.CookingTarget()->SupportsFeature(ETargetPlatformFeatures::MemoryMappedFiles);
 		Payload.SerializeWithFlags(Ar, this,
 			bMapped ? (BULKDATA_Force_NOT_InlinePayload | BULKDATA_MemoryMappedPayload) : BULKDATA_ForceInlinePayload);
+#endif
 #endif
 	}
 	else if (Ar.IsLoading())
@@ -559,6 +581,7 @@ void UVaCuusBundle::Serialize(FArchive& Ar)
 
 #if WITH_EDITOR
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 void UVaCuusBundle::PreSave(FObjectPreSaveContext SaveContext)
 {
 	Super::PreSave(SaveContext);
@@ -572,6 +595,7 @@ void UVaCuusBundle::PreSave(FObjectPreSaveContext SaveContext)
 		PackForCook();
 	}
 }
+#endif
 
 void UVaCuusBundle::PackForCook()
 {
@@ -612,6 +636,7 @@ void UVaCuusBundle::PackForCook()
 		VaCuusBundleConfig::ShouldPackPluginDemos() ? TEXT("; [VaCuus] bPackPluginDemos is on") : TEXT(""));
 }
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 void UVaCuusBundle::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
 {
 	// The cleanup half of the PreSave pack -- see the class comment for why this is
@@ -645,5 +670,6 @@ void UVaCuusBundle::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookE
 			UE::Cook::FCookDependency::Function(UE_COOK_DEPENDENCY_FUNCTION_CALL(VaCuusBundleTree), Args.Save()));
 	}
 }
+#endif
 
 #endif	  // WITH_EDITOR

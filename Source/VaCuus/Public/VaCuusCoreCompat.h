@@ -4,8 +4,10 @@
 
 #include "CoreMinimal.h"
 
-#include "DataDrivenShaderPlatformInfo.h"
 #include "Misc/EngineVersionComparison.h"
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "DataDrivenShaderPlatformInfo.h"
+#endif
 #include "RHIDefinitions.h"
 
 /**

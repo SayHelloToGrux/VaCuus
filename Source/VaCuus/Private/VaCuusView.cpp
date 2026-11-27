@@ -623,7 +623,7 @@ int32 UVaCuusView::DumpModel(FName ModelName)
 	if (NumDumped == 0)
 	{
 		UE_LOG(LogVaCuus, Display, TEXT("DumpModel: view %u has no model called '%s' (%d bound: %s)"), ViewId,
-			*ModelName.ToString(), Models.Num(), Models.IsEmpty() ? TEXT("none") : TEXT("see vacuus.DumpModel with no arguments"));
+			*ModelName.ToString(), Models.Num(), (Models.Num() == 0) ? TEXT("none") : TEXT("see vacuus.DumpModel with no arguments"));
 		return 0;
 	}
 

@@ -51,8 +51,9 @@ public:
 	 * as one string, RmlUi DecoratorShader.cpp:35). Builtin shader keys win over style
 	 * keys at the recorder, so registration refuses a key that shadows one.
 	 */
+	// Raw pointer, not TObjectPtr: UE 4.27's header tool does not know TObjectPtr, and both engines' tools accept this.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VaCuus")
-	TMap<FString, TObjectPtr<UMaterialInterface>> Materials;
+	TMap<FString, UMaterialInterface*> Materials;
 };
 
 /**

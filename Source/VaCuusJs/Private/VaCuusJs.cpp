@@ -1,4 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+// UE 4.27: JavaScript is not built there; VACUUS_WITH_JS comes from VaCuusJs.Build.cs (docs/ue4.27-port.md).
+#if VACUUS_WITH_JS
 
 #include "VaCuusJs.h"
 
@@ -43,3 +45,7 @@ void FVaCuusJsModule::ShutdownModule()
 }
 
 IMPLEMENT_MODULE(FVaCuusJsModule, VaCuusJs)
+#else
+#include "Modules/ModuleManager.h"
+IMPLEMENT_MODULE(FDefaultModuleImpl, VaCuusJs)
+#endif // VACUUS_WITH_JS

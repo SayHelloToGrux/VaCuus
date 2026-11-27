@@ -262,7 +262,7 @@ int32 VaCuusTranslationVariable::ReleaseAll()
 	// RemoveView. A leftover means a context was destroyed without its view being removed, and
 	// the handles left behind point into freed DataModels -- exactly the shape of bug this
 	// ordering exists to prevent, so it is said out loud rather than quietly cleaned up.
-	if (!GStandaloneModels.IsEmpty())
+	if (!(GStandaloneModels.Num() == 0))
 	{
 		UE_LOG(LogVaCuus, Error,
 			TEXT("%d standalone translation model handle(s) outlived their views; RemoveView did not run for them"),

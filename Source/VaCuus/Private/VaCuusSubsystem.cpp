@@ -1,6 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 
 #include "VaCuusSubsystem.h"
+#include "Misc/EngineVersionComparison.h"
 
 #include "VaCuus.h"
 #include "VaCuusBoundModel.h"
@@ -99,16 +100,18 @@ void UVaCuusSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		});
 
 	bInitialized = true;
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	SetTickableTickType(GetTickableTickType());
+#endif // UE 4.27 asks GetTickableTickType()/IsTickable() every frame instead
 }
 
 void UVaCuusSubsystem::Deinitialize()
 {
 	// This instance's views go away; the UI thread does not. Another PIE client's
 	// subsystem may still be driving it, and the module owns its lifetime anyway.
-	for (TObjectPtr<UVaCuusView>& View : Views)
+	for (UVaCuusView*& View : Views)
 	{
-		if (UVaCuusView* ViewPtr = View.Get())
+		if (UVaCuusView* ViewPtr = View)
 		{
 			if (FVaCuusUIThread* UIThread = GetUIThread())
 			{
@@ -125,7 +128,9 @@ void UVaCuusSubsystem::Deinitialize()
 	FVaCuusTranslationRegistry::OnTableChanged().Remove(TranslationChangedHandle);
 	TranslationChangedHandle.Reset();
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	SetTickableTickType(ETickableTickType::Never);
+#endif
 	bInitialized = false;
 
 	Super::Deinitialize();
@@ -147,9 +152,9 @@ void UVaCuusSubsystem::Tick(float DeltaTime)
 	// Turns any load result the UI thread published into a game-thread broadcast. Polling is NOT part of the
 	// frame-pump hand-over below and runs every tick whether or not a game owns the publish: a load result the
 	// game never hears about is a load result that never happened.
-	for (TObjectPtr<UVaCuusView>& View : Views)
+	for (UVaCuusView*& View : Views)
 	{
-		if (UVaCuusView* ViewPtr = View.Get())
+		if (UVaCuusView* ViewPtr = View)
 		{
 			ViewPtr->PollStatus();
 		}
@@ -235,9 +240,9 @@ void UVaCuusSubsystem::PublishAndPulse()
 	//
 	// From Tick() this now runs after FVaCuusWriteRouter::DrainGameThread() rather than before it, so a model
 	// the game writes from an OnModelWrite handler reaches the UI in the same frame instead of the next one.
-	for (TObjectPtr<UVaCuusView>& View : Views)
+	for (UVaCuusView*& View : Views)
 	{
-		if (UVaCuusView* ViewPtr = View.Get())
+		if (UVaCuusView* ViewPtr = View)
 		{
 			ViewPtr->PublishModelUpdates();
 		}
@@ -419,6 +424,15 @@ int32 UVaCuusSubsystem::SetTranslationTableFromStringTable(UStringTable* StringT
 	}
 
 	TMap<FString, FString> Table;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// UE 4.27: string tables enumerate plain FString keys, and FromStringTable takes one.
+	Source->EnumerateSourceStrings(
+		[&Table, TableId](const FString& Key, const FString& /*SourceString*/) -> bool
+		{
+			Table.Add(Key, FText::FromStringTable(TableId, Key).ToString());
+			return true;
+		});
+#else
 	Source->EnumerateKeysAndSourceStrings(
 		[&Table, TableId](const FTextKey& Key, const FString& /*SourceString*/) -> bool
 		{
@@ -429,8 +443,9 @@ int32 UVaCuusSubsystem::SetTranslationTableFromStringTable(UStringTable* StringT
 			Table.Add(Key.ToString(), FText::FromStringTable(TableId, Key).ToString());
 			return true;
 		});
+#endif
 
-	if (Table.IsEmpty())
+	if ((Table.Num() == 0))
 	{
 		UE_LOG(LogVaCuus, Warning,
 			TEXT("String table '%s' enumerated 0 entries; publishing it would REPLACE the live table with an empty one, ")
@@ -545,9 +560,9 @@ int32 UVaCuusSubsystem::ReloadAllDocuments()
 	check(IsInGameThread());
 
 	int32 NumReloaded = 0;
-	for (const TObjectPtr<UVaCuusView>& View : Views)
+	for (UVaCuusView* View : Views)
 	{
-		if (UVaCuusView* ViewPtr = View.Get())
+		if (UVaCuusView* ViewPtr = View)
 		{
 			NumReloaded += ViewPtr->ReloadDocument() ? 1 : 0;
 		}
@@ -584,9 +599,9 @@ int32 UVaCuusSubsystem::DumpModels(uint32 ViewId, FName ModelName)
 			continue;
 		}
 
-		for (const TObjectPtr<UVaCuusView>& View : Subsystem->Views)
+		for (UVaCuusView* View : Subsystem->Views)
 		{
-			UVaCuusView* ViewPtr = View.Get();
+			UVaCuusView* ViewPtr = View;
 			if (ViewPtr == nullptr || (ViewId != 0 && ViewPtr->GetViewId() != ViewId))
 			{
 				continue;
@@ -650,9 +665,9 @@ int32 UVaCuusSubsystem::NotifyStructPreRecompile(const UScriptStruct* ChangedStr
 				continue;
 			}
 
-			for (const TObjectPtr<UVaCuusView>& View : Subsystem->Views)
+			for (UVaCuusView* View : Subsystem->Views)
 			{
-				if (UVaCuusView* ViewPtr = View.Get())
+				if (UVaCuusView* ViewPtr = View)
 				{
 					ViewPtr->RefuseModelsForStructRecompile(ChangedStruct, Condemned);
 				}
@@ -660,7 +675,7 @@ int32 UVaCuusSubsystem::NotifyStructPreRecompile(const UScriptStruct* ChangedStr
 		}
 	}
 
-	if (Condemned.IsEmpty())
+	if ((Condemned.Num() == 0))
 	{
 		return 0;
 	}

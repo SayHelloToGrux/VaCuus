@@ -1,6 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 
 #include "VaCuusDataVariable.h"
+#include "Misc/EngineVersionComparison.h"
 
 #include "VaCuusDefines.h"
 #include "VaCuusModelShadow.h"
@@ -8,13 +9,21 @@
 #include "VaCuusUIThread.h"
 #include "VaCuusWriteRouter.h"
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "UObject/AnsiStrProperty.h"
+#endif
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "UObject/UnrealType.h" // UE 4.27: FStrProperty lives here
+#else
 #include "UObject/StrProperty.h"
+#endif
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "UObject/Utf8StrProperty.h"
+#endif
 
 #include <RmlUi/Core/DataModelHandle.h>
 #include <RmlUi/Core/StringUtilities.h>
@@ -128,6 +137,8 @@ bool FVaCuusScalarDefinition::Get(void* InValuePtr, Rml::Variant& OutVariant)
 			OutVariant = ToRmlString(CastFieldChecked<FStrProperty>(Property)->GetPropertyValue(InValuePtr));
 			return true;
 
+// UE 4.27: FUtf8StrProperty / FAnsiStrProperty are UE5 types; the layout never assigns these kinds there.
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 		case EVaCuusFieldKind::Utf8String:
 		{
 			// ALREADY UTF-8: copied byte for byte rather than round-tripped through FString,
@@ -148,6 +159,11 @@ bool FVaCuusScalarDefinition::Get(void* InValuePtr, Rml::Variant& OutVariant)
 			OutVariant = ToRmlString(FString(*Value));
 			return true;
 		}
+#else
+		case EVaCuusFieldKind::Utf8String:
+		case EVaCuusFieldKind::AnsiString:
+			return false;
+#endif
 
 		case EVaCuusFieldKind::Name:
 			OutVariant = ToRmlString(CastFieldChecked<FNameProperty>(Property)->GetPropertyValue(InValuePtr).ToString());
@@ -714,7 +730,7 @@ FVaCuusModelDefinitions::FVaCuusModelDefinitions(const FVaCuusModelLayout& Layou
 			}
 
 			Underlying =
-				ArrayDefinitions.Add_GetRef(MakeUnique<FVaCuusArrayDefinition>(Desc->ArrayProperty, ElementDefinition, FieldPath))
+				ArrayDefinitions.Add_GetRef(::MakeUnique<FVaCuusArrayDefinition>(Desc->ArrayProperty, ElementDefinition, FieldPath))
 					.Get();
 		}
 		else
@@ -726,7 +742,7 @@ FVaCuusModelDefinitions::FVaCuusModelDefinitions(const FVaCuusModelLayout& Layou
 		// constructor copies it (DataVariable.cpp:134-136) -- so a wrapped array reads back
 		// as DataVariableType::Array without being told.
 		FVaCuusPropertyDefinition* PropertyDefinition =
-			PropertyDefinitions.Add_GetRef(MakeUnique<FVaCuusPropertyDefinition>(Field.Property, Underlying)).Get();
+			PropertyDefinitions.Add_GetRef(::MakeUnique<FVaCuusPropertyDefinition>(Field.Property, Underlying)).Get();
 
 		if (Prefix.IsEmpty())
 		{
@@ -899,7 +915,7 @@ void FVaCuusDefinitionRegistry::MarkStale(const UScriptStruct* RecompiledStruct,
 	// variants: a recompile deletes the FProperty*s under the pruned element set too.
 	for (const bool bPruned : {false, true})
 	{
-		if (TUniquePtr<FVaCuusModelDefinitions>* Existing = GDefinitionsByStruct.Find({RecompiledStruct, bPruned}))
+		if (TUniquePtr<FVaCuusModelDefinitions>* Existing = GDefinitionsByStruct.Find(TPair<const UScriptStruct*, bool>(RecompiledStruct, bPruned)))
 		{
 			(*Existing)->bStaleFromRecompile = true;
 			UE_LOG(LogVaCuus, Log,

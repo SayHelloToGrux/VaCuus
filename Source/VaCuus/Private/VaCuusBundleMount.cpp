@@ -1,6 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 
 #include "VaCuusBundleMount.h"
+#include "Misc/EngineVersionComparison.h"
 
 #include "VaCuusContentPaths.h"
 #include "VaCuusDefines.h"
@@ -209,7 +210,11 @@ bool FVaCuusBundleMountTable::MountBundle(UVaCuusBundle* Bundle)
 	Mount->BundleName = BundleName;
 	Mount->Provenance = Bundle->SourceNote;
 	Mount->ContentHashHex = VaCuusBundleFormat::HashToHex(CookedIndex.ContentHash);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	Mount->bMemoryMapped = false; // UE 4.27's FOwnedBulkDataPtr does not say; nothing on 4.27 mounts a bundle
+#else
 	Mount->bMemoryMapped = OwnedRegion.IsValid() && OwnedRegion->IsDataMemoryMapped();
+#endif
 	Mount->Base = Base;
 	Mount->PayloadSize = BulkSize;
 	Mount->Entries = CookedIndex.Entries;
@@ -568,8 +573,20 @@ static TAutoConsoleVariable<int32> CVarBundleEnable(
 	TEXT("BundleAssetPath) at game-instance init; the editor and uncooked -game mount nothing. 1: mount now (editor/PIE ")
 	TEXT("packs the loose DevUI tree on demand -- the cook parity check; cooked builds (re-)mount the configured ")
 	TEXT("bundle). 0: unmount everything (packaged Development then serves from the loose staged files -- A/B)."),
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	ECVF_Default);
+// UE 4.27: TAutoConsoleVariable has no delegate-taking constructor; bind the same handler right after.
+static struct FVaCuusBundleEnableBinder
+{
+	FVaCuusBundleEnableBinder()
+	{
+		CVarBundleEnable.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate::CreateStatic(&OnBundleEnableChanged));
+	}
+} GVaCuusBundleEnableBinder;
+#else
 	FConsoleVariableDelegate::CreateStatic(&OnBundleEnableChanged),
 	ECVF_Default);
+#endif
 
 /**
  * `vacuus.DumpBundle` (spec section 3.1): every record -- mounted or retained -- with

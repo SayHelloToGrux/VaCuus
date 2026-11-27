@@ -19,9 +19,23 @@ bool UVaCuusWorldSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 	return World && World->IsGameWorld();
 }
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+void UVaCuusWorldSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	if (UWorld* World = GetWorld())
+	{
+		World->OnWorldBeginPlay.AddWeakLambda(this, [this, World]() { OnWorldBeginPlay(*World); });
+	}
+}
+
+void UVaCuusWorldSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+#else
 void UVaCuusWorldSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
+#endif
 
 	UE_LOG(LogVaCuus, Log, TEXT("VaCuus world subsystem active (world: %s)"), *InWorld.GetName());
 }

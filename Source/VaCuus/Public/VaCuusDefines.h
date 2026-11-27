@@ -3,5 +3,6 @@
 #pragma once
 
 #include "Logging/LogMacros.h"
+#include "VaCuusLegacyEngineCompat.h"
 
 VACUUS_API DECLARE_LOG_CATEGORY_EXTERN(LogVaCuus, Log, All);

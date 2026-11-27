@@ -12,7 +12,11 @@
 // FPlatformProperties::IniPlatformName (Core), both for the one-shot platform log below.
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformProperties.h"
+#include "Misc/EngineVersionComparison.h"
+#include "Misc/App.h"
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "Null/NullPlatformApplicationMisc.h"
+#endif
 
 // Types.h FIRST, and this is not include hygiene for its own sake: TextInputHandler.h has
 // ZERO #includes of its own yet uses RMLUICORE_API and NonCopyMoveable, so it only compiles
@@ -27,6 +31,16 @@
 #include <RmlUi/Core/StringUtilities.h>
 #include <RmlUi/Core/TextInputContext.h>
 #include <RmlUi/Core/TextInputHandler.h>
+
+// UE 4.27: no FNullPlatformApplicationMisc; a process that can never render is the null-application case there.
+static bool VaCuusTextInputPrivate_IsUsingNullApplication()
+{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	return !FApp::CanEverRender();
+#else
+	return FNullPlatformApplicationMisc::IsUsingNullApplication();
+#endif
+}
 
 namespace VaCuusTextInput
 {
@@ -1045,7 +1059,7 @@ void FVaCuusImeHandler::UpdateSurface(const FVaCuusImeSurface& InSurface)
 	if (!bLoggedPlatformSupport)
 	{
 		bLoggedPlatformSupport = true;
-		if (InSurface.TextInputMethodSystem == nullptr && FNullPlatformApplicationMisc::IsUsingNullApplication())
+		if (InSurface.TextInputMethodSystem == nullptr && VaCuusTextInputPrivate_IsUsingNullApplication())
 		{
 			// OFFSCREEN IS NOT A PLATFORM GAP (bead VaCuus-w87.10). -RenderOffScreen swaps the
 			// platform application for the null one (WindowsPlatformApplicationMisc.cpp:171-176,

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/EngineVersionComparison.h"
 #include "UObject/ObjectMacros.h"
 
 #include "VaCuusJsValue.generated.h"
@@ -46,8 +47,17 @@ struct VACUUS_API FVaCuusJsValue
 	UPROPERTY(BlueprintReadOnly, Category = "VaCuus")
 	bool bBool = false;
 
-	UPROPERTY(BlueprintReadOnly, Category = "VaCuus")
+	// Version-gated reflected member. UE 4.27's header tool strips a `#if` it cannot evaluate,
+	// but refuses a line that STARTS with a reflection macro inside one -- hence `public:` in front
+	// (a no-op in a struct). UE5's header tool evaluates the check itself. See docs/ue4.27-port.md.
+	// On UE 4.x the field is C++-only (4.27 Blueprint has no double); Blueprint reads the value
+	// through String, which MakeNumber also fills on UE 4.x.
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
 	double Number = 0.0;
+#else
+	public: UPROPERTY(BlueprintReadOnly, Category = "VaCuus")
+	double Number = 0.0;
+#endif
 
 	UPROPERTY(BlueprintReadOnly, Category = "VaCuus")
 	FString String;
@@ -70,6 +80,9 @@ struct VACUUS_API FVaCuusJsValue
 		FVaCuusJsValue Value;
 		Value.Kind = EVaCuusJsValueKind::Number;
 		Value.Number = InValue;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		Value.String = FString::SanitizeFloat(InValue, 0);
+#endif
 		return Value;
 	}
 

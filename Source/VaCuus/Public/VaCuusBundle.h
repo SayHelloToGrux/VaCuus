@@ -4,13 +4,29 @@
 
 #include "CoreMinimal.h"
 
+#include "Misc/EngineVersionComparison.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+// UE 4.27 has no BLAKE3. The content hash is only computed when a bundle is packed at cook time,
+// which the 4.27 build does not do (docs/ue4.27-port.md); this keeps the index type and its zero value.
+struct FBlake3Hash
+{
+	uint8 Bytes[32] = {};
+	uint8 (&GetBytes())[32] { return Bytes; }
+	const uint8 (&GetBytes() const)[32] { return Bytes; }
+};
+#else
 #include "Hash/Blake3.h"
+#endif
 #include "Serialization/BulkData.h"
 #include "UObject/Object.h"
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "UObject/ObjectSaveContext.h"
+#endif
 
 #if WITH_EDITOR
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "Cooker/CookEvents.h"
+#endif
 #endif
 
 #include "VaCuusBundle.generated.h"
@@ -219,9 +235,12 @@ public:
 	//~ Begin UObject
 	VACUUS_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
+	// UE 4.27: cook-time packing is UE5-only (the 4.27 build serves documents loose).
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	VACUUS_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	VACUUS_API virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
 	VACUUS_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& Context) override;
+#endif
 #endif
 	//~ End UObject
 

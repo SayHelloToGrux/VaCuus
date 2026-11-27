@@ -34,7 +34,13 @@ public:
 	//~ End USubsystem
 
 	//~ Begin UWorldSubsystem
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// UE 4.27's UWorldSubsystem has no OnWorldBeginPlay; Initialize subscribes to UWorld::OnWorldBeginPlay.
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	void OnWorldBeginPlay(UWorld& InWorld);
+#else
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+#endif
 	//~ End UWorldSubsystem
 
 	/** Adds a panel to the roster. Game thread; idempotent per component. */

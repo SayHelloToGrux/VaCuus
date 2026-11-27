@@ -8,7 +8,12 @@
 #include "VaCuusJsValue.h"
 #include "VaCuusViewStatus.h"
 
+#include "Misc/EngineVersionComparison.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "VaCuusLegacyEngineCompat.h" // TSpscQueue/TMpscQueue
+#else
 #include "Containers/SpscQueue.h"
+#endif
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 

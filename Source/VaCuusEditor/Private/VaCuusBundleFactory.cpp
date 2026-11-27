@@ -1,6 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 
 #include "VaCuusBundleFactory.h"
+#include "Misc/EngineVersionComparison.h"
 
 #include "VaCuusBundle.h"
 #include "VaCuusContentPaths.h"
@@ -91,9 +92,13 @@ static void CreateBundleAsset(const TArray<FString>& Args)
 		return;
 	}
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	const bool bSaved = UPackage::SavePackage(Package, Bundle, RF_Public | RF_Standalone, *Filename);
+#else
 	FSavePackageArgs SaveArgs;
 	SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
 	const bool bSaved = UPackage::SavePackage(Package, Bundle, *Filename, SaveArgs);
+#endif
 
 	UE_LOG(LogVaCuus, Display, TEXT("vacuus.Bundle.CreateAsset: %s '%s' (%s)"),
 		bSaved ? TEXT("saved") : TEXT("FAILED to save"), *PackagePath, *Filename);

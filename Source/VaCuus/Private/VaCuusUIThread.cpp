@@ -1409,7 +1409,7 @@ void FVaCuusUIThread::RunFrame()
 
 	// AFTER every view recorded, so each answer reads the tree this frame laid out. An empty
 	// array test on every frame nobody asked anything, which is all of them in a game.
-	if (!PendingBoundsQueries.IsEmpty())
+	if (!(PendingBoundsQueries.Num() == 0))
 	{
 		AnswerBoundsQueries(/*bShuttingDown=*/false);
 	}
@@ -2019,7 +2019,7 @@ void FVaCuusUIThread::DropModelForRecompile(uint32 ViewId, const TSharedPtr<FVaC
 		{
 			NumBoundModels.fetch_sub(1, std::memory_order_release);
 		}
-		if (ViewModels->IsEmpty())
+		if ((ViewModels->Num() == 0))
 		{
 			Models.Remove(ViewId);
 		}

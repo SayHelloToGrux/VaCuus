@@ -1,19 +1,28 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 
 #include "VaCuusModelSampler.h"
+#include "Misc/EngineVersionComparison.h"
 
 #include "VaCuusDefines.h"
 #include "VaCuusModelChannel.h"
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "UObject/AnsiStrProperty.h"
+#endif
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/SoftObjectPtr.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "UObject/UnrealType.h" // UE 4.27: FStrProperty lives here
+#else
 #include "UObject/StrProperty.h"
+#endif
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "UObject/Utf8StrProperty.h"
+#endif
 
 // UE_FORCEINLINE_HINT is 5.8's per-target-configurable FORCEINLINE (HAL/Platform.h:766-776):
 // it expands to FORCEINLINE unless the target defines UE_DEFINE_FORCEINLINE_HINT_TO_INLINE,
@@ -78,9 +87,15 @@ static int64 ReadEnumValue(const FProperty* Property, const void* InValuePtr)
  */
 static bool SoftPathsDiffer(const FSoftObjectPath& A, const FSoftObjectPath& B)
 {
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// UE 4.27: a soft path is an asset path FName plus a sub-path string.
+	return !A.GetAssetPathName().IsEqual(B.GetAssetPathName(), ENameCase::CaseSensitive)
+		|| !A.GetSubPathString().Equals(B.GetSubPathString(), ESearchCase::CaseSensitive);
+#else
 	return !A.GetAssetPath().GetPackageName().IsEqual(B.GetAssetPath().GetPackageName(), ENameCase::CaseSensitive)
 		|| !A.GetAssetPath().GetAssetName().IsEqual(B.GetAssetPath().GetAssetName(), ENameCase::CaseSensitive)
 		|| !A.GetSubPathUtf8String().Equals(B.GetSubPathUtf8String(), ESearchCase::CaseSensitive);
+#endif
 }
 
 /**
@@ -165,6 +180,8 @@ static bool HasValueChanged(EVaCuusFieldKind Kind, const FProperty* Property, co
 			return !StrProperty->GetPropertyValue(LiveValue).Equals(StrProperty->GetPropertyValue(ShadowValue), ESearchCase::CaseSensitive);
 		}
 
+// UE 4.27: FUtf8StrProperty / FAnsiStrProperty are UE5 types; the layout never assigns these kinds there.
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 		case EVaCuusFieldKind::Utf8String:
 		{
 			// Same trap, same fix: FUtf8String is the same template (UnrealString.h.inl is
@@ -178,6 +195,11 @@ static bool HasValueChanged(EVaCuusFieldKind Kind, const FProperty* Property, co
 			const FAnsiStrProperty* StrProperty = CastFieldChecked<FAnsiStrProperty>(Property);
 			return !StrProperty->GetPropertyValue(LiveValue).Equals(StrProperty->GetPropertyValue(ShadowValue), ESearchCase::CaseSensitive);
 		}
+#else
+		case EVaCuusFieldKind::Utf8String:
+		case EVaCuusFieldKind::AnsiString:
+			return false;
+#endif
 
 		case EVaCuusFieldKind::Name:
 		{

@@ -1,6 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 
 #include "VaCuusWriteRouter.h"
+#include "Misc/EngineVersionComparison.h"
 
 #include "VaCuusBoundModel.h"
 #include "VaCuusDefines.h"
@@ -9,14 +10,26 @@
 #include "VaCuusView.h"
 
 #include "Algo/AllOf.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "VaCuusLegacyEngineCompat.h" // TSpscQueue
+#else
 #include "Containers/SpscQueue.h"
+#endif
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "UObject/UnrealType.h" // UE 4.27: FStrProperty lives here
+#else
 #include "UObject/StrProperty.h"
+#endif
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "UObject/AnsiStrProperty.h"
+#endif
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "UObject/Utf8StrProperty.h"
+#endif
 
 namespace
 {
@@ -195,7 +208,11 @@ bool AttributeWrite(const void* InValuePtr, const FString& DiagnosticPath, FAttr
 
 			// Stride is exactly the inner's element size -- tail padding baked in for
 			// struct elements (FVaCuusModelArrayDesc::Inner's comment, PropertyStruct.cpp:114).
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+			const int32 Stride = Field.ArrayDesc->Inner->ElementSize; // UE 4.27: a public field, no accessor
+#else
 			const int32 Stride = Field.ArrayDesc->Inner->GetElementSize();
+#endif
 			const uint8* Start = Helper.GetRawPtr(0);
 			if (Ptr < Start || Ptr >= Start + static_cast<size_t>(Num) * Stride)
 			{
@@ -299,6 +316,8 @@ bool ReadScalarValue(EVaCuusFieldKind Kind, const FProperty* Property, const voi
 			OutValue = FVaCuusJsValue::MakeString(CastFieldChecked<FStrProperty>(Property)->GetPropertyValue(ValuePtr));
 			return true;
 
+// UE 4.27: FUtf8StrProperty / FAnsiStrProperty are UE5 types; the layout never assigns these kinds there.
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 		case EVaCuusFieldKind::Utf8String:
 			OutValue = FVaCuusJsValue::MakeString(FString(CastFieldChecked<FUtf8StrProperty>(Property)->GetPropertyValue(ValuePtr)));
 			return true;
@@ -306,6 +325,11 @@ bool ReadScalarValue(EVaCuusFieldKind Kind, const FProperty* Property, const voi
 		case EVaCuusFieldKind::AnsiString:
 			OutValue = FVaCuusJsValue::MakeString(FString(CastFieldChecked<FAnsiStrProperty>(Property)->GetPropertyValue(ValuePtr)));
 			return true;
+#else
+		case EVaCuusFieldKind::Utf8String:
+		case EVaCuusFieldKind::AnsiString:
+			return false;
+#endif
 
 		case EVaCuusFieldKind::Name:
 			OutValue = FVaCuusJsValue::MakeString(CastFieldChecked<FNameProperty>(Property)->GetPropertyValue(ValuePtr).ToString());
@@ -731,7 +755,7 @@ void FVaCuusWriteRouter::UnregisterGameView(uint32 ViewId)
 	// equivalent of the UI-side latches dying with the UI thread's registries, and what
 	// keeps the Warning per (model, path) meaningful per session rather than
 	// once-per-process-forever. Same thread as every other reader of the set.
-	if (GGameViews.IsEmpty())
+	if ((GGameViews.Num() == 0))
 	{
 		GZeroHandlerWarned.Empty();
 	}

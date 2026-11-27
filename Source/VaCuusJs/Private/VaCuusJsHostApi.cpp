@@ -1,4 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+// UE 4.27: JavaScript is not built there; VACUUS_WITH_JS comes from VaCuusJs.Build.cs (docs/ue4.27-port.md).
+#if VACUUS_WITH_JS
 
 /*
  * The `vacuus.*` host API (M4 Task 9, spec 3.11): emit, model().get(), the view
@@ -696,3 +698,4 @@ JSValue FVaCuusJsViewContext::ReleaseTexturesThunk(JSContext* Ctx, JSValueConst 
 	FVaCuusUIThread::ReleaseTexturesForView(Self->GetViewId(), FString());
 	return JS_UNDEFINED;
 }
+#endif // VACUUS_WITH_JS

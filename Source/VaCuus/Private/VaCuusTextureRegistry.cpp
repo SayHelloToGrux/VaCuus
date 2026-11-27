@@ -1,6 +1,8 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 
 #include "VaCuusTextureRegistry.h"
+#include "Misc/EngineVersionComparison.h"
+#include "Engine/TextureRenderTarget2D.h"
 
 #include "VaCuus.h"
 #include "VaCuusDefines.h"
@@ -129,8 +131,15 @@ void ResolveModes(const UTexture* Texture, EVaCuusTextureEncoding& Encoding, EVa
 
 	if (Encoding == EVaCuusTextureEncoding::Auto)
 	{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		// UE 4.27: IsSRGB/GetFormat live on UTextureRenderTarget2D, not on the base class.
+		const UTextureRenderTarget2D* RenderTarget2D = Cast<const UTextureRenderTarget2D>(Texture);
+		const bool bSamplerDecodes = RenderTarget2D ? RenderTarget2D->IsSRGB() : (Texture->SRGB != 0);
+		const bool bLinearFormat = RenderTarget2D && IsLinearValuedFormat(RenderTarget2D->GetFormat());
+#else
 		const bool bSamplerDecodes = RenderTarget ? RenderTarget->IsSRGB() : (Texture->SRGB != 0);
 		const bool bLinearFormat = RenderTarget && IsLinearValuedFormat(RenderTarget->GetFormat());
+#endif
 		Encoding = (bSamplerDecodes || bLinearFormat) ? EVaCuusTextureEncoding::EncodeFromLinear : EVaCuusTextureEncoding::Raw;
 	}
 

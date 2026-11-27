@@ -71,7 +71,7 @@ void ClipToPaintBox(const Rml::RenderBox* PaintBox, Rml::ColourbPremultiplied Co
 		{
 			Polygon.Add(Mesh.vertices[Mesh.indices[I + Corner]]);
 		}
-		for (size_t Edge = 0; Edge < Outline.vertices.size() && !Polygon.IsEmpty(); ++Edge)
+		for (size_t Edge = 0; Edge < Outline.vertices.size() && !(Polygon.Num() == 0); ++Edge)
 		{
 			const Rml::Vector2f A = Outline.vertices[Edge].position;
 			const Rml::Vector2f B = Outline.vertices[(Edge + 1) % Outline.vertices.size()].position;

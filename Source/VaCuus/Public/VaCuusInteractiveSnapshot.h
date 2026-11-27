@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "VaCuusLegacyEngineCompat.h"
 
 #include "GenericPlatform/ICursor.h"
 #include "Misc/EnumClassFlags.h"

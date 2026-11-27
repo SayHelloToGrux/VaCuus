@@ -1,4 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+// UE 4.27: JavaScript is not built there; VACUUS_WITH_JS comes from VaCuusJs.Build.cs (docs/ue4.27-port.md).
+#if VACUUS_WITH_JS
 
 /*
  * ES modules over the VFS (M4 Task 7, spec 3.7): the normalize/loader pair
@@ -284,3 +286,4 @@ JSValue FVaCuusJsViewContext::EvalModuleToPromise(const FString& Source, const F
 	}
 	return Ret;
 }
+#endif // VACUUS_WITH_JS

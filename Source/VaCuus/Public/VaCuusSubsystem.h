@@ -452,8 +452,9 @@ private:
 	void PublishAndPulse();
 
 	/** Views created by this game instance; dropped in Deinitialize(). */
+	// Raw pointer, not TObjectPtr: UE 4.27's header tool does not know TObjectPtr, and both engines' tools accept this.
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UVaCuusView>> Views;
+	TArray<UVaCuusView*> Views;
 
 	// How many callers hold TakeFramePump(). Non-zero means Tick() publishes nothing and pulses nothing, because
 	// the owner does it later in the frame. Ref-counted rather than a bool so one local player releasing does not
