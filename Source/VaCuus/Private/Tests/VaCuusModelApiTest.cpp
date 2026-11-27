@@ -1,9 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "VaCuusTestCompat.h"
 
 #include "VaCuus.h"
 #include "VaCuusEngine.h"
@@ -128,18 +125,14 @@ bool FVaCuusModelApiTest::RunTest(const FString& Parameters)
 
 	// EACH OF THESE IS AN ASSERTION, not a suppression: an expected message that never arrives
 	// fails the test. Occurrences 1, because each mistake below is made exactly once.
-	AddExpectedMessagePlain(TEXT("before anything was bound under that name"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/1);
-	AddExpectedMessagePlain(TEXT("but the model is bound over"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains,
+	VaCuusExpectMessage(*this, TEXT("before anything was bound under that name"), ELogVerbosity::Warning,
 		/*Occurrences=*/1);
-	AddExpectedMessagePlain(TEXT("was given a null pointer"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains,
+	VaCuusExpectMessage(*this, TEXT("but the model is bound over"), ELogVerbosity::Error, /*Occurrences=*/1);
+	VaCuusExpectMessage(*this, TEXT("was given a null pointer"), ELogVerbosity::Warning, /*Occurrences=*/1);
+	VaCuusExpectMessage(*this, TEXT("already has a model called"), ELogVerbosity::Error, /*Occurrences=*/1);
+	VaCuusExpectMessage(*this, TEXT("needs a struct type"), ELogVerbosity::Error, /*Occurrences=*/1);
+	VaCuusExpectMessage(*this, TEXT("after a document load was already requested"), ELogVerbosity::Warning,
 		/*Occurrences=*/1);
-	AddExpectedMessagePlain(TEXT("already has a model called"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains,
-		/*Occurrences=*/1);
-	AddExpectedMessagePlain(TEXT("needs a struct type"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains,
-		/*Occurrences=*/1);
-	AddExpectedMessagePlain(TEXT("after a document load was already requested"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/1);
 
 	FVaCuusModule& Module = FVaCuusModule::Get();
 	FVaCuusUIThread* UIThread = Module.GetOrStartUIThread();
@@ -412,4 +405,3 @@ bool FVaCuusModelReloadTest::RunTest(const FString& Parameters)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

@@ -1,9 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "VaCuusTestCompat.h"
 
 #include "VaCuus.h"
 #include "VaCuusDataVariable.h"
@@ -117,16 +114,16 @@ bool FVaCuusModelRecompileDropTest::RunTest(const FString& Parameters)
 	// at Log verbosity -- the fence summary, the stale mark, the rebuild, the replacement --
 	// is asserted below through STATE (bound-model count, the eviction counter, BindModel's
 	// return) instead of through its log line.
-	AddExpectedMessagePlain(TEXT("is torn down -- its struct"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/1);
-	AddExpectedMessagePlain(TEXT("Sample refused -- the model was torn down"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/1);
+	VaCuusExpectMessage(*this, TEXT("is torn down -- its struct"), ELogVerbosity::Error,
+		/*Occurrences=*/1);
+	VaCuusExpectMessage(*this, TEXT("Sample refused -- the model was torn down"), ELogVerbosity::Warning,
+		/*Occurrences=*/1);
 
 	// The recovery re-bind necessarily happens after loads were requested, so BindModel's
 	// contract-1 Warning fires once -- and its advice ("only the NEXT load attaches") is
 	// exactly what the recovery sequence then does.
-	AddExpectedMessagePlain(TEXT("after a document load was already requested"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/1);
+	VaCuusExpectMessage(*this, TEXT("after a document load was already requested"), ELogVerbosity::Warning,
+		/*Occurrences=*/1);
 
 	FVaCuusModule& Module = FVaCuusModule::Get();
 	FVaCuusUIThread* UIThread = Module.GetOrStartUIThread();
@@ -384,4 +381,3 @@ bool FVaCuusModelRetiredViewRecompileTest::RunTest(const FString& Parameters)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

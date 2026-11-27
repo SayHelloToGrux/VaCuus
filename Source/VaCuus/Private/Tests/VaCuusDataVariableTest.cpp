@@ -1,9 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "VaCuusTestCompat.h"
 
 #include "VaCuus.h"
 #include "VaCuusDataVariable.h"
@@ -94,8 +91,14 @@ static const TCHAR* GDocument = TEXT(R"(<rml>
 	<div id="title"   data-attr-p="Title"/>
 	<div id="tag"     data-attr-p="Tag"/>
 	<div id="caption" data-attr-p="Caption"/>
+)")
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
+TEXT(R"(
 	<div id="utf8"    data-attr-p="Utf8Note"/>
 	<div id="ansi"    data-attr-p="AnsiNote"/>
+)")
+#endif
+TEXT(R"(
 	<div id="colour"  data-attr-p="Colour"/>
 	<div id="icon"    data-attr-p="Icon"/>
 	<div id="originx" data-attr-p="Origin.X"/>
@@ -292,10 +295,12 @@ private:
 		// escapes as raw code units, which is why Linux and macOS have always passed here.
 		// A byte array has one meaning on every compiler, which is what a test asserting
 		// BYTE preservation should have been using in the first place.
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 		static const UTF8CHAR CafeUtf8[] = {
 			UTF8CHAR('c'), UTF8CHAR('a'), UTF8CHAR('f'), UTF8CHAR(0xC3), UTF8CHAR(0xA9), UTF8CHAR(0)};
 		Source.Utf8Note = FUtf8String(CafeUtf8);
 		Source.AnsiNote = "ansi-note";
+#endif
 		Source.Colour = EVaCuusTestColour::Blue;
 		Source.Icon = TSoftObjectPtr<UObject>(FSoftObjectPath(TEXT("/Game/UI/Icon.Icon")));
 		Source.Origin.X = 11.f;
@@ -432,17 +437,16 @@ bool FVaCuusDataBindingTest::RunTest(const FString& Parameters)
 	// point of binding it: the failure must name the struct and the member, not crash.
 	// Occurrences 0 == "at least once", because the view re-evaluates whenever Origin is
 	// dirtied and the count is not a property worth pinning.
-	AddExpectedMessagePlain(
-		TEXT("has no member 'size'"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/0);
-	AddExpectedMessagePlain(TEXT("refused a document write to"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains,
-		/*Occurrences=*/0);
+	VaCuusExpectMessage(*this,
+		TEXT("has no member 'size'"), ELogVerbosity::Warning, /*Occurrences=*/0);
+	VaCuusExpectMessage(*this, TEXT("refused a document write to"), ELogVerbosity::Warning, /*Occurrences=*/0);
 
 	// `Origin.x` resolves, and in the editor says once that it resolved by folding case.
 	// Occurrences 1, unlike the two above: the line is latched per struct definition, and
 	// phase 2 dirties Origin so `Origin.x` resolves twice -- a second report IS the regression,
 	// the latch gone, one line per re-evaluation.
-	AddExpectedMessagePlain(TEXT("resolved 'x' to its member 'X' ignoring case"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/1);
+	VaCuusExpectMessage(*this, TEXT("resolved 'x' to its member 'X' ignoring case"), ELogVerbosity::Warning,
+		/*Occurrences=*/1);
 
 	// RmlUi's own diagnostics for the same two events -- "Could not get value from data
 	// variable", "Error during execution. Could not assign to variable." and the program dump
@@ -549,8 +553,10 @@ bool FVaCuusDataBindingTest::RunTest(const FString& Parameters)
 
 	// The UTF-8 kind carries a non-ASCII character, which is the whole reason its bytes are
 	// copied rather than round-tripped through FString.
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	TestEqual(TEXT("an FUtf8String survives as UTF-8"), Initial.Utf8Note, FString(TEXT("caf\u00E9")));
 	TestEqual(TEXT("an FAnsiString"), Initial.AnsiNote, FString(TEXT("ansi-note")));
+#endif
 
 	// The enum is ONE variable holding the authored NAME (spec 3.4), not the number.
 	TestEqual(TEXT("an enum reads as its authored name"), Initial.Colour, FString(TEXT("Blue")));
@@ -600,4 +606,3 @@ bool FVaCuusDataBindingTest::RunTest(const FString& Parameters)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

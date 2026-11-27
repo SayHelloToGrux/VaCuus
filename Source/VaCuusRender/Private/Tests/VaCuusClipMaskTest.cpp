@@ -1,8 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
+#include "VaCuusLegacyRHICompat.h"
 #include "Misc/AutomationTest.h"
 
 #include "VaCuusCommandBuffer.h"
@@ -198,24 +196,21 @@ static FReplayResult ReplayAndRead(const FVaCuusCommandBuffer& Buffer, int32 Req
 
 				FRHIGPUTextureReadback Readback(TEXT("VaCuusClipMaskReadback"));
 				Readback.EnqueueCopy(RHICmdList, Target);
-				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				VaCuusRHI::WaitForGPU(RHICmdList);
 
 				int32 RowPitchInPixels = 0;
-				if (Readback.IsReady())
+				if (const void* Data = VaCuusRHI::LockTextureReadback(RHICmdList, Readback, RowPitchInPixels))
 				{
-					if (const void* Data = Readback.Lock(RowPitchInPixels))
+					// The staging row pitch is the RHI's, not the extent — copy row by row.
+					const FColor* Rows = static_cast<const FColor*>(Data);
+					Result.Pixels.SetNumUninitialized(ViewExtent * ViewExtent);
+					for (int32 Y = 0; Y < ViewExtent; ++Y)
 					{
-						// The staging row pitch is the RHI's, not the extent — copy row by row.
-						const FColor* Rows = static_cast<const FColor*>(Data);
-						Result.Pixels.SetNumUninitialized(ViewExtent * ViewExtent);
-						for (int32 Y = 0; Y < ViewExtent; ++Y)
-						{
-							FMemory::Memcpy(&Result.Pixels[Y * ViewExtent], Rows + int64(Y) * RowPitchInPixels,
-								ViewExtent * sizeof(FColor));
-						}
-						Readback.Unlock();
-						Result.bRead = true;
+						FMemory::Memcpy(&Result.Pixels[Y * ViewExtent], Rows + int64(Y) * RowPitchInPixels,
+							ViewExtent * sizeof(FColor));
 					}
+					Readback.Unlock();
+					Result.bRead = true;
 				}
 			}
 
@@ -760,4 +755,3 @@ bool FVaCuusClipMaskAllocationTest::RunTest(const FString& Parameters_)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

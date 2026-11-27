@@ -1,8 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
+#include "VaCuusLegacyRHICompat.h"
 #include "Misc/AutomationTest.h"
 
 #include "VaCuusCommandBuffer.h"
@@ -149,24 +147,21 @@ static bool RenderDisc(int32 RequestedSampleCount, TArray<FColor>& OutPixels, in
 
 				FRHIGPUTextureReadback Readback(TEXT("VaCuusViewMSAAReadback"));
 				Readback.EnqueueCopy(RHICmdList, Target);
-				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				VaCuusRHI::WaitForGPU(RHICmdList);
 
 				int32 RowPitchInPixels = 0;
-				if (Readback.IsReady())
+				if (const void* Data = VaCuusRHI::LockTextureReadback(RHICmdList, Readback, RowPitchInPixels))
 				{
-					if (const void* Data = Readback.Lock(RowPitchInPixels))
+					// The staging row pitch is the RHI's, not the extent — copy row by row.
+					const FColor* Rows = static_cast<const FColor*>(Data);
+					OutPixels.SetNumUninitialized(ViewExtent * ViewExtent);
+					for (int32 Y = 0; Y < ViewExtent; ++Y)
 					{
-						// The staging row pitch is the RHI's, not the extent — copy row by row.
-						const FColor* Rows = static_cast<const FColor*>(Data);
-						OutPixels.SetNumUninitialized(ViewExtent * ViewExtent);
-						for (int32 Y = 0; Y < ViewExtent; ++Y)
-						{
-							FMemory::Memcpy(&OutPixels[Y * ViewExtent], Rows + int64(Y) * RowPitchInPixels,
-								ViewExtent * sizeof(FColor));
-						}
-						Readback.Unlock();
-						bRead = true;
+						FMemory::Memcpy(&OutPixels[Y * ViewExtent], Rows + int64(Y) * RowPitchInPixels,
+							ViewExtent * sizeof(FColor));
 					}
+					Readback.Unlock();
+					bRead = true;
 				}
 			}
 
@@ -299,9 +294,9 @@ bool FVaCuusViewMSAAOutputRTTest::RunTest(const FString& Parameters_)
 				Result.ReplaySamples = Replayer.GetReplaySampleCount();
 				if (FRHITexture* Target = Replayer.GetOutputRT())
 				{
-					Result.OutputSamples = int32(Target->GetDesc().NumSamples);
-					Result.OutputSize = Target->GetSizeXY();
-					Result.OutputFormat = Target->GetDesc().Format;
+					Result.OutputSamples = int32(VaCuusRHI::GetTextureDesc(Target).NumSamples);
+					Result.OutputSize = VaCuusRHI::GetSizeXY(Target);
+					Result.OutputFormat = VaCuusRHI::GetTextureDesc(Target).Format;
 				}
 				Replayer.ReleaseResources();
 			});
@@ -452,4 +447,3 @@ bool FVaCuusViewMSAADiscEdgeTest::RunTest(const FString& Parameters_)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

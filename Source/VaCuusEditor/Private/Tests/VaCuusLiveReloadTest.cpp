@@ -1,9 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "VaCuusTestCompat.h"
 
 #include "VaCuus.h"
 #include "VaCuusBundle.h"
@@ -11,6 +8,7 @@
 #include "VaCuusContentPaths.h"
 #include "VaCuusDocumentHost.h"
 #include "VaCuusEngine.h"
+#include "VaCuusLegacyEngineCompat.h"
 #include "VaCuusLiveReload.h"
 #include "VaCuusSubsystem.h"
 #include "VaCuusTestNullDocumentHost.h"
@@ -207,8 +205,10 @@ bool FVaCuusLiveReloadFilterTest::RunTest(const FString& Parameters)
 		FVaCuusLiveReload::ShouldTrackChange(EAction::FCA_Added, TEXT("DevUI/m1_hud.rml")));
 	TestFalse(TEXT("Removed is not tracked"),
 		FVaCuusLiveReload::ShouldTrackChange(EAction::FCA_Removed, TEXT("DevUI/m1_hud.rcss")));
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	TestFalse(TEXT("RescanRequired is not tracked (it carries no usable filename)"),
 		FVaCuusLiveReload::ShouldTrackChange(EAction::FCA_RescanRequired, TEXT("DevUI/m1_hud.rcss")));
+#endif
 	TestFalse(TEXT("Unknown is not tracked"),
 		FVaCuusLiveReload::ShouldTrackChange(EAction::FCA_Unknown, TEXT("DevUI/m1_hud.rcss")));
 
@@ -623,7 +623,11 @@ bool FVaCuusLiveReloadDebounceTest::RunTest(const FString& Parameters)
 		// trade-off in that proof rather than to re-baseline the number.
 		// RoundToInt32, not RoundToInt: the latter's return width makes the TestEqual overload
 		// set ambiguous against an int literal.
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		const int32 FloorMs = FMath::RoundToInt(float((EarliestFlush - T0) * 1000.0));
+#else
 		const int32 FloorMs = FMath::RoundToInt32((EarliestFlush - T0) * 1000.0);
+#endif
 		TestEqual(TEXT("(e) The floor for this burst is the proof's 190 ms"), FloorMs, 190);
 
 		TestTrue(TEXT("(e) A tick one ms before that does NOT flush"),
@@ -1124,6 +1128,7 @@ bool FVaCuusLiveReloadWatcherEventTest::RunTest(const FString& Parameters)
  * nothing mounted must produce NO shadow line. Without that half this test would pass against
  * an implementation that warned unconditionally.
  */
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusLiveReloadBundleShadowTest, "VaCuus.LiveReload.BundleShadow",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1191,8 +1196,8 @@ bool FVaCuusLiveReloadBundleShadowTest::RunTest(const FString& Parameters)
 	// Warning-level lines DO reach the automation machinery, so an undeclared one would fail
 	// the run. Declaring it here is not suppression: the count makes the expectation an
 	// assertion -- the test fails if the line does not appear exactly once.
-	AddExpectedMessagePlain(TEXT("is SHADOWED by mounted bundle"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("is SHADOWED by mounted bundle"), ELogVerbosity::Warning,
+		1);
 
 	{
 		FScopedLiveReloadLogCapture Capture;
@@ -1213,5 +1218,5 @@ bool FVaCuusLiveReloadBundleShadowTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+#endif // Bundle packing and mounting
 #endif	// WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

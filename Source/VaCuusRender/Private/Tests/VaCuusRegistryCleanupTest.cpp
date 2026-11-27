@@ -1,8 +1,5 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
 #include "Misc/AutomationTest.h"
 
 #include "VaCuusStyleSet.h"
@@ -17,7 +14,8 @@
 #include "UObject/GarbageCollection.h"
 #include "UObject/StrongObjectPtr.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
+// The cleanup test creates a MID from the material tier's spike fixture.
+#if WITH_DEV_AUTOMATION_TESTS && !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 /**
  * Exercise the module's cleanup delegate as well as both registries: directly calling
@@ -44,11 +42,15 @@ bool FVaCuusRegistryWorldCleanupTest::RunTest(const FString& Parameters)
 	// Repeat in one process: the module's binding must survive the first world's cleanup.
 	for (int32 Cycle = 0; Cycle < 2; ++Cycle)
 	{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+#else
 		UWorld::InitializationValues Init;
 		Init.AllowAudioPlayback(false).CreatePhysicsScene(false).CreateNavigation(false)
 			.CreateAISystem(false).ShouldSimulatePhysics(false);
 		UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr,
 			/*bAddToRoot=*/true, ERHIFeatureLevel::Num, &Init);
+#endif
 		if (!TestNotNull(TEXT("a real initialized world exists"), World))
 		{
 			return false;
@@ -110,4 +112,3 @@ bool FVaCuusRegistryWorldCleanupTest::RunTest(const FString& Parameters)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

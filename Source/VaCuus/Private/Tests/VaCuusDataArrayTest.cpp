@@ -1,9 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "VaCuusTestCompat.h"
 
 #include "VaCuus.h"
 #include "VaCuusDataVariable.h"
@@ -480,20 +477,20 @@ bool FVaCuusArrayBindingTest::RunTest(const FString& Parameters)
 	// definitions are built fresh (the UI thread starts and stops inside the test, and
 	// FVaCuusUIThread::Exit() releases the registry). The names carry no 'F': a diagnostic
 	// path starts with UScriptStruct::GetName(), which drops the prefix.
-	AddExpectedMessagePlain(TEXT("'VaCuusArrayBindModel.Numbers' was indexed out of bounds ([9] with 2 elements)"),
-		ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("'VaCuusArrayBindModel.Labels' is an array and has no child 'first'"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("'VaCuusTestSizeNameRow' has no member 'size'"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("data-for over 'VaCuusArrayBindModel.Scalar', which is not an array"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("data-for over 'VaCuusArrayBindModel.Panel', which is a struct, not an array"),
-		ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("refused a document write to 'VaCuusTestKillfeedRow.Killer'"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("refused a document write to 'VaCuusArrayBindModel.Numbers[]'"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("'VaCuusArrayBindModel.Numbers' was indexed out of bounds ([9] with 2 elements)"),
+		ELogVerbosity::Warning, 1);
+	VaCuusExpectMessage(*this, TEXT("'VaCuusArrayBindModel.Labels' is an array and has no child 'first'"), ELogVerbosity::Warning,
+		1);
+	VaCuusExpectMessage(*this, TEXT("'VaCuusTestSizeNameRow' has no member 'size'"), ELogVerbosity::Warning,
+		1);
+	VaCuusExpectMessage(*this, TEXT("data-for over 'VaCuusArrayBindModel.Scalar', which is not an array"), ELogVerbosity::Warning,
+		1);
+	VaCuusExpectMessage(*this, TEXT("data-for over 'VaCuusArrayBindModel.Panel', which is a struct, not an array"),
+		ELogVerbosity::Warning, 1);
+	VaCuusExpectMessage(*this, TEXT("refused a document write to 'VaCuusTestKillfeedRow.Killer'"), ELogVerbosity::Warning,
+		1);
+	VaCuusExpectMessage(*this, TEXT("refused a document write to 'VaCuusArrayBindModel.Numbers[]'"), ELogVerbosity::Warning,
+		1);
 
 	FVaCuusModule& Module = FVaCuusModule::Get();
 	FVaCuusUIThread* UIThread = Module.GetOrStartUIThread();
@@ -917,4 +914,3 @@ bool FVaCuusArrayStatelessTest::RunTest(const FString& Parameters)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

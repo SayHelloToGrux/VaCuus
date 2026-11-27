@@ -1,8 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
+#include "VaCuusLegacyRHICompat.h"
 #include "Misc/AutomationTest.h"
 
 #include "VaCuus.h"
@@ -328,9 +326,9 @@ bool FVaCuusWorldSinkDisciplineTest::RunTest(const FString& Parameters)
 			{
 				const FRHITextureCreateDesc Desc =
 					FRHITextureCreateDesc::Create2D(TEXT("VaCuusWorldSinkTestDest"), Size, PF_B8G8R8A8)
-						.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
+						.SetFlags(VaCuusTexCreate::RenderTargetable | VaCuusTexCreate::ShaderResource)
 						.SetInitialState(ERHIAccess::SRVMask);
-				return RHICmdList.CreateTexture(Desc);
+				return VaCuusRHI::CreateTexture(RHICmdList, Desc);
 			};
 			const auto MakeBuffer = [](uint64 Generation, FIntPoint Size)
 			{
@@ -378,6 +376,7 @@ bool FVaCuusWorldSinkDisciplineTest::RunTest(const FString& Parameters)
  * A bare sink, no component and no view -- the render command IS the contract, exactly
  * as VaCuus.World.SinkDiscipline argues.
  */
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusWorldAsyncUploadTest, "VaCuus.World.AsyncUpload",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -444,6 +443,8 @@ bool FVaCuusWorldAsyncUploadTest::RunTest(const FString& Parameters)
  * final size). Skip counts are reported, not asserted: how many publishes lose the
  * race is timing, the invariant is that losing it is always a SKIP.
  */
+#endif // Parallel RHI uploads
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusWorldResizeRaceTest, "VaCuus.World.ResizeRace",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -600,6 +601,7 @@ bool FVaCuusWorldResizeRaceTest::RunTest(const FString& Parameters)
  * (bAutoGenerateMips/Filter reach the RT object) and the counters' zeros; the
  * NumMips/counter-motion/sampler halves run wherever the suite has a real RHI.
  */
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusWorldMipChainTest, "VaCuus.World.MipChain",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -747,6 +749,8 @@ bool FVaCuusWorldMipChainTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+#endif // Mip chain allocation test
+
 namespace VaCuusWorldMipsGPU
 {
 /** One mip level of the panel RT, staged through a 1-mip texture (FRHIGPUTextureReadback has no mip parameter) and read back. */
@@ -762,16 +766,16 @@ struct FMipReadback
 static FMipReadback ReadMip(FRHICommandListImmediate& RHICmdList, FRHITexture* WorldRT, int32 MipIndex)
 {
 	FMipReadback Result;
-	Result.Size = FIntPoint(FMath::Max(WorldRT->GetSizeXY().X >> MipIndex, 1), FMath::Max(WorldRT->GetSizeXY().Y >> MipIndex, 1));
+	Result.Size = FIntPoint(FMath::Max(VaCuusRHI::GetSizeXY(WorldRT).X >> MipIndex, 1), FMath::Max(VaCuusRHI::GetSizeXY(WorldRT).Y >> MipIndex, 1));
 
 	// The readback's own staging texture clones the SOURCE's desc (mip count and
 	// all, RHIGPUReadback.cpp EnqueueCopy), and its copy has no mip argument -- so
 	// mip N is first isolated into a 1-mip texture of mip-N extent.
 	const FRHITextureCreateDesc StageDesc =
 		FRHITextureCreateDesc::Create2D(TEXT("VaCuusMipStage"), Result.Size, WorldRT->GetFormat())
-			.SetFlags(ETextureCreateFlags::ShaderResource)
+			.SetFlags(VaCuusTexCreate::ShaderResource)
 			.SetInitialState(ERHIAccess::CopyDest);
-	FTextureRHIRef Stage = RHICmdList.CreateTexture(StageDesc);
+	FTextureRHIRef Stage = VaCuusRHI::CreateTexture(RHICmdList, StageDesc);
 
 	// The panel RT sits in SRVMask between publishes (the sink's steady state).
 	RHICmdList.Transition(FRHITransitionInfo(WorldRT, ERHIAccess::SRVMask, ERHIAccess::CopySrc));
@@ -783,29 +787,31 @@ static FMipReadback ReadMip(FRHICommandListImmediate& RHICmdList, FRHITexture* W
 	RHICmdList.Transition(FRHITransitionInfo(Stage, ERHIAccess::CopyDest, ERHIAccess::CopySrc));
 
 	FRHIGPUTextureReadback Readback(TEXT("VaCuusMipReadback"));
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	Readback.EnqueueCopy(RHICmdList, Stage);
+#else
 	Readback.EnqueueCopy(RHICmdList, Stage, FIntVector::ZeroValue, 0, FIntVector(Result.Size.X, Result.Size.Y, 1));
-	RHICmdList.SubmitAndBlockUntilGPUIdle();
+#endif
+	VaCuusRHI::WaitForGPU(RHICmdList);
 
-	if (Readback.IsReady())
+	int32 RowPitchInPixels = 0;
+	if (const void* Data = VaCuusRHI::LockTextureReadback(RHICmdList, Readback, RowPitchInPixels))
 	{
-		int32 RowPitchInPixels = 0;
-		if (const void* Data = Readback.Lock(RowPitchInPixels))
+		// PF_B8G8R8A8 rows; FColor is the same B,G,R,A byte order.
+		Result.Pixels.SetNumUninitialized(Result.Size.X * Result.Size.Y);
+		for (int32 Y = 0; Y < Result.Size.Y; ++Y)
 		{
-			// PF_B8G8R8A8 rows; FColor is the same B,G,R,A byte order.
-			Result.Pixels.SetNumUninitialized(Result.Size.X * Result.Size.Y);
-			for (int32 Y = 0; Y < Result.Size.Y; ++Y)
-			{
-				FMemory::Memcpy(Result.Pixels.GetData() + Y * Result.Size.X,
-					static_cast<const FColor*>(Data) + Y * RowPitchInPixels, Result.Size.X * sizeof(FColor));
-			}
-			Result.bRead = true;
-			Readback.Unlock();
+			FMemory::Memcpy(Result.Pixels.GetData() + Y * Result.Size.X,
+				static_cast<const FColor*>(Data) + Y * RowPitchInPixels, Result.Size.X * sizeof(FColor));
 		}
+		Result.bRead = true;
+		Readback.Unlock();
 	}
 	return Result;
 }
 }	 // namespace VaCuusWorldMipsGPU
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 /**
  * GPU proof that the chain is REAL -- generated pixels in mip 1, not just a mip
  * count in a desc. The tiny document's solid #d04030 div (premultiplied a=1, so
@@ -982,6 +988,8 @@ bool FVaCuusWorldMipContentGPUTest::RunTest(const FString& Parameters)
  * with mips on a wipe also rebuilds the chain from cleared content, so mip 1 is read
  * too. Under NullRHI this self-skips loudly, as MipContentGPU does.
  */
+#endif // Mip content test
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusWorldFirstPublishSurvivesClearTest, "VaCuus.World.FirstPublishSurvivesDeferredClear",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1030,7 +1038,11 @@ bool FVaCuusWorldFirstPublishSurvivesClearTest::RunTest(const FString& Parameter
 				FMath::Abs(int32(Actual.A) - int32(Expected.A)) <= Tolerance);
 	};
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	const bool MipLegs[] = {false};
+#else
 	const bool MipLegs[] = {true, false};
+#endif
 	for (const bool bMips : MipLegs)
 	{
 		const TCHAR* Leg = bMips ? TEXT("mips on") : TEXT("mips off");
@@ -1078,7 +1090,7 @@ bool FVaCuusWorldFirstPublishSurvivesClearTest::RunTest(const FString& Parameter
 						return;
 					}
 					OutMip0 = ReadMip(RHICmdList, WorldRT, 0);
-					if (bMips && WorldRT->GetDesc().NumMips > 1)
+					if (bMips && WorldRT->GetNumMips() > 1)
 					{
 						OutMip1 = ReadMip(RHICmdList, WorldRT, 1);
 					}
@@ -1139,4 +1151,3 @@ bool FVaCuusWorldFirstPublishSurvivesClearTest::RunTest(const FString& Parameter
 }
 
 #endif	// WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

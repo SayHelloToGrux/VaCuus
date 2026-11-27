@@ -1,8 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
+#include "VaCuusLegacyRHICompat.h"
 #include "Misc/AutomationTest.h"
 
 #include "VaCuusCommandBuffer.h"
@@ -10,11 +8,14 @@
 #include "VaCuusReplayRenderer.h"
 #include "VaCuusUIShaders.h"
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "RenderUtils.h"
+#else
 #include "GlobalRenderResources.h"
+#endif
 #include "PipelineStateCache.h"
 #include "RHICommandList.h"
 #include "RHIGPUReadback.h"
-#include "RHIResourceUtils.h"
 #include "RHIStaticStates.h"
 #include "RenderingThread.h"
 #include "ShaderParameterStruct.h"
@@ -87,10 +88,10 @@ static bool RenderGradient(int32 Size, const FVaCuusGradientPS::FParameters& InP
 
 			const FIntPoint Extent(Size, Size);
 			const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(TEXT("VaCuusGradientAART"), Extent, PF_B8G8R8A8)
-													.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
+													.SetFlags(VaCuusTexCreate::RenderTargetable | VaCuusTexCreate::ShaderResource)
 													.SetClearValue(FClearValueBinding::Black)
 													.SetInitialState(ERHIAccess::SRVMask);
-			FTextureRHIRef Target = RHICmdList.CreateTexture(Desc);
+			FTextureRHIRef Target = VaCuusRHI::CreateTexture(RHICmdList, Desc);
 
 			// One quad covering the whole target, position == UV == local pixels. The
 			// vertex colour is opaque white (premultiplied), so OutColor is Fill alone
@@ -103,10 +104,10 @@ static bool RenderGradient(int32 Size, const FVaCuusGradientPS::FParameters& InP
 			Vertices.Add({FVector2f(0.0f, float(Size)), White, FVector2f(0.0f, float(Size))});
 			const TArray<int32> Indices = {0, 1, 2, 0, 2, 3};
 
-			FBufferRHIRef VB = UE::RHIResourceUtils::CreateVertexBufferFromArray<FVaCuusVertex>(
-				RHICmdList, TEXT("VaCuusGradientAAVB"), EBufferUsageFlags::Static, MakeConstArrayView(Vertices));
-			FBufferRHIRef IB = UE::RHIResourceUtils::CreateIndexBufferFromArray<int32>(
-				RHICmdList, TEXT("VaCuusGradientAAIB"), EBufferUsageFlags::Static, MakeConstArrayView(Indices));
+			VaCuusRHI::FVertexBufferRef VB = VaCuusRHI::CreateVertexBufferFromArray<FVaCuusVertex>(
+				RHICmdList, TEXT("VaCuusGradientAAVB"), TArrayView<const FVaCuusVertex>(Vertices));
+			VaCuusRHI::FIndexBufferRef IB = VaCuusRHI::CreateIndexBufferFromArray<int32>(
+				RHICmdList, TEXT("VaCuusGradientAAIB"), TArrayView<const int32>(Indices));
 
 			RHICmdList.Transition(FRHITransitionInfo(Target, ERHIAccess::SRVMask, ERHIAccess::RTV));
 			FRHIRenderPassInfo RPInfo(Target, ERenderTargetActions::Clear_Store);
@@ -123,23 +124,35 @@ static bool RenderGradient(int32 Size, const FVaCuusGradientPS::FParameters& InP
 				PSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 				PSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
 				PSOInit.PrimitiveType = PT_TriangleList;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+				SetGraphicsPipelineState(RHICmdList, PSOInit);
+#else
 				SetGraphicsPipelineState(RHICmdList, PSOInit, 0);
+#endif
 
 				FVaCuusUIShaderParameters VSParameters;
 				VSParameters.Projection = VaCuusReplay::MakePixelToClipMatrix(Extent);
 				VSParameters.UITexture = GWhiteTexture->TextureRHI;
 				VSParameters.UISampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 				VSParameters.bUseTexture = 0;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+				SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSParameters);
+#else
 				{
 					FRHIBatchedShaderParameters& Batched = RHICmdList.GetScratchShaderParameters();
 					SetShaderParameters(Batched, VertexShader, VSParameters);
 					RHICmdList.SetBatchedShaderParameters(VertexShader.GetVertexShader(), Batched);
 				}
+#endif
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), InParameters);
+#else
 				{
 					FRHIBatchedShaderParameters& Batched = RHICmdList.GetScratchShaderParameters();
 					SetShaderParameters(Batched, PixelShader, InParameters);
 					RHICmdList.SetBatchedShaderParameters(PixelShader.GetPixelShader(), Batched);
 				}
+#endif
 
 				RHICmdList.SetStreamSource(0, VB, 0);
 				RHICmdList.DrawIndexedPrimitive(IB, 0, 0, 4, 0, 2, 1);
@@ -149,14 +162,10 @@ static bool RenderGradient(int32 Size, const FVaCuusGradientPS::FParameters& InP
 
 			FRHIGPUTextureReadback Readback(TEXT("VaCuusGradientAAReadback"));
 			Readback.EnqueueCopy(RHICmdList, Target);
-			RHICmdList.SubmitAndBlockUntilGPUIdle();
-			if (!Readback.IsReady())
-			{
-				return;
-			}
+			VaCuusRHI::WaitForGPU(RHICmdList);
 
 			int32 RowPitchInPixels = 0;
-			if (const void* Data = Readback.Lock(RowPitchInPixels))
+			if (const void* Data = VaCuusRHI::LockTextureReadback(RHICmdList, Readback, RowPitchInPixels))
 			{
 				// The staging row pitch is the RHI's, not Size — copy row by row.
 				const FColor* Rows = static_cast<const FColor*>(Data);
@@ -443,12 +452,12 @@ bool FVaCuusGradientRepeatingWrapTest::RunTest(const FString& Parameters_)
 	}
 
 	constexpr int32 Row = 32; // T = (x + 32) / 32, so a period edge at x = 32 and an interior break at x = 16
-	const auto CountIntermediateNear = [&Pixels](int32 Centre)
+	const auto CountIntermediateNear = [&Pixels, RowStart = Row * Size](int32 Centre)
 	{
 		int32 Count = 0;
 		for (int32 X = Centre - 2; X <= Centre + 2; ++X)
 		{
-			Count += IsIntermediate(Pixels[Row * Size + X]) ? 1 : 0;
+			Count += IsIntermediate(Pixels[RowStart + X]) ? 1 : 0;
 		}
 		return Count;
 	};
@@ -471,4 +480,3 @@ bool FVaCuusGradientRepeatingWrapTest::RunTest(const FString& Parameters_)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

@@ -1,8 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
+#include "VaCuusLegacyRHICompat.h"
 #include "Misc/AutomationTest.h"
 
 #include "VaCuusDefines.h"
@@ -46,12 +44,14 @@ static uint64 LogicalBytes(FIntPoint Size)
 }
 
 /** Exactly the desc MakeUITextureDesc issues, so this measures what VaCuus really creates. */
-static FRHITextureDesc UIDesc(FIntPoint Size)
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
+static FRHITextureCreateDesc UIDesc(FIntPoint Size)
 {
 	return FRHITextureCreateDesc::Create2D(TEXT("VaCuusSizeProbe"), Size, PF_R8G8B8A8)
-		.SetFlags(ETextureCreateFlags::ShaderResource)
+		.SetFlags(VaCuusTexCreate::ShaderResource)
 		.SetInitialState(ERHIAccess::SRVMask);
 }
+#endif
 }	 // namespace VaCuusTexturePlatformSizeTest
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusTexturePlatformSizeTest, "VaCuus.Render.Texture.PlatformSize",
@@ -78,12 +78,18 @@ bool FVaCuusTexturePlatformSizeTest::RunTest(const FString& Parameters)
 	ENQUEUE_RENDER_COMMAND(VaCuusTexturePlatformSize)
 	([&](FRHICommandListImmediate&)
 		{
+			#if UE_VERSION_OLDER_THAN(5, 0, 0)
+			FRHIResourceCreateInfo CreateInfo(TEXT("VaCuusSizeProbe"));
+			IconPlatform = RHICalcTexture2DPlatformSize(IconSize.X, IconSize.Y, PF_R8G8B8A8, 1, 1, VaCuusTexCreate::ShaderResource, CreateInfo, IconAlign);
+			AtlasPlatform = RHICalcTexture2DPlatformSize(AtlasSize.X, AtlasSize.Y, PF_R8G8B8A8, 1, 1, VaCuusTexCreate::ShaderResource, CreateInfo, AtlasAlign);
+#else
 			const FRHICalcTextureSizeResult Icon = RHICalcTexturePlatformSize(UIDesc(IconSize), 0);
 			const FRHICalcTextureSizeResult Atlas = RHICalcTexturePlatformSize(UIDesc(AtlasSize), 0);
 			IconPlatform = Icon.Size;
 			IconAlign = Icon.Align;
 			AtlasPlatform = Atlas.Size;
 			AtlasAlign = Atlas.Align;
+#endif
 		});
 	FlushRenderingCommands();
 
@@ -123,4 +129,3 @@ bool FVaCuusTexturePlatformSizeTest::RunTest(const FString& Parameters)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

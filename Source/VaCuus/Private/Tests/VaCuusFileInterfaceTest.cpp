@@ -1,9 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "VaCuusTestCompat.h"
 
 #include "VaCuusBundle.h"
 #include "VaCuusContentPaths.h"
@@ -542,8 +539,8 @@ bool FVaCuusShadowedDocumentsTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	AddExpectedMessagePlain(TEXT("Bundle path 'screens/menu.rml' has a collision:"),
-		ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+	VaCuusExpectMessage(*this, TEXT("Bundle path 'screens/menu.rml' has a collision:"),
+		ELogVerbosity::Warning, 2);
 
 	{
 		TArray<FString> Shadowed;
@@ -589,10 +586,10 @@ bool FVaCuusShadowedDocumentsTest::RunTest(const FString& Parameters)
 			FFileHelper::SaveStringToFile(TEXT("A"), *Upper) &&
 			FFileHelper::SaveStringToFile(TEXT("lower"), *Lower)))
 	{
-		AddExpectedMessagePlain(
+		VaCuusExpectMessage(*this,
 			FString::Printf(TEXT("Bundle path 'caseonly/panel.rml' has a collision: '%s' wins when packed; ")
 				TEXT("'%s' is excluded from the bundle. Loose-file lookup can differ, especially for case-only names."),
-				*Upper, *Lower), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+				*Upper, *Lower), ELogVerbosity::Warning, 1);
 		TArray<FString> Shadowed;
 		TestEqual(TEXT("Case-only VFS names collide in the bundle"),
 			VaCuusContentPaths::ScanShadowedDocuments(Roots, &Shadowed), 1);
@@ -632,7 +629,7 @@ bool FVaCuusPluginDocumentRootTest::RunTest(const FString& Parameters)
 {
 	const TArray<FString>& Roots = VaCuusContentPaths::GetDocumentRoots();
 	const TArray<FString> ExpectedPluginRoots = GetExpectedPluginRoots();
-	if (ExpectedPluginRoots.IsEmpty())
+	if (ExpectedPluginRoots.Num() == 0)
 	{
 		AddInfo(TEXT("Skipped: enabled plugin metadata contains no additional DevUI directory. ")
 			TEXT("Run Tools/plugin_roots_check.py to supply companion plugins"));
@@ -711,4 +708,3 @@ bool FVaCuusPluginDocumentRootTest::RunTest(const FString& Parameters)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

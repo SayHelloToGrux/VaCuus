@@ -1,8 +1,5 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
 #include "Misc/AutomationTest.h"
 
 #include "VaCuus.h"
@@ -146,10 +143,10 @@ bool FVaCuusWorldInputHitMathTest::RunTest(const FString& Parameters)
 
 	auto TestWidget = [this, Tolerance](const TCHAR* What, FVector2D Actual, FVector2D Expected)
 	{
-		TestTrue(What, FMath::IsNearlyEqual(Actual.X, Expected.X, Tolerance) &&
-			FMath::IsNearlyEqual(Actual.Y, Expected.Y, Tolerance));
-		if (!FMath::IsNearlyEqual(Actual.X, Expected.X, Tolerance) ||
-			!FMath::IsNearlyEqual(Actual.Y, Expected.Y, Tolerance))
+		TestTrue(What, FMath::IsNearlyEqual(double(Actual.X), double(Expected.X), Tolerance) &&
+			FMath::IsNearlyEqual(double(Actual.Y), double(Expected.Y), Tolerance));
+		if (!FMath::IsNearlyEqual(double(Actual.X), double(Expected.X), Tolerance) ||
+			!FMath::IsNearlyEqual(double(Actual.Y), double(Expected.Y), Tolerance))
 		{
 			AddInfo(FString::Printf(TEXT("  got (%f, %f), expected (%f, %f)"), Actual.X, Actual.Y, Expected.X, Expected.Y));
 		}
@@ -367,7 +364,7 @@ bool FVaCuusWorldInputLatchReleaseTest::RunTest(const FString& Parameters)
 	// non-empty and identical to the press's, so no predicate over it can tell them
 	// apart. This row is what the old code got wrong.
 	TestFalse(TEXT("A: a touch RELEASE's pressed-button set is NOT empty (the bug)"),
-		TouchUp0.GetPressedButtons().IsEmpty());
+		TouchUp0.GetPressedButtons().Num() == 0);
 	TestEqual(TEXT("A: ...and is the same size as the press's"),
 		TouchUp0.GetPressedButtons().Num(), TouchDown0.GetPressedButtons().Num());
 
@@ -607,8 +604,12 @@ bool FVaCuusWorldInputInstallTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	TestTrue(TEXT("...registered with Slate"), FSlateApplication::Get().FindInputPreProcessor(Installed) != INDEX_NONE);
+#else
 	TestNotEqual(TEXT("...registered with Slate in the PreGame bucket"),
 		FSlateApplication::Get().FindInputPreProcessor(Installed, EInputPreProcessorType::PreGame), static_cast<int32>(INDEX_NONE));
+#endif
 
 	// Second panel shares the instance.
 	UVaCuusWorldComponent* Second = NewObject<UVaCuusWorldComponent>(Actor);
@@ -623,11 +624,14 @@ bool FVaCuusWorldInputInstallTest::RunTest(const FString& Parameters)
 
 	Second->UnregisterComponent();
 	TestFalse(TEXT("The last panel out uninstalls the processor"), FVaCuusWorldInputProcessor::Get().IsValid());
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	TestEqual(TEXT("...and Slate no longer lists it"), FSlateApplication::Get().FindInputPreProcessor(Installed), static_cast<int32>(INDEX_NONE));
+#else
 	TestEqual(TEXT("...and Slate no longer lists it"),
 		FSlateApplication::Get().FindInputPreProcessor(Installed, EInputPreProcessorType::PreGame), static_cast<int32>(INDEX_NONE));
+#endif
 
 	return true;
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

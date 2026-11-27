@@ -1,9 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "VaCuusTestCompat.h"
 
 #include "VaCuusCommandBuffer.h"
 #include "VaCuusEngine.h"
@@ -576,10 +573,10 @@ bool FVaCuusDecoratorUnknownKeyTest::RunTest(const FString& Parameters)
 	// checks the style-set snapshot after the builtin table, so the message says
 	// "shader key" and lists both tables — none of which changes the shape asserted
 	// here (VaCuus.Render.Decorator.Material covers the style half).
-	AddExpectedMessagePlain(TEXT("shader key 'no-such-builtin' is not registered"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("Could not generate decorator element data"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 2);
+	VaCuusExpectMessage(*this, TEXT("'no-such-builtin' is not registered"), ELogVerbosity::Warning,
+		1);
+	VaCuusExpectMessage(*this, TEXT("Could not generate decorator element data"), ELogVerbosity::Warning,
+		2);
 
 	static const TCHAR* Source =
 		TEXT("<rml><head><style>")
@@ -622,4 +619,3 @@ bool FVaCuusDecoratorUnknownKeyTest::RunTest(const FString& Parameters)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

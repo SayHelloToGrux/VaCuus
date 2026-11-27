@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Misc/EngineVersionComparison.h"
+
 #include "CoreMinimal.h"
 
 #include "VaCuusDefines.h"
@@ -30,10 +32,10 @@
  *
  * INSTALLATION IS THE ENGINE'S OWN RUNTIME-CHAINING SHAPE: FMemory::EnablePoisonTests
  * installs a proxy over the live allocator with an InterlockedCompareExchangePointer on
- * &UE::Private::GMalloc (UnrealMemory.cpp:273-303), mid-run, with every thread allocating.
+ * &LiveAllocator() (UnrealMemory.cpp:273-303), mid-run, with every thread allocating.
  * That works because FMemory::Malloc is FORCENOINLINE CORE_API (UnrealMemory.h:211-216) --
- * one compiled body in Core that re-reads UE::Private::GMalloc on every call
- * (FMemory.inl:28-36 via Memory.h's FMEMORY_INLINE_GMalloc, which is UE::Private::GMalloc
+ * one compiled body in Core that re-reads LiveAllocator() on every call
+ * (FMemory.inl:28-36 via Memory.h's FMEMORY_INLINE_GMalloc, which is LiveAllocator()
  * whenever PLATFORM_USES_FIXED_GMalloc_CLASS is 0, and Platform.h:487-488 defaults it to 0;
  * a fixed-GMalloc platform bypasses the pointer entirely, which is why the engine refuses
  * its proxies there, UnrealMemory.cpp:280-284). So a swapped pointer takes effect at the
@@ -199,6 +201,7 @@ public:
 		return Result;
 	}
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	virtual void* MallocZeroed(SIZE_T Size, uint32 Alignment) override
 	{
 		const bool bCount = CountsThisThread();
@@ -228,6 +231,8 @@ public:
 		}
 		return Result;
 	}
+
+#endif
 
 	virtual void* Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment) override
 	{
@@ -341,16 +346,19 @@ public:
 	virtual const TCHAR* GetDescriptiveName() override { return Inner->GetDescriptiveName(); }
 	virtual void Trim(bool bTrimThreadCaches) override { Inner->Trim(bTrimThreadCaches); }
 	virtual void SetupTLSCachesOnCurrentThread() override { Inner->SetupTLSCachesOnCurrentThread(); }
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	virtual void MarkTLSCachesAsUsedOnCurrentThread() override { Inner->MarkTLSCachesAsUsedOnCurrentThread(); }
 	virtual void MarkTLSCachesAsUnusedOnCurrentThread() override { Inner->MarkTLSCachesAsUnusedOnCurrentThread(); }
-	virtual void ClearAndDisableTLSCachesOnCurrentThread() override { Inner->ClearAndDisableTLSCachesOnCurrentThread(); }
 	virtual void OnMallocInitialized() override { Inner->OnMallocInitialized(); }
 	virtual void OnPreFork() override { Inner->OnPreFork(); }
 	virtual void OnPostFork() override { Inner->OnPostFork(); }
 	virtual uint64 GetImmediatelyFreeableCachedMemorySize() const override { return Inner->GetImmediatelyFreeableCachedMemorySize(); }
 	virtual uint64 GetTotalFreeCachedMemorySize() const override { return Inner->GetTotalFreeCachedMemorySize(); }
 
-#if UE_ALLOW_EXEC_COMMANDS
+#endif
+	virtual void ClearAndDisableTLSCachesOnCurrentThread() override { Inner->ClearAndDisableTLSCachesOnCurrentThread(); }
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0) || (defined(UE_ALLOW_EXEC_COMMANDS) && UE_ALLOW_EXEC_COMMANDS)
 	virtual bool Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override { return Inner->Exec(InWorld, Cmd, Ar); }
 #endif
 };
@@ -361,6 +369,15 @@ public:
  */
 namespace VaCuusAllocWindow
 {
+inline FMalloc*& LiveAllocator()
+{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	return GMalloc;
+#else
+	return UE::Private::GMalloc;
+#endif
+}
+
 struct FCounts
 {
 	uint64 Mallocs = 0;
@@ -404,7 +421,7 @@ inline bool Begin(TConstArrayView<uint32> AlsoCount = {})
 	// that still chains to this proxy -- an infinite-recursion cycle), and refuse while the
 	// proxy is already the head of the chain, where the self-referential Inner would be the
 	// same cycle with no interloper needed.
-	if (Proxy.bDisabled || UE::Private::GMalloc == &Proxy)
+	if (Proxy.bDisabled || LiveAllocator() == &Proxy)
 	{
 		return false;
 	}
@@ -415,7 +432,7 @@ inline bool Begin(TConstArrayView<uint32> AlsoCount = {})
 		return false;
 	}
 
-	FMalloc* Live = UE::Private::GMalloc;
+	FMalloc* Live = LiveAllocator();
 	Proxy.Inner = Live;
 	Proxy.ResetCounts();
 
@@ -434,7 +451,7 @@ inline bool Begin(TConstArrayView<uint32> AlsoCount = {})
 	// and here, a store would silently orphan it. One attempt is enough for a test window;
 	// the caller skips the measurement rather than fighting for the pointer.
 	return FPlatformAtomics::InterlockedCompareExchangePointer(
-			   reinterpret_cast<void**>(&UE::Private::GMalloc), &Proxy, Live) == Live;
+			   reinterpret_cast<void**>(&LiveAllocator()), &Proxy, Live) == Live;
 }
 
 inline FCounts End()
@@ -448,7 +465,7 @@ inline FCounts End()
 	// (see bDisabled for the cycle a re-Begin() would close). The log fires at most once by
 	// construction: the latch makes every later Begin() refuse, so no later End() runs.
 	if (FPlatformAtomics::InterlockedCompareExchangePointer(
-			reinterpret_cast<void**>(&UE::Private::GMalloc), Proxy.Inner, &Proxy) != &Proxy)
+			reinterpret_cast<void**>(&LiveAllocator()), Proxy.Inner, &Proxy) != &Proxy)
 	{
 		Proxy.bDisabled = true;
 		UE_LOG(LogVaCuus, Error,

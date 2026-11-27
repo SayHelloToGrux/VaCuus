@@ -1,9 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "VaCuusTestCompat.h"
 
 #include "VaCuusCommandBuffer.h"
 #include "VaCuusEngine.h"
@@ -83,6 +80,18 @@ bool SaveVaCuusProbeJpeg(const FString& Path, FIntPoint Size)
  */
 bool SaveVaCuusUnsupportedProbe(const FString& Path, EImageFormat ImageFormat, FIntPoint Size)
 {
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 4.27's BMP wrapper can read this fixture, but its Compress() asserts.
+	check(ImageFormat == EImageFormat::BMP);
+	const TArray<uint8> OnePixelBmp = {
+		0x42, 0x4D, 0x3A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x36, 0x00,
+		0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00,
+		0x00, 0x00, 0x01, 0x00, 0x18, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x44, 0xD0, 0x00,
+	};
+	return FFileHelper::SaveArrayToFile(OnePixelBmp, *Path);
+#else
 	TArray<uint8> Pixels;
 	Pixels.SetNumUninitialized(Size.X * Size.Y * 4);
 	for (int32 Index = 0; Index < Pixels.Num(); ++Index)
@@ -100,6 +109,7 @@ bool SaveVaCuusUnsupportedProbe(const FString& Path, EImageFormat ImageFormat, F
 
 	const TArray64<uint8> Compressed = Encoder->GetCompressed();
 	return Compressed.Num() > 0 && FFileHelper::SaveArrayToFile(Compressed, *Path);
+#endif
 }
 
 /**
@@ -128,7 +138,7 @@ TArray<uint8> PremultiplyVaCuusProbe(const TArray<uint8>& Straight)
 		const double A = double(Result[Index + 3]);
 		for (int32 Channel = 0; Channel < 3; ++Channel)
 		{
-			Result[Index + Channel] = uint8(FMath::RoundToInt32(double(Result[Index + Channel]) * A / 255.0));
+			Result[Index + Channel] = uint8(FMath::RoundToInt(double(Result[Index + Channel]) * A / 255.0));
 		}
 	}
 	return Result;
@@ -379,12 +389,14 @@ bool FVaCuusRecorderLoadTextureTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("A valid BMP yields zero handle instead of crashing a decode worker"),
 			Recorder.LoadTexture(BmpDimensions, Rml::String(TCHAR_TO_UTF8(*BmpPath))) == Rml::TextureHandle(0));
 	}
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	if (TestTrue(TEXT("Probe TGA saved"), SaveVaCuusUnsupportedProbe(TgaPath, EImageFormat::TGA, FIntPoint(4, 2))))
 	{
 		Rml::Vector2i TgaDimensions(0, 0);
 		TestTrue(TEXT("A valid TGA yields zero handle instead of channel-swapped pixels"),
 			Recorder.LoadTexture(TgaDimensions, Rml::String(TCHAR_TO_UTF8(*TgaPath))) == Rml::TextureHandle(0));
 	}
+#endif
 
 	// A draw issued in the same frame as the load: the replayer resolves textures
 	// out of its handle map, so the placeholder has to be in THIS buffer's
@@ -548,6 +560,7 @@ bool FVaCuusRecorderLoadTextureTest::RunTest(const FString& Parameters)
  * thread-independent, and it still leaves LogVaCuus captured, which is what the test
  * actually asserts on.
  */
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 class FVaCuusImageWrapperQuietTest : public FAutomationTestBase
 {
 public:
@@ -656,8 +669,8 @@ bool FVaCuusRecorderDecodeFailureTest::RunTest(const FString& Parameters)
 	// The property under test, asserted through the harness: one line, not one per frame.
 	// Registered as an expectation rather than merely tolerated, so a drain that logged
 	// twice (or not at all) fails the test on the count.
-	AddExpectedMessagePlain(TEXT("LoadTexture: async decode of"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("LoadTexture: async decode of"), ELogVerbosity::Warning,
+		1);
 
 	FVaCuusRecordingRenderInterface Recorder;
 	Recorder.BeginFrame(FIntPoint(64, 64));
@@ -715,6 +728,8 @@ bool FVaCuusRecorderDecodeFailureTest::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#endif // Per-category automation log filtering
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusRecorderIntegrationTest, "VaCuus.Render.Recorder.Integration",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -788,4 +803,3 @@ bool FVaCuusRecorderIntegrationTest::RunTest(const FString& Parameters)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

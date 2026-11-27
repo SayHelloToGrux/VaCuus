@@ -1,8 +1,5 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
 #include "Misc/AutomationTest.h"
 
 #include "VaCuusCountingMalloc.h"
@@ -13,7 +10,9 @@
 #include "VaCuusModelSampler.h"
 #include "VaCuusModelShadow.h"
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "Containers/AnsiString.h"
+#endif
 #include "HAL/PlatformTime.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UnrealType.h"
@@ -124,8 +123,10 @@ static TArray<FKindCase> MakeKindCases()
 		{TEXT("Title"), [](FVaCuusLayoutTestModel& M) { M.Title = TEXT("armour"); }},
 		{TEXT("Tag"), [](FVaCuusLayoutTestModel& M) { M.Tag = TEXT("armour"); }},
 		{TEXT("Caption"), [](FVaCuusLayoutTestModel& M) { M.Caption = FText::FromString(TEXT("armour")); }},
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 		{TEXT("Utf8Note"), [](FVaCuusLayoutTestModel& M) { M.Utf8Note = FUtf8String(UTF8TEXT("armour")); }},
 		{TEXT("AnsiNote"), [](FVaCuusLayoutTestModel& M) { M.AnsiNote = FAnsiString("armour"); }},
+#endif
 		{TEXT("Colour"), [](FVaCuusLayoutTestModel& M) { M.Colour = EVaCuusTestColour::Green; }},
 		{TEXT("Icon"), [](FVaCuusLayoutTestModel& M) { M.Icon = TSoftObjectPtr<UObject>(FSoftObjectPath(TEXT("/Game/UI/Icon.Icon"))); }},
 		{TEXT("Origin.X"), [](FVaCuusLayoutTestModel& M) { M.Origin.X = 5.f; }},
@@ -344,8 +345,10 @@ bool FVaCuusModelSamplerStringCaseTest::RunTest(const FString& Parameters)
 	Live.Title = TEXT("hp");
 	Live.Tag = TEXT("hp");
 	Live.Caption = FText::FromString(TEXT("hp"));
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	Live.Utf8Note = FUtf8String(UTF8TEXT("hp"));
 	Live.AnsiNote = FAnsiString("hp");
+#endif
 	Live.Icon = TSoftObjectPtr<UObject>(FSoftObjectPath(TEXT("/Game/UI/Icons.Icons:hp")));
 	Pipeline.RunFrame(Live);
 	Pipeline.RunFrame(Live);
@@ -360,8 +363,10 @@ bool FVaCuusModelSamplerStringCaseTest::RunTest(const FString& Parameters)
 	Live.Title = TEXT("HP");
 	Live.Tag = TEXT("HP");
 	Live.Caption = FText::FromString(TEXT("HP"));
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	Live.Utf8Note = FUtf8String(UTF8TEXT("HP"));
 	Live.AnsiNote = FAnsiString("HP");
+#endif
 	Live.Icon = TSoftObjectPtr<UObject>(FSoftObjectPath(TEXT("/Game/UI/Icons.Icons:HP")));
 
 	const TArray<int32> Changed = Pipeline.RunFrame(Live);
@@ -369,8 +374,10 @@ bool FVaCuusModelSamplerStringCaseTest::RunTest(const FString& Parameters)
 	auto WasMarked = [&Pipeline, &Changed](const TCHAR* WireName) { return Changed.Contains(IndexOf(Pipeline.Layout, WireName)); };
 
 	TestTrue(TEXT("FString: a case-only change is a change"), WasMarked(TEXT("Title")));
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	TestTrue(TEXT("FUtf8String: a case-only change is a change"), WasMarked(TEXT("Utf8Note")));
 	TestTrue(TEXT("FAnsiString: a case-only change is a change"), WasMarked(TEXT("AnsiNote")));
+#endif
 	TestTrue(TEXT("FText: a case-only change is a change"), WasMarked(TEXT("Caption")));
 	TestTrue(TEXT("FSoftObjectPath: a case-only sub-path change is a change"), WasMarked(TEXT("Icon")));
 
@@ -1299,4 +1306,3 @@ bool FVaCuusModelSamplerArrayAllocTest::RunTest(const FString& Parameters)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

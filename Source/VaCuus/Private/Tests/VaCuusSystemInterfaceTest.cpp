@@ -1,9 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "VaCuusTestCompat.h"
 
 #include "VaCuusDefines.h"
 #include "VaCuusSystemInterface.h"
@@ -31,10 +28,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusRmlMultiLineLogTest, "VaCuus.Log.RmlMult
 
 bool FVaCuusRmlMultiLineLogTest::RunTest(const FString& Parameters)
 {
-	AddExpectedMessagePlain(TEXT("[Rml] VaCuusMultiLineProbe first"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("[Rml] VaCuusMultiLineProbe second"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("[Rml] VaCuusMultiLineProbe first"), ELogVerbosity::Warning,
+		1);
+	VaCuusExpectMessage(*this, TEXT("[Rml] VaCuusMultiLineProbe second"), ELogVerbosity::Warning,
+		1);
 
 	FVaCuusTestLogCapture Capture;
 
@@ -69,4 +66,3 @@ bool FVaCuusRmlMultiLineLogTest::RunTest(const FString& Parameters)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

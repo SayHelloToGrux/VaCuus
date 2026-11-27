@@ -6,6 +6,7 @@
 #include "Misc/EngineVersionComparison.h"
 #include "RHI.h"
 #include "RHICommandList.h"
+#include "RHIGPUReadback.h"
 #include "RHIResources.h"
 
 #if !UE_VERSION_OLDER_THAN(5, 0, 0)
@@ -76,6 +77,28 @@ struct FRHITextureCreateDesc
 
 namespace VaCuusRHI
 {
+inline void WaitForGPU(FRHICommandListImmediate& RHICmdList)
+{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	RHICmdList.BlockUntilGPUIdle();
+#else
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
+#endif
+}
+
+inline const void* LockTextureReadback(FRHICommandListImmediate& RHICmdList, FRHIGPUTextureReadback& Readback, int32& RowPitch)
+{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// A synchronous 4.27 D3D11 readback cannot poll the generic fence in the
+	// frame that wrote it. MapStagingSurface flushes pending work before mapping.
+	void* Pixels = nullptr;
+	Readback.LockTexture(RHICmdList, Pixels, RowPitch);
+	return Pixels;
+#else
+	return Readback.IsReady() ? Readback.Lock(RowPitch) : nullptr;
+#endif
+}
+
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 using FVertexBufferRef = FVertexBufferRHIRef;
 using FIndexBufferRef = FIndexBufferRHIRef;

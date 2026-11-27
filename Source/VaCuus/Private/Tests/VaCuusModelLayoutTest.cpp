@@ -1,16 +1,17 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "VaCuusTestCompat.h"
 
 #include "VaCuusModelLayout.h"
 #include "VaCuusModelLayoutTestTypes.h"
 #include "VaCuusModelShadow.h"
 #include "VaCuusTestLogCapture.h"
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Engine/UserDefinedStruct.h"
+#else
 #include "StructUtils/UserDefinedStruct.h"
+#endif
 #include "UObject/Package.h" // complete UPackage for NewObject(GetTransientPackage()) — UObjectGlobals.h only forward-declares it
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
@@ -111,8 +112,10 @@ bool FVaCuusModelLayoutFieldsTest::RunTest(const FString& Parameters)
 		{TEXT("Title"), TEXT("Title"), EVaCuusFieldKind::String},
 		{TEXT("Tag"), TEXT("Tag"), EVaCuusFieldKind::Name},
 		{TEXT("Caption"), TEXT("Caption"), EVaCuusFieldKind::Text},
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 		{TEXT("Utf8Note"), TEXT("Utf8Note"), EVaCuusFieldKind::Utf8String},
 		{TEXT("AnsiNote"), TEXT("AnsiNote"), EVaCuusFieldKind::AnsiString},
+#endif
 		{TEXT("Colour"), TEXT("Colour"), EVaCuusFieldKind::Enum},
 		{TEXT("Icon"), TEXT("Icon"), EVaCuusFieldKind::ObjectPath},
 		{TEXT("Origin.X"), TEXT("Origin"), EVaCuusFieldKind::FloatingPoint},
@@ -207,8 +210,10 @@ bool FVaCuusModelLayoutFieldsTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("the two bitfields share one storage address"),
 				OneProp->ContainerPtrToValuePtr<void>(BitOne->ContainerPtr(&Instance))
 					== TwoProp->ContainerPtrToValuePtr<void>(BitTwo->ContainerPtr(&Instance)));
-			TestTrue(TEXT("and one element size"), OneProp->GetElementSize() == TwoProp->GetElementSize());
+			TestTrue(TEXT("and one element size"), VaCuusGetElementSize(OneProp) == VaCuusGetElementSize(TwoProp));
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 			TestTrue(TEXT("but not one mask"), OneProp->GetFieldMask() != TwoProp->GetFieldMask());
+#endif
 
 			// So a mask-aware read tells them apart where a byte compare could not.
 			Instance.bNativeBool = true;
@@ -230,8 +235,8 @@ bool FVaCuusModelLayoutFieldsTest::RunTest(const FString& Parameters)
 	}
 
 	// A null type is a caller bug: diagnosed, not crashed and not silently empty.
-	AddExpectedMessagePlain(TEXT("VaCuus model layout: no struct type was given"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("VaCuus model layout: no struct type was given"), ELogVerbosity::Error,
+		1);
 	const FVaCuusModelLayout NullLayout(nullptr);
 	TestFalse(TEXT("a null struct yields an invalid layout"), NullLayout.IsValid());
 	TestEqual(TEXT("and no fields"), NullLayout.GetFields().Num(), 0);
@@ -260,8 +265,8 @@ bool FVaCuusModelLayoutRefusalsTest::RunTest(const FString& Parameters)
 	// property. Without them "skipped it" and "skipped it silently" are the same result.
 	for (const TCHAR* Refused : {TEXT("Lookup"), TEXT("Names"), TEXT("Owner"), TEXT("Watcher"), TEXT("Fixed")})
 	{
-		AddExpectedMessagePlain(FString::Printf(TEXT("property '%s'"), Refused), ELogVerbosity::Warning,
-			EAutomationExpectedMessageFlags::Contains, 1);
+		VaCuusExpectMessage(*this, FString::Printf(TEXT("property '%s'"), Refused), ELogVerbosity::Warning,
+			1);
 	}
 
 	const FVaCuusModelLayout Layout(FVaCuusLayoutTestRefusedModel::StaticStruct());
@@ -333,10 +338,10 @@ bool FVaCuusModelLayoutNamesTest::RunTest(const FString& Parameters)
 	// And the layout enforces it: two reserved top-level names refused, the legal one kept.
 	// At ERROR, not Warning -- an unsupported KIND is a limit of M3a, but an illegal name
 	// is a field the author asked for that will never appear, and nothing else says so.
-	AddExpectedMessagePlain(
-		TEXT("cannot be bound under the name 'Size'"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(
-		TEXT("cannot be bound under the name 'Literal'"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this,
+		TEXT("cannot be bound under the name 'Size'"), ELogVerbosity::Error, 1);
+	VaCuusExpectMessage(*this,
+		TEXT("cannot be bound under the name 'Literal'"), ELogVerbosity::Error, 1);
 
 	const FVaCuusModelLayout Layout(FVaCuusLayoutTestIllegalNameModel::StaticStruct());
 	if (TestEqual(TEXT("the illegally named fields are omitted"), Layout.GetFields().Num(), 1))
@@ -366,8 +371,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusModelLayoutEmptyNestedTest, "VaCuus.Mode
 
 bool FVaCuusModelLayoutEmptyNestedTest::RunTest(const FString& Parameters)
 {
-	AddExpectedMessagePlain(
-		TEXT("nested struct property 'Empty'"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this,
+		TEXT("nested struct property 'Empty'"), ELogVerbosity::Warning, 1);
 
 	const FVaCuusModelLayout Layout(FVaCuusLayoutTestEmptyNestedModel::StaticStruct());
 
@@ -401,9 +406,9 @@ bool FVaCuusModelLayoutUnexposedTest::RunTest(const FString& Parameters)
 {
 	// One line, naming the members, the rule and the fix -- declaration order, so the list
 	// reads like the struct.
-	AddExpectedMessagePlain(TEXT("2 propert(ies) were skipped because they are exposed to neither Blueprint nor the details ")
+	VaCuusExpectMessage(*this, TEXT("2 propert(ies) were skipped because they are exposed to neither Blueprint nor the details ")
 								TEXT("panel: Countdown, bReady"),
-		ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		ELogVerbosity::Warning, 1);
 
 	const FVaCuusModelLayout Layout(FVaCuusLayoutTestUnexposedModel::StaticStruct());
 
@@ -605,14 +610,14 @@ bool FVaCuusModelLayoutDuplicateNameTest::RunTest(const FString& Parameters)
 	// REGISTERED, NOT MERELY TOLERATED: an unmatched expectation fails the test, so each of
 	// these IS the assertion that the collision was diagnosed exactly once, at Error, naming the
 	// wire name that was refused.
-	AddExpectedMessagePlain(
-		TEXT("cannot be bound under the name 'Health' --"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("cannot be bound under the name 'Panel.Health' --"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("cannot be bound under the name 'LeafFirst.Armor' --"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("cannot be bound under the name 'StructFirst.Armor' --"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this,
+		TEXT("cannot be bound under the name 'Health' --"), ELogVerbosity::Error, 1);
+	VaCuusExpectMessage(*this, TEXT("cannot be bound under the name 'Panel.Health' --"), ELogVerbosity::Error,
+		1);
+	VaCuusExpectMessage(*this, TEXT("cannot be bound under the name 'LeafFirst.Armor' --"), ELogVerbosity::Error,
+		1);
+	VaCuusExpectMessage(*this, TEXT("cannot be bound under the name 'StructFirst.Armor' --"), ELogVerbosity::Error,
+		1);
 
 	const FString FirstHealth = MangledMemberName(TEXT("Health"), 2, TEXT("9F3C1A084F6E4B2D8E7A5C0B1D2E3F40"));
 	const FString SecondHealth = MangledMemberName(TEXT("Health"), 5, TEXT("11223344556677889900AABBCCDDEEFF"));
@@ -835,8 +840,8 @@ bool FVaCuusModelShadowTest::RunTest(const FString& Parameters)
 		VaCuusShadowProbe::NumConstructed - ConstructedBefore, 1);
 
 	// A null type is a caller bug: diagnosed, empty, and safe to destroy.
-	AddExpectedMessagePlain(TEXT("VaCuus model shadow: no struct type was given"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("VaCuus model shadow: no struct type was given"), ELogVerbosity::Error,
+		1);
 	{
 		FVaCuusModelShadow Empty(nullptr);
 		TestFalse(TEXT("a null type yields an empty shadow"), Empty.IsValid());
@@ -1028,32 +1033,32 @@ bool FVaCuusModelLayoutArrayRefusalsTest::RunTest(const FString& Parameters)
 	// line IS the assertion that the refusal was diagnosed, once, naming what it names.
 	// ONE pattern per message -- the framework consumes a log line at its first matching
 	// expectation, so a second pattern aimed at the same line would count zero.
-	AddExpectedMessagePlain(TEXT("array property 'Texts'"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("array property 'TextRows' (TArray) cannot be bound -- element member 'Label'"),
-		ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("array property 'Texts'"), ELogVerbosity::Warning, 1);
+	VaCuusExpectMessage(*this, TEXT("array property 'TextRows' (TArray) cannot be bound -- element member 'Label'"),
+		ELogVerbosity::Warning, 1);
 
 	// A container inside the element is refused ALONE (bead VaCuus-w87.4, owner decision
 	// 2026-10-06): the Warning names the outer array AND the member, and the array binds.
-	AddExpectedMessagePlain(TEXT("array property 'NestedRows' (TArray): element member 'Inner' (TArray) is not bound"),
-		ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("array property 'NestedRows' (TArray): element member 'Inner' (TArray) is not bound"),
+		ELogVerbosity::Warning, 1);
 
 	// The row member named `Size`: the element layout is a plain layout, so the ROOT rule
 	// and the root Error apply (spec 3.1's stated price; the workaround is a rename).
-	AddExpectedMessagePlain(
-		TEXT("cannot be bound under the name 'Size'"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this,
+		TEXT("cannot be bound under the name 'Size'"), ELogVerbosity::Error, 1);
 
 	// The map and set members inside a row: the shared classifier refuses each MEMBER, as
 	// on a root -- two expectations because they are two different classifier branches.
-	AddExpectedMessagePlain(TEXT("property 'Lookup'"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("property 'Tags'"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("property 'Lookup'"), ELogVerbosity::Warning, 1);
+	VaCuusExpectMessage(*this, TEXT("property 'Tags'"), ELogVerbosity::Warning, 1);
 
 	// The zero-bindable row type: the Warning names the ARRAY property, not the row type.
 	// The root-flavored "no property could be bound" line must not ALSO fire for the row --
 	// and that half is asserted by the capture below, not by the missing expectation: an
 	// unexpected Warning does NOT fail an automation test, it only becomes a Warning event
 	// (AutomationTest.cpp:128-136; bElevateLogWarningsToErrors defaults to false, :181).
-	AddExpectedMessagePlain(TEXT("array property 'BarrenRows'"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("array property 'BarrenRows'"), ELogVerbosity::Warning,
+		1);
 
 	FVaCuusTestLogCapture LogCapture;
 	const FVaCuusModelLayout Layout(FVaCuusArrayRefusalModel::StaticStruct());
@@ -1138,8 +1143,8 @@ bool FVaCuusModelLayoutCycleTest::RunTest(const FString& Parameters)
 	// VaCuus-w87.4 it is the CONTAINER rule that refuses `As` there, before the cycle guard is
 	// reached: an element build never builds an array desc at all, so no cycle can form
 	// through one. The guard still carries the by-value hop below, which closes on a ROOT. ----
-	AddExpectedMessagePlain(TEXT("element member 'As' (TArray) is not bound"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("element member 'As' (TArray) is not bound"), ELogVerbosity::Warning,
+		1);
 
 	TStrongObjectPtr<UUserDefinedStruct> StructA(NewUserStruct());
 	TStrongObjectPtr<UUserDefinedStruct> StructB(NewUserStruct());
@@ -1170,8 +1175,8 @@ bool FVaCuusModelLayoutCycleTest::RunTest(const FString& Parameters)
 	// itself, so the refused array is a member of THIS layout and its absence is assertable
 	// at top level. Sub links first: Row's by-value member needs Sub's real size, while
 	// Sub's array inner tolerates an un-linked Row (see AddArrayOfStructMember). ----
-	AddExpectedMessagePlain(
-		TEXT("array property 'Sub.Rows'"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this,
+		TEXT("array property 'Sub.Rows'"), ELogVerbosity::Warning, 1);
 
 	TStrongObjectPtr<UUserDefinedStruct> RowStruct(NewUserStruct());
 	TStrongObjectPtr<UUserDefinedStruct> SubStruct(NewUserStruct());
@@ -1195,4 +1200,3 @@ bool FVaCuusModelLayoutCycleTest::RunTest(const FString& Parameters)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

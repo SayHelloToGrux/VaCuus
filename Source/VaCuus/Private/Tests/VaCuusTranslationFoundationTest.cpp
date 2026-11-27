@@ -1,8 +1,5 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
 #include "Misc/AutomationTest.h"
 
 #include "VaCuusTranslation.h"
@@ -183,12 +180,22 @@ bool FVaCuusTranslationStringTableTest::RunTest(const FString& Parameters)
 	// subsystem method is a two-line forward over exactly this (see its declaration), so what is
 	// worth proving is the enumeration and the culture resolution, both of which live here.
 	TMap<FString, FString> Built;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	Asset->GetStringTable()->EnumerateSourceStrings(
+		[&Built, TableId](const FString& Key, const FString& /*SourceString*/)
+		{
+			Built.Add(Key, FText::FromStringTable(TableId, Key).ToString());
+			return true;
+		});
+#else
 	Asset->GetStringTable()->EnumerateKeysAndSourceStrings(
 		[&Built, TableId](const FTextKey& Key, const FString& /*SourceString*/) -> bool
 		{
 			Built.Add(Key.ToString(), FText::FromStringTable(TableId, Key).ToString());
 			return true;
 		});
+
+#endif
 
 	TestEqual(TEXT("every entry crossed"), Built.Num(), 2);
 
@@ -227,4 +234,3 @@ bool FVaCuusTranslationStringTableTest::RunTest(const FString& Parameters)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

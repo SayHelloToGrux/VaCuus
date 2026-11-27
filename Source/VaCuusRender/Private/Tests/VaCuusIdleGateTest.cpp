@@ -1,8 +1,5 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
 #include "Misc/AutomationTest.h"
 
 #include "VaCuus.h"
@@ -10,7 +7,9 @@
 #include "VaCuusEngine.h"
 #include "VaCuusRecordingRenderInterface.h"
 #include "VaCuusRmlDocumentHost.h"
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "VaCuusSlateElement.h"
+#endif
 #include "VaCuusUIThread.h"
 #include "VaCuusViewStatus.h"
 
@@ -621,9 +620,14 @@ bool FVaCuusIdleGateHashPaddingTest::RunTest(const FString& Parameters)
 	// The rejected implementation, run for real. If this ever starts passing, the
 	// padding stopped being observable and the argument below has to be re-made rather
 	// than assumed.
+	auto HashRawCommand = [](const uint8* Bytes)
+	{
+		FXxHash64Builder Builder;
+		Builder.Update(Bytes, sizeof(FVaCuusCommand));
+		return Builder.Finalize().Hash;
+	};
 	TestTrue(TEXT("A raw HashBuffer over the struct WOULD have called these frames different"),
-		FXxHash64::HashBuffer(CleanBytes, sizeof(FVaCuusCommand)).Hash !=
-			FXxHash64::HashBuffer(PoisonedBytes, sizeof(FVaCuusCommand)).Hash);
+		HashRawCommand(CleanBytes) != HashRawCommand(PoisonedBytes));
 
 	// The implementation actually used.
 	TestTrue(TEXT("The field-by-field frame hash ignores padding"),
@@ -1086,6 +1090,7 @@ bool FVaCuusIdleGateAsyncDecodeWakeTest::RunTest(const FString& Parameters)
  * exactly where the idle gate left it. From the game thread that is indistinguishable from a
  * reload whose frame was withheld, which is precisely why the counter is the right observable.
  */
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusIdleGateLiveReloadTest, "VaCuus.Render.IdleGate.LiveReload",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1200,5 +1205,5 @@ bool FVaCuusIdleGateLiveReloadTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+#endif // Slate screen host
 #endif	// WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

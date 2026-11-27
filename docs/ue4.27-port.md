@@ -14,6 +14,9 @@ UE 4.27 and on an Oculus 4.27 fork.
   with pointer input from a ray. The 4.27 panel material is `/VaCuus/UE4/M_VaCuusWorldPanel`, the same
   graph as the UE5 preset, authored by `Tools/ue427_author_world_panel_material.py`.
 - Data binding from UPROPERTY structs, model write events (`OnModelWrite`), live reload in the editor.
+- Development automation tests for the core, world-panel renderer, and editor live reload.
+  The 4.27 harness matches quoted warning and error text through `AddExpectedError`. Its GPU
+  probes use 4.27's texture-staging API and respect the mapped row pitch.
 
 ## What is not built on 4.27
 
@@ -29,8 +32,10 @@ Each of these is compiled out whole on 4.x; UE5 builds them as before.
 - **Cook-time bundle packing** (BLAKE3, cook dependencies, `PreSave`/`OnCookEvent`). Documents are served
   as loose files; `UVaCuusBundle` and the mount table exist but nothing mounts on 4.27.
 - **The demos and their console commands** (`VaCuusRender.cpp` keeps only the module, plus `VaCuusWorldDemo.cpp`).
-- **The automation test suite**: every file under `Tests/` is wrapped in `#if !UE_VERSION_OLDER_THAN(5, 0, 0)`.
-  The reflected fixture types still compile, because the header tool parses them regardless.
+- **Deferred automation cases** stay guarded with the corresponding material, glass, Slate,
+  QuickJS, and bundle implementations. Cases that require parallel RHI upload, world-panel mip
+  generation, or the UE5 automation log category filter also remain guarded.
+  `VaCuus.Render.Registry.WorldCleanupFlush` needs the 4.27 copy of the material spike fixture.
 
 ## Behaviour differences on 4.27
 
@@ -135,6 +140,11 @@ accept instead (for example a raw object pointer instead of `TObjectPtr`).
   - the `FontGlyph` member-count guard in `FontFaceHandleDefault.cpp` is C++20-only.
 
 ## Verification on 4.27
+
+- Full-port automation stage, Win64 D3D11. 160 tests completed, with 159 reported passed
+  and one failed while loading the UE5 material spike asset. The failing case is deferred
+  to the material tier. The plugin-root case reported a fixture skip because the host has
+  no companion plugin with a `DevUI` root. The GPU probes ran with a real RHI.
 
 - 2026-11-27, Win64 editor (launcher UE 4.27.2, MSVC 14.44): all five modules build, 0 errors, 0 warnings.
 - 2026-11-27, Android arm64 game target (Oculus 4.27 fork, NDK r21e): builds, 0 errors, 1 warning

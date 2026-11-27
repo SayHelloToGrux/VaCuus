@@ -1,9 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "VaCuusTestCompat.h"
 
 #include "VaCuus.h"
 #include "VaCuusDocumentHost.h"
@@ -25,7 +22,11 @@
 #include "HAL/PlatformProcess.h"
 #include "Kismet2/StructureEditorUtils.h"
 #include "Misc/ScopeExit.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Engine/UserDefinedStruct.h"
+#else
 #include "StructUtils/UserDefinedStruct.h"
+#endif
 
 // FStructVariableDescription is only FORWARD-declared by StructureEditorUtils.h:10, and
 // GetVarDesc() hands back a TArray of them -- so indexing that array needs the definition,
@@ -394,12 +395,12 @@ bool FVaCuusModelRecompileRefusalTest::RunTest(const FString& Parameters)
 	// are asserted through state here and, on a live context, in VaCuus.Model.RecompileDrop.
 	// The stub host has no context, so every bind's UI half reports exactly that -- two
 	// initial binds plus the recovery re-bind make three.
-	AddExpectedMessagePlain(TEXT("is torn down -- its struct"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/2);
-	AddExpectedMessagePlain(TEXT("Sample refused -- the model was torn down"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/1);
-	AddExpectedMessagePlain(TEXT("has no Rml context"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/3);
+	VaCuusExpectMessage(*this, TEXT("is torn down -- its struct"), ELogVerbosity::Error,
+		/*Occurrences=*/2);
+	VaCuusExpectMessage(*this, TEXT("Sample refused -- the model was torn down"), ELogVerbosity::Warning,
+		/*Occurrences=*/1);
+	VaCuusExpectMessage(*this, TEXT("has no Rml context"), ELogVerbosity::Error,
+		/*Occurrences=*/3);
 
 	FVaCuusModule& Module = FVaCuusModule::Get();
 	FVaCuusUIThread* UIThread = Module.GetOrStartUIThread();
@@ -522,4 +523,3 @@ bool FVaCuusModelRecompileRefusalTest::RunTest(const FString& Parameters)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

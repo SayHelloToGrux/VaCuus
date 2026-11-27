@@ -1,8 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
+#include "VaCuusLegacyRHICompat.h"
 #include "Misc/AutomationTest.h"
 
 #include "VaCuusDefines.h"
@@ -13,7 +11,9 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "ScreenPass.h"
+#endif
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -54,6 +54,7 @@ bool FVaCuusCompositeLinearSelectionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 namespace VaCuusCompositeGammaGPU
 {
 /**
@@ -116,17 +117,14 @@ static FCaseResult RunCase(FRHICommandListImmediate& RHICmdList, const FLinearCo
 	AddEnqueueCopyPass(GraphBuilder, &Readback, Output);
 	GraphBuilder.Execute();
 
-	RHICmdList.SubmitAndBlockUntilGPUIdle();
-	if (Readback.IsReady())
+	VaCuusRHI::WaitForGPU(RHICmdList);
+	int32 RowPitchInPixels = 0;
+	if (const void* Data = VaCuusRHI::LockTextureReadback(RHICmdList, Readback, RowPitchInPixels))
 	{
-		int32 RowPitchInPixels = 0;
-		if (const void* Data = Readback.Lock(RowPitchInPixels))
-		{
-			const FFloat16Color* Pixel = static_cast<const FFloat16Color*>(Data);
-			Result.Output = FLinearColor(Pixel->R.GetFloat(), Pixel->G.GetFloat(), Pixel->B.GetFloat(), Pixel->A.GetFloat());
-			Result.bRead = true;
-			Readback.Unlock();
-		}
+		const FFloat16Color* Pixel = static_cast<const FFloat16Color*>(Data);
+		Result.Output = FLinearColor(Pixel->R.GetFloat(), Pixel->G.GetFloat(), Pixel->B.GetFloat(), Pixel->A.GetFloat());
+		Result.bRead = true;
+		Readback.Unlock();
 	}
 	return Result;
 }
@@ -211,5 +209,5 @@ bool FVaCuusCompositeLinearGPUTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+#endif // Screen composite GPU test
 #endif // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

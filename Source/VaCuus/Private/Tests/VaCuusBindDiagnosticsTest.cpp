@@ -1,9 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "VaCuusTestCompat.h"
 
 #include "VaCuus.h"
 #include "VaCuusDataVariable.h"
@@ -259,8 +256,8 @@ bool FVaCuusNestedContainerRowTest::RunTest(const FString& Parameters)
 
 	// Once: the probe builds the owner layout once (the bind's own), and the row-as-root layout
 	// refuses nothing.
-	AddExpectedMessagePlain(TEXT("array property 'Rows' (TArray): element member 'Inner' (TArray) is not bound"),
-		ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("array property 'Rows' (TArray): element member 'Inner' (TArray) is not bound"),
+		ELogVerbosity::Warning, 1);
 
 	FVaCuusModule& Module = FVaCuusModule::Get();
 	FVaCuusUIThread* UIThread = Module.GetOrStartUIThread();
@@ -362,8 +359,8 @@ bool FVaCuusAliasShadowedTest::RunTest(const FString& Parameters)
 	// ONCE PER data-for, not once per row: each row's InsertAlias runs before the row is parented
 	// (DataViewDefault.cpp:560-563), with no address or document to name, so the template's
 	// Initialize reports it instead -- where the element is placed and the document known.
-	AddExpectedMessagePlain(TEXT("Alias 't' on div"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("Alias 'Label' on div"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("Alias 't' on div"), ELogVerbosity::Error, 1);
+	VaCuusExpectMessage(*this, TEXT("Alias 'Label' on div"), ELogVerbosity::Error, 1);
 
 	FVaCuusModule& Module = FVaCuusModule::Get();
 	FVaCuusUIThread* UIThread = Module.GetOrStartUIThread();
@@ -437,8 +434,8 @@ bool FVaCuusEmptyStyleValueTest::RunTest(const FString& Parameters)
 	}
 
 	// Phase 3's malformed value: still a Warning, now with the element in it.
-	AddExpectedMessagePlain(TEXT("'color: notacolour%;' on div#swatch"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("'color: notacolour%;' on div#swatch"), ELogVerbosity::Warning,
+		1);
 
 	FVaCuusModule& Module = FVaCuusModule::Get();
 	FVaCuusUIThread* UIThread = Module.GetOrStartUIThread();
@@ -618,8 +615,8 @@ bool FVaCuusFontMissingWeightTest::RunTest(const FString& Parameters)
 
 	// Once, although two elements ask for bold; the regular paragraph asks for nothing missing.
 	// Lowercase because that is the key RmlUi files every family under (FontProvider.cpp:247-256).
-	AddExpectedMessagePlain(TEXT("Font family 'latolatin' has no normal face of weight 700"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("Font family 'latolatin' has no normal face of weight 700"), ELogVerbosity::Warning,
+		1);
 
 	FVaCuusModule& Module = FVaCuusModule::Get();
 	FVaCuusUIThread* UIThread = Module.GetOrStartUIThread();
@@ -656,4 +653,3 @@ p { display: block; }
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)
