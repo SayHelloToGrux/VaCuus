@@ -1,5 +1,4 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
-// UE 4.27: JavaScript is not built there; VACUUS_WITH_JS comes from VaCuusJs.Build.cs (docs/ue4.27-port.md).
 #if VACUUS_WITH_JS
 
 /*
@@ -44,7 +43,7 @@ bool CanonicalizeVfsRelativePath(const FString& InPath, FString& OutCanonical)
 		}
 		if (Segment == TEXT(".."))
 		{
-			if (Stack.IsEmpty())
+			if (Stack.Num() == 0)
 			{
 				// A climb above the VFS root: "<Root>/../x" would resolve OUTSIDE
 				// the document roots. Refused here, once, for every caller.

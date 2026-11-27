@@ -1,7 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
+#include "VaCuusTestCompat.h"
 // UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 /*
  * M4 Task 7 -- ES modules over the VFS (spec 3.7): the `.mjs` entry convention,
@@ -57,7 +57,7 @@ using namespace VaCuusJsDocumentTest;
 inline FString GetPlantRoot()
 {
 	const TArray<FString>& Roots = VaCuusContentPaths::GetDocumentRoots();
-	if (Roots.IsEmpty() || !IFileManager::Get().DirectoryExists(*Roots[0]))
+	if (Roots.Num() == 0 || !IFileManager::Get().DirectoryExists(*Roots[0]))
 	{
 		return FString();
 	}
@@ -285,8 +285,7 @@ bool FVaCuusJsModuleTlaTest::RunTest(const FString& /*Parameters*/)
 		return Boot == FDomTestRig::EBoot::Skip;
 	}
 
-	AddExpectedMessagePlain(TEXT("module 'vfs://vacuus_js_mod_tla.mjs' is still pending after the job drain"),
-		ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("module 'vfs://vacuus_js_mod_tla.mjs' is still pending after the job drain"), ELogVerbosity::Error, 1);
 
 	FJsDocProbeHost* Probe = nullptr;
 	const uint32 ViewId = AddSeamViewWithDocument(Rig, Probe, TEXT("JsModTla"),
@@ -353,10 +352,8 @@ bool FVaCuusJsModuleThrowTest::RunTest(const FString& /*Parameters*/)
 
 	// Distinct reason strings on purpose: a Contains matcher on a shared prefix
 	// would fold the two scenarios' counts together.
-	AddExpectedMessagePlain(TEXT("Unhandled JS promise rejection: Error: sync boom"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 2);
-	AddExpectedMessagePlain(TEXT("Unhandled JS promise rejection: Error: async boom"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("Unhandled JS promise rejection: Error: sync boom"), ELogVerbosity::Error, 2);
+	VaCuusExpectMessage(*this, TEXT("Unhandled JS promise rejection: Error: async boom"), ELogVerbosity::Error, 1);
 
 	FJsDocProbeHost* Probe = nullptr;
 	const uint32 ViewId = AddSeamViewWithDocument(Rig, Probe, TEXT("JsModBoom"),
@@ -419,11 +416,8 @@ bool FVaCuusJsModuleMissingTest::RunTest(const FString& /*Parameters*/)
 		return Boot == FDomTestRig::EBoot::Skip;
 	}
 
-	AddExpectedMessagePlain(
-		TEXT("module 'vfs://vacuus_js_mod_nope.js' did not resolve to a readable file under the DevUI roots"),
-		ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("could not load module 'vfs://vacuus_js_mod_nope.js'"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("module 'vfs://vacuus_js_mod_nope.js' did not resolve to a readable file under the DevUI roots"), ELogVerbosity::Error, 1);
+	VaCuusExpectMessage(*this, TEXT("could not load module 'vfs://vacuus_js_mod_nope.js'"), ELogVerbosity::Error, 1);
 
 	FJsDocProbeHost* Probe = nullptr;
 	const uint32 ViewId = AddSeamViewWithDocument(Rig, Probe, TEXT("JsModMiss"),
@@ -457,6 +451,7 @@ bool FVaCuusJsModuleMissingTest::RunTest(const FString& /*Parameters*/)
  */
 bool FVaCuusJsModuleCacheTest::RunTest(const FString& /*Parameters*/)
 {
+	FVaCuusExpectedLog ExpectedLog(*this);
 	using namespace VaCuusJsModuleTest;
 
 	const FString Root = GetPlantRoot();
@@ -487,8 +482,7 @@ bool FVaCuusJsModuleCacheTest::RunTest(const FString& /*Parameters*/)
 		return Boot == FDomTestRig::EBoot::Skip;
 	}
 
-	AddExpectedMessagePlain(TEXT("VaCuusJsModCounter executed"), ELogVerbosity::Display,
-		EAutomationExpectedMessageFlags::Contains, 2);
+	ExpectedLog.Expect(TEXT("VaCuusJsModCounter executed"), ELogVerbosity::Display, 2);
 
 	const TCHAR* CacheDoc =
 		TEXT("<rml><head><script src=\"vacuus_js_mod_cache_entry.mjs\"></script></head><body id=\"c\"/></rml>");
@@ -555,11 +549,8 @@ bool FVaCuusJsModuleEscapeTest::RunTest(const FString& /*Parameters*/)
 	// normalize thunk's UE_LOG), and the surfaced compile exception -- resolution runs
 	// INSIDE the entry's COMPILE_ONLY eval (quickjs.c:37395-37404), so the throw lands
 	// on the eval error path, which logs the same wording through ReportException.
-	AddExpectedMessagePlain(
-		TEXT("module specifier '../../etc/passwd.js' (from 'vfs://vacuus_js_mod_escape.mjs') escapes the document roots; refused"),
-		ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("module specifier '../../etc/passwd.js' escapes the document roots"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("module specifier '../../etc/passwd.js' (from 'vfs://vacuus_js_mod_escape.mjs') escapes the document roots; refused"), ELogVerbosity::Error, 1);
+	VaCuusExpectMessage(*this, TEXT("module specifier '../../etc/passwd.js' escapes the document roots"), ELogVerbosity::Error, 1);
 
 	FJsDocProbeHost* Probe = nullptr;
 	const uint32 ViewId = AddSeamViewWithDocument(Rig, Probe, TEXT("JsModEscape"),
@@ -582,4 +573,3 @@ bool FVaCuusJsModuleEscapeTest::RunTest(const FString& /*Parameters*/)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

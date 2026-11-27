@@ -1,7 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
+#include "VaCuusTestCompat.h"
 // UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 #include "Misc/AutomationTest.h"
 
@@ -168,8 +168,7 @@ bool FVaCuusJsSeamHostGatingTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("(b) threaded mode never re-anchors the stack"), FStubHost::InlineEntries.load(), 0);
 
 		// (d) Refused while live, with the named error -- and the standing factory intact.
-		AddExpectedMessagePlain(TEXT("SetScriptHostFactory() must be called before the UI thread starts; ignored"),
-			ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+		VaCuusExpectMessage(*this, TEXT("SetScriptHostFactory() must be called before the UI thread starts; ignored"), ELogVerbosity::Error, 1);
 		Module.SetScriptHostFactory(nullptr);
 		TestTrue(TEXT("(d) the live host is untouched by the refusal"), Thread->HasScriptHost());
 
@@ -206,4 +205,3 @@ bool FVaCuusJsSeamHostGatingTest::RunTest(const FString& Parameters)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

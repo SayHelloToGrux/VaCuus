@@ -1,7 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
+#include "VaCuusTestCompat.h"
 // UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 #include "Misc/AutomationTest.h"
 
@@ -165,8 +165,7 @@ bool FVaCuusJsEventDispatchTest::RunTest(const FString& Parameters)
 	// D: sibling isolation under a throw. The throw is consumed at the listener
 	// boundary (counted, logged); the dispatcher's loop never sees it and the
 	// sibling runs.
-	AddExpectedMessagePlain(TEXT("Error: boom-sibling"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("Error: boom-sibling"), ELogVerbosity::Error, 1);
 	TestEqual(TEXT("a throwing listener does not skip its sibling"),
 		Rig.Eval(ViewId,
 			"globalThis.log = [];"
@@ -586,8 +585,7 @@ bool FVaCuusJsEventOnAttributeTest::RunTest(const FString& Parameters)
 	// B: the named error path, ONE-shot. The single Error carries attribute,
 	// element address and document URL; the second dispatch stays silent
 	// (bResolveAttempted latches).
-	AddExpectedMessagePlain(TEXT("onclick attribute of 'div#bad' in vacuus://js_dom_test.rml"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("onclick attribute of 'div#bad' in vacuus://js_dom_test.rml"), ELogVerbosity::Error, 1);
 	TestEqual(TEXT("a broken snippet dispatches without crashing, twice"),
 		Rig.Eval(ViewId,
 			"document.getElementById('bad').dispatchEvent('click');"
@@ -617,8 +615,7 @@ bool FVaCuusJsEventOnAttributeTest::RunTest(const FString& Parameters)
 	FDomProbeHost* UnboundProbe = nullptr;
 	Rig.AddViewWithDocument(UnboundProbe, TEXT("vacuus_jsevt_attr_unbound"), GUnboundDocument);
 
-	AddExpectedMessagePlain(TEXT("not bound to any JS view"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("not bound to any JS view"), ELogVerbosity::Warning, 1);
 	bool bUnboundDispatched = false;
 	Rig.RunOnUI([&bUnboundDispatched, UnboundProbe]()
 		{
@@ -700,12 +697,8 @@ bool FVaCuusJsEventOnAttributeInjectionTest::RunTest(const FString& Parameters)
 
 	// The guard's own deadline line, then the named error the sink logs once
 	// the trip has been made catchable again -- each exactly once.
-	AddExpectedMessagePlain(
-		TEXT("JS watchdog: 'onclick attribute of 'div#inj' in vacuus://js_dom_test.rml' ran past its 50 ms deadline"),
-		ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(
-		TEXT("JS exception in 'onclick attribute of 'div#inj' in vacuus://js_dom_test.rml': InternalError: interrupted"),
-		ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("JS watchdog: 'onclick attribute of 'div#inj' in vacuus://js_dom_test.rml' ran past its 50 ms deadline"), ELogVerbosity::Error, 1);
+	VaCuusExpectMessage(*this, TEXT("JS exception in 'onclick attribute of 'div#inj' in vacuus://js_dom_test.rml': InternalError: interrupted"), ELogVerbosity::Error, 1);
 
 	// First fire from the C++ dispatch path -- no JS on the stack, guard depth
 	// 0, the production-input shape. The second dispatch must stay silent.
@@ -737,4 +730,3 @@ bool FVaCuusJsEventOnAttributeInjectionTest::RunTest(const FString& Parameters)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

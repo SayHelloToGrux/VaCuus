@@ -1,5 +1,4 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
-// UE 4.27: JavaScript is not built there; VACUUS_WITH_JS comes from VaCuusJs.Build.cs (docs/ue4.27-port.md).
 #if VACUUS_WITH_JS
 
 #include "VaCuusJsScriptHost.h"
@@ -977,7 +976,7 @@ void FVaCuusJsScriptHost::RebuildOverlay(uint32 ViewId, const FJsViewErrors& Sta
 	// runs only on error arrival/retract -- rare by definition.
 	Rml::Element* Overlay = Document->GetElementById(GOverlayElementId);
 
-	if (CVarVaCuusJsOverlay.GetValueOnAnyThread() == 0 || State.Entries.IsEmpty())
+	if (CVarVaCuusJsOverlay.GetValueOnAnyThread() == 0 || State.Entries.Num() == 0)
 	{
 		// Off by cvar, or the last entry retracted: the overlay must VANISH, not
 		// linger empty (spec 3.8 -- an empty error box is itself a lie). The

@@ -1,7 +1,8 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
+#include "Misc/ScopeExit.h"
+#include "VaCuusTestCompat.h"
 // UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 /*
  * M4 Task 6 -- the document seam: captured <head> scripts run host-ordered at
@@ -275,8 +276,7 @@ bool FVaCuusJsDocExecuteScriptTest::RunTest(const FString& /*Parameters*/)
 	// Unknown view: the Error-level drop (the BindModel precedent,
 	// VaCuusUIThread.cpp's drain) -- losing a script silently is this seam's
 	// quietest failure.
-	AddExpectedMessagePlain(TEXT("ExecuteScript('exec-lost') for unknown view"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("ExecuteScript('exec-lost') for unknown view"), ELogVerbosity::Error, 1);
 	Rig.Thread->EnqueueExecuteScript(0xBADBEEFu, TEXT("globalThis.never = 1;"), TEXT("exec-lost"));
 	if (!TestTrue(TEXT("UI frames ran"), PumpRealFrames(*Rig.Thread, 1)))
 	{
@@ -299,7 +299,7 @@ bool FVaCuusJsDocExternalScriptTest::RunTest(const FString& /*Parameters*/)
 	// (ClearAssetCachesAndReloadAllViews), and these tests drive raw UI-thread
 	// views the subsystem never learns about.
 	const TArray<FString>& Roots = VaCuusContentPaths::GetDocumentRoots();
-	if (Roots.IsEmpty() || !IFileManager::Get().DirectoryExists(*Roots[0]))
+	if (Roots.Num() == 0 || !IFileManager::Get().DirectoryExists(*Roots[0]))
 	{
 		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant a script in"));
 		return true;
@@ -343,9 +343,7 @@ bool FVaCuusJsDocExternalScriptTest::RunTest(const FString& /*Parameters*/)
 
 	// A missing src is ONE Error naming document and path, and the LATER script
 	// still runs (spec 3.4).
-	AddExpectedMessagePlain(
-		TEXT("<script src=\"vacuus_js_doc_missing_xyz.js\"> in vacuus://js_doc_test.rml did not resolve"),
-		ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("<script src=\"vacuus_js_doc_missing_xyz.js\"> in vacuus://js_doc_test.rml did not resolve"), ELogVerbosity::Error, 1);
 	const FString MissingDoc(TEXT(
 		"<rml><head>"
 		"<script src=\"vacuus_js_doc_missing_xyz.js\"></script>"
@@ -364,6 +362,7 @@ bool FVaCuusJsDocExternalScriptTest::RunTest(const FString& /*Parameters*/)
 
 bool FVaCuusJsDocUnloadTest::RunTest(const FString& /*Parameters*/)
 {
+	FVaCuusExpectedLog ExpectedLog(*this);
 	using namespace VaCuusJsDocumentTest;
 
 	FDomTestRig Rig;
@@ -379,8 +378,7 @@ bool FVaCuusJsDocUnloadTest::RunTest(const FString& /*Parameters*/)
 		"vacuus.onUnload = function(){ console.log('VaCuusJsDocTest unload saw body=' + (document.body ? document.body.id : 'gone')); };"
 		"</script></head><body id=\"u\"/></rml>");
 
-	AddExpectedMessagePlain(TEXT("VaCuusJsDocTest unload saw body=u"), ELogVerbosity::Display,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	ExpectedLog.Expect(TEXT("VaCuusJsDocTest unload saw body=u"), ELogVerbosity::Display, 1);
 
 	FJsDocProbeHost* Probe = nullptr;
 	const uint32 ViewId = AddSeamViewWithDocument(Rig, Probe, TEXT("JsDocUnload"), UnloadDoc);
@@ -415,8 +413,7 @@ bool FVaCuusJsDocUnloadTest::RunTest(const FString& /*Parameters*/)
 	// The leak gate rides the same teardown: Exit destroys the runtime, whose
 	// destructor checkf()s the malloc-hook live-byte counter back to zero -- a
 	// leaked context or callback ref crashes the test right here.
-	AddExpectedMessagePlain(TEXT("VaCuusJsDocTest shutdown unload fired"), ELogVerbosity::Display,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	ExpectedLog.Expect(TEXT("VaCuusJsDocTest shutdown unload fired"), ELogVerbosity::Display, 1);
 	const TCHAR* ShutdownDoc = TEXT(
 		"<rml><head><script>"
 		"setInterval(function(){}, 3600000);"
@@ -451,12 +448,9 @@ bool FVaCuusJsDocWatchdogSkipTest::RunTest(const FString& /*Parameters*/)
 	// Script 1 records that it started, then spins past the deadline; scripts 2
 	// and 3 must be SKIPPED with one counted Error naming how many (spec 3.3) --
 	// the per-entry budget must not be burned once per remaining script.
-	AddExpectedMessagePlain(TEXT("ran past its 50 ms deadline"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("JS exception in 'vacuus://js_doc_test.rml"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("skipping the remaining 2 document script(s)"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("ran past its 50 ms deadline"), ELogVerbosity::Error, 1);
+	VaCuusExpectMessage(*this, TEXT("JS exception in 'vacuus://js_doc_test.rml"), ELogVerbosity::Error, 1);
+	VaCuusExpectMessage(*this, TEXT("skipping the remaining 2 document script(s)"), ELogVerbosity::Error, 1);
 
 	const TCHAR* TrippingDoc = TEXT(
 		"<rml><head>"
@@ -486,4 +480,3 @@ bool FVaCuusJsDocWatchdogSkipTest::RunTest(const FString& /*Parameters*/)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

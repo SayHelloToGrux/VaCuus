@@ -6,6 +6,10 @@
 #include "Misc/EngineVersionComparison.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "VaCuusTestLogCapture.h"
+#endif
+
 inline void VaCuusExpectMessage(FAutomationTestBase& Test, const FString& Message, ELogVerbosity::Type Verbosity, int32 Count)
 {
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
@@ -29,6 +33,50 @@ inline void VaCuusExpectMessage(FAutomationTestBase& Test, const FString& Messag
 	Test.AddExpectedMessagePlain(Message, Verbosity, EAutomationExpectedMessageFlags::Contains, Count);
 #endif
 }
+
+/** Counts informational messages in a synchronous test scope on older automation runners. */
+class FVaCuusExpectedLog
+{
+public:
+	explicit FVaCuusExpectedLog(FAutomationTestBase& InTest) : Test(InTest) {}
+
+	void Expect(const TCHAR* Message, ELogVerbosity::Type Verbosity, int32 Count)
+	{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		Expectations.Add({Message, Verbosity, Count});
+#else
+		VaCuusExpectMessage(Test, Message, Verbosity, Count);
+#endif
+	}
+
+	~FVaCuusExpectedLog()
+	{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		const TArray<FVaCuusTestLogCapture::FEntry> Entries = Log.Snapshot();
+		for (const FExpectation& Expectation : Expectations)
+		{
+			const int32 Actual = Entries.FilterByPredicate([&Expectation](const FVaCuusTestLogCapture::FEntry& Entry)
+			{
+				return Entry.Verbosity <= Expectation.Verbosity && Entry.Text.Contains(Expectation.Message, ESearchCase::CaseSensitive);
+			}).Num();
+			Test.TestEqual(*FString::Printf(TEXT("Log occurrences of '%s'"), *Expectation.Message), Actual, Expectation.Count);
+		}
+#endif
+	}
+
+private:
+	FAutomationTestBase& Test;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	struct FExpectation
+	{
+		FString Message;
+		ELogVerbosity::Type Verbosity;
+		int32 Count;
+	};
+	FVaCuusTestLogCapture Log;
+	TArray<FExpectation> Expectations;
+#endif
+};
 
 template <typename TActual, typename TExpected>
 bool VaCuusTestSamePtr(FAutomationTestBase& Test, const TCHAR* Description, TActual* Actual, TExpected* Expected)

@@ -1,7 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
+#include "VaCuusTestCompat.h"
 // UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 #include "Misc/AutomationTest.h"
 
@@ -60,7 +60,7 @@ using namespace VaCuusJsDomTest;
 inline bool LoadFixture(FAutomationTestBase& Test, const TCHAR* Name, FString& OutBundle)
 {
 	const TArray<FString>& Roots = VaCuusContentPaths::GetDocumentRoots();
-	if (Roots.IsEmpty())
+	if (Roots.Num() == 0)
 	{
 		Test.AddError(TEXT("no DevUI document roots exist"));
 		return false;
@@ -277,8 +277,7 @@ bool FVaCuusJsDomStyleCamelCaseTest::RunTest(const FString& Parameters)
 	// The bare-number refusal is RmlUi's own inline-declaration warning,
 	// exactly once ("width: 100" fails the length_percent parse -- width has
 	// no NUMBER unit, StyleSheetSpecification.cpp:322).
-	AddExpectedMessagePlain(TEXT("Syntax error parsing inline property declaration"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("Syntax error parsing inline property declaration"), ELogVerbosity::Warning, 1);
 
 	TestEqual(TEXT("camelCase maps, --x passes, bare number refused"),
 		Rig.Eval(ViewId,
@@ -574,4 +573,3 @@ bool FVaCuusJsPreactCounterTextPathTest::RunTest(const FString& Parameters)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

@@ -1,7 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
+#include "VaCuusTestCompat.h"
 // UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 #include "Misc/AutomationTest.h"
 
@@ -67,6 +67,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusJsDocHostSeamTest, "VaCuus.Render.JsDocu
 
 bool FVaCuusJsDocHostSeamTest::RunTest(const FString& /*Parameters*/)
 {
+	FVaCuusExpectedLog ExpectedLog(*this);
 	using namespace VaCuusJsDocHostTest;
 
 	if (!FPlatformProcess::SupportsMultithreading())
@@ -112,10 +113,8 @@ bool FVaCuusJsDocHostSeamTest::RunTest(const FString& /*Parameters*/)
 	//    (OnDocumentClosing inside AdoptDocument's CloseDocument), once from the
 	//    explicit close command -- both fired BEFORE Document->Close(), which is
 	//    why they land although nothing ever pumps this view afterwards.
-	AddExpectedMessagePlain(TEXT("VaCuusJsDocHost script run 1 body=host"), ELogVerbosity::Display,
-		EAutomationExpectedMessageFlags::Contains, 2);
-	AddExpectedMessagePlain(TEXT("VaCuusJsDocHost unload fired"), ELogVerbosity::Display,
-		EAutomationExpectedMessageFlags::Contains, 2);
+	ExpectedLog.Expect(TEXT("VaCuusJsDocHost script run 1 body=host"), ELogVerbosity::Display, 2);
+	ExpectedLog.Expect(TEXT("VaCuusJsDocHost unload fired"), ELogVerbosity::Display, 2);
 
 	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
@@ -157,4 +156,3 @@ bool FVaCuusJsDocHostSeamTest::RunTest(const FString& /*Parameters*/)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

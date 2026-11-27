@@ -30,17 +30,22 @@ UE 4.27 and on an Oculus 4.27 fork.
 - Screen documents through `UVaCuusWidget` (UMG), `SVaCuusWidget`, and `VaCuusSlateView`.
   The legacy custom Slate callback replays and composites into the window backbuffer.
   The frame sinks use explicit thread-safe shared pointers on both engines.
+- JavaScript through `VaCuusJs`, including document scripts and modules, the DOM bridge, host events,
+  timers, and the JS watchdog. The 4.27 C++ bridge builds as C++17. QuickJS itself builds from the
+  vendored sources as C on Android. The Win64 module links a static library compiled with MSVC C11
+  because the legacy UBT cannot select that dialect for C files. To regenerate the library from an
+  x64 Visual Studio 2022 Developer PowerShell, run `Tools/ue427_build_quickjs.ps1` with
+  `-IntermediateDirectory` pointing to a scratch directory. The archive targets Unreal's default
+  dynamic release CRT.
 
 ## What is not built on 4.27
 
 Each of these is compiled out whole on 4.x; UE5 builds them as before.
 
-- **JavaScript**. The `VaCuusJs` module stays in the descriptor but is empty (`VACUUS_WITH_JS=0` from its
-  Build.cs). Model events from `data-event-*` attributes do not need it.
 - **Cook-time bundle packing** (BLAKE3, cook dependencies, `PreSave`/`OnCookEvent`). Documents are served
   as loose files; `UVaCuusBundle` and the mount table exist but nothing mounts on 4.27.
 - **The demos and their console commands** (`VaCuusRender.cpp` keeps only the module, plus `VaCuusWorldDemo.cpp`).
-- **Deferred automation cases** stay guarded with the corresponding QuickJS, demo,
+- **Deferred automation cases** stay guarded with the corresponding demo,
   and bundle implementations. Cases that require parallel RHI upload, world-panel mip
   generation, or the UE5 automation log category filter also remain guarded.
 
@@ -69,6 +74,9 @@ Each of these is compiled out whole on 4.x; UE5 builds them as before.
   the parameter to 0 for upstream's behaviour, where the panel takes part in scene exposure.
 
 ## Fixes that apply to both engines
+
+- **QuickJS string release in C.** The four void string-free functions call their void helper directly.
+  This avoids MSVC's diagnostic for a return statement with an expression in a void C function.
 
 - **The blank first frame on world panels.** `UpdateRenderTarget` now runs the new target's one-time deferred
   clear (`FlushDeferredResourceUpdate`) inside the render command that hands the target to the sink, before
@@ -150,6 +158,11 @@ accept instead (for example a raw object pointer instead of `TObjectPtr`).
   - the `FontGlyph` member-count guard in `FontFaceHandleDefault.cpp` is C++20-only.
 
 ## Verification on 4.27
+
+- Full-port JavaScript stage. All 80 focused Win64 editor tests passed. The Win64 editor and
+  Quest arm64 game target built with zero errors and no new VaCuus warnings. The tests cover
+  the DOM, script lifecycle, timers, imports, routing, errors, and the reference HUD. The
+  bundle-backed script test follows bundle packing. Quest runtime remains unverified.
 
 - Full-port screen host stage. A Win64 game run showed a `UVaCuusWidget` document over moving
   colored scene tiles. The inspected `.work/evidence/04-screen.png` and

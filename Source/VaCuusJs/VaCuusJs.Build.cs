@@ -51,12 +51,18 @@ public class VaCuusJs : ModuleRules
 		// USING_QJS_SHARED: this is a static-style embed; the Win32 JS_EXTERN
 		// branch degrades to nothing without them, and the non-Win32 branch also requires BUILDING_QJS_SHARED.
 		PrivateDefinitions.Add("_GNU_SOURCE");
-#if UE_5_0_OR_LATER
 		PrivateDefinitions.Add("VACUUS_WITH_JS=1");
+#if UE_5_0_OR_LATER
+		PrivateDefinitions.Add("VACUUS_COMPILE_QUICKJS=1");
 #else
-		// UE 4.27: JavaScript is not built (docs/ue4.27-port.md). The module stays, empty, so the
-		// descriptor is the same on both engines; every source in it is behind VACUUS_WITH_JS.
-		PrivateDefinitions.Add("VACUUS_WITH_JS=0");
+		bool bLegacyWin64 = Target.Platform == UnrealTargetPlatform.Win64;
+		PrivateDefinitions.Add(bLegacyWin64 ? "VACUUS_COMPILE_QUICKJS=0" : "VACUUS_COMPILE_QUICKJS=1");
+		if (bLegacyWin64)
+		{
+			// UE 4.27 UBT cannot select C11 for .c files with MSVC. Build the
+			// pinned sources with /std:c11 using Tools/ue427_build_quickjs.ps1.
+			PublicAdditionalLibraries.Add(Path.Combine(QjsRoot, "lib/Win64/UE427/quickjs.lib"));
+		}
 #endif
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{

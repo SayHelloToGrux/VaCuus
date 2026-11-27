@@ -1,7 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
+#include "VaCuusTestCompat.h"
 // UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 #include "Misc/AutomationTest.h"
 
@@ -146,8 +146,7 @@ bool FVaCuusJsPumpRafTest::RunTest(const FString& Parameters)
 
 	// A sibling cancel DURING the run (the entry is already in the swapped-out
 	// batch), plus a throwing sibling that must not take the rest down.
-	AddExpectedMessagePlain(TEXT("JS exception in 'requestAnimationFrame': Error: raf boom"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("JS exception in 'requestAnimationFrame': Error: raf boom"), ELogVerbosity::Error, 1);
 	Host.ExecuteScript(TestViewId,
 		TEXT("seq = [];")
 		TEXT("requestAnimationFrame(() => { seq.push('a'); cancelAnimationFrame(hb); });")
@@ -271,8 +270,7 @@ bool FVaCuusJsPumpTimersTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("confirmed script-side"), EvalString(Host, TestViewId, "nope"), FString(TEXT("0")));
 
 	// A throwing timer callback does not skip its sibling; the error is counted.
-	AddExpectedMessagePlain(TEXT("JS exception in 'setTimeout': Error: timer boom"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("JS exception in 'setTimeout': Error: timer boom"), ELogVerbosity::Error, 1);
 	Host.ExecuteScript(TestViewId,
 		TEXT("globalThis.after = 0;")
 		TEXT("setTimeout(() => { throw new Error('timer boom'); }, 0);")
@@ -355,8 +353,7 @@ bool FVaCuusJsPumpTimerLivelockTest::RunTest(const FString& Parameters)
 	// Red half: the relaxed cutoff. The hard-stop warning is the bound firing --
 	// expected exactly twice, once per pump, and never in the green half above.
 	{
-		AddExpectedMessagePlain(TEXT("hit its test-only hard stop (25000 fires in one pass)"), ELogVerbosity::Warning,
-			EAutomationExpectedMessageFlags::Contains, 2);
+		VaCuusExpectMessage(*this, TEXT("hit its test-only hard stop (25000 fires in one pass)"), ELogVerbosity::Warning, 2);
 
 		FVaCuusJsScriptHost::FParams Params;
 		Params.bTestRelaxTimerCutoff = true;
@@ -423,8 +420,7 @@ bool FVaCuusJsPumpJobsTest::RunTest(const FString& Parameters)
 	Host.ExecuteScript(TestViewId,
 		TEXT("globalThis.n = 0; (function chain() { if (++n < 200) queueMicrotask(chain); })();"), TEXT("jobs-chain"));
 
-	AddExpectedMessagePlain(TEXT("JS job drain hit vacuus.Js.MaxJobsPerPump (50) at view 11"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 3);
+	VaCuusExpectMessage(*this, TEXT("JS job drain hit vacuus.Js.MaxJobsPerPump (50) at view 11"), ELogVerbosity::Error, 3);
 	const uint64 ErrorsBefore = Runtime->GetNumErrors();
 
 	Host.PumpFrame(2.0);
@@ -511,18 +507,14 @@ bool FVaCuusJsPumpJobDrainLivelockTest::RunTest(const FString& Parameters)
  */
 bool FVaCuusJsPumpConsoleTest::RunTest(const FString& Parameters)
 {
+	FVaCuusExpectedLog ExpectedLog(*this);
 	using namespace VaCuusJsPumpTest;
 
-	AddExpectedMessagePlain(TEXT("hello world 42 [object Object]"), ELogVerbosity::Log,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("pump-console info-line"), ELogVerbosity::Log,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("pump-console warn-line"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("pump-console error-line"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("before <unprintable> after"), ELogVerbosity::Log,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	ExpectedLog.Expect(TEXT("hello world 42 [object Object]"), ELogVerbosity::Log, 1);
+	ExpectedLog.Expect(TEXT("pump-console info-line"), ELogVerbosity::Log, 1);
+	VaCuusExpectMessage(*this, TEXT("pump-console warn-line"), ELogVerbosity::Warning, 1);
+	VaCuusExpectMessage(*this, TEXT("pump-console error-line"), ELogVerbosity::Error, 1);
+	ExpectedLog.Expect(TEXT("before <unprintable> after"), ELogVerbosity::Log, 1);
 
 	FVaCuusJsScriptHost Host;
 	Host.OnViewAdded(TestViewId);
@@ -554,13 +546,13 @@ bool FVaCuusJsPumpConsoleTest::RunTest(const FString& Parameters)
  */
 bool FVaCuusJsPumpLifecycleTest::RunTest(const FString& Parameters)
 {
+	FVaCuusExpectedLog ExpectedLog(*this);
 	using namespace VaCuusJsPumpTest;
 
 	FVaCuusJsScriptHost Host;
 
 	// Unknown view: named refusal, and no runtime springs into being for it.
-	AddExpectedMessagePlain(TEXT("ExecuteScript('lc-unknown') for unknown view 77 dropped"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("ExecuteScript('lc-unknown') for unknown view 77 dropped"), ELogVerbosity::Error, 1);
 	Host.ExecuteScript(77, TEXT("1"), TEXT("lc-unknown"));
 	TestNull(TEXT("a refused script boots nothing"), Host.GetRuntime());
 
@@ -607,8 +599,7 @@ bool FVaCuusJsPumpLifecycleTest::RunTest(const FString& Parameters)
 	// state is UB; no ASan in this build configuration, so it is established
 	// from the two quickjs cites above, and the green observables below plus
 	// the Shutdown live-byte checkf are the gate.
-	AddExpectedMessagePlain(TEXT("lc-dead-context undefined undefined undefined"), ELogVerbosity::Log,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	ExpectedLog.Expect(TEXT("lc-dead-context undefined undefined undefined"), ELogVerbosity::Log, 1);
 	Host.ExecuteScript(5,
 		TEXT("setTimeout(() => 1, 0); setInterval(() => 1, 0); requestAnimationFrame(() => 1);")
 		TEXT("Promise.resolve().then(() => {")
@@ -737,6 +728,7 @@ bool PumpRealFrames(FVaCuusUIThread& Thread, int32 Count)
  */
 bool FVaCuusJsPumpUIThreadIntegrationTest::RunTest(const FString& Parameters)
 {
+	FVaCuusExpectedLog ExpectedLog(*this);
 	using namespace VaCuusJsPumpTest;
 
 	if (!FPlatformProcess::SupportsMultithreading())
@@ -793,10 +785,8 @@ bool FVaCuusJsPumpUIThreadIntegrationTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	AddExpectedMessagePlain(TEXT("vacuus-js-int raf true"), ELogVerbosity::Log,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("vacuus-js-int timer"), ELogVerbosity::Log,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	ExpectedLog.Expect(TEXT("vacuus-js-int raf true"), ELogVerbosity::Log, 1);
+	ExpectedLog.Expect(TEXT("vacuus-js-int timer"), ELogVerbosity::Log, 1);
 
 	// The script lands on the UI thread at the top of the NEXT PumpFrame: the
 	// rAF is registered before the swap, so it runs in that same frame's rAF
@@ -847,4 +837,3 @@ bool FVaCuusJsPumpUIThreadIntegrationTest::RunTest(const FString& Parameters)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

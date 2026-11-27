@@ -1,7 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
+#include "VaCuusTestCompat.h"
 // UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 /*
  * M4 Task 8 -- errors that show themselves, and retract when handled (spec
@@ -143,7 +143,7 @@ struct FModulePlant
 inline FString GetPlantRoot()
 {
 	const TArray<FString>& Roots = VaCuusContentPaths::GetDocumentRoots();
-	if (Roots.IsEmpty() || !IFileManager::Get().DirectoryExists(*Roots[0]))
+	if (Roots.Num() == 0 || !IFileManager::Get().DirectoryExists(*Roots[0]))
 	{
 		return FString();
 	}
@@ -177,8 +177,7 @@ bool FVaCuusJsErrorThrowOverlayTest::RunTest(const FString& /*Parameters*/)
 	// Rml-side probe can testify (ReadOverlayRaw's comment).
 	TestEqual(TEXT("no errors, no overlay"), ReadOverlayRaw(Rig, Probe), FString(TEXT("<none>")));
 
-	AddExpectedMessagePlain(TEXT("JS exception in 'err-throw': Error: boom overlay"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("JS exception in 'err-throw': Error: boom overlay"), ELogVerbosity::Error, 1);
 	Rig.Thread->EnqueueExecuteScript(ViewId, TEXT("throw new Error('boom overlay');"), TEXT("err-throw"));
 	if (!TestTrue(TEXT("UI frames ran"), PumpRealFrames(*Rig.Thread, 2)))
 	{
@@ -221,8 +220,7 @@ bool FVaCuusJsErrorRetractTest::RunTest(const FString& /*Parameters*/)
 	// Step 1: reject, keep the promise reachable, attach nothing. The tracker
 	// fires synchronously inside the eval; the overlay entry lands at that
 	// frame's refresh.
-	AddExpectedMessagePlain(TEXT("Unhandled JS promise rejection: Error: later-handled"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("Unhandled JS promise rejection: Error: later-handled"), ELogVerbosity::Error, 1);
 	Rig.Thread->EnqueueExecuteScript(
 		ViewId, TEXT("globalThis.p = Promise.reject(new Error('later-handled'));"), TEXT("err-reject"));
 	if (!TestTrue(TEXT("UI frames ran"), PumpRealFrames(*Rig.Thread, 2)))
@@ -286,8 +284,7 @@ bool FVaCuusJsErrorCoalesceTest::RunTest(const FString& /*Parameters*/)
 		return Boot == FDomTestRig::EBoot::Skip;
 	}
 
-	AddExpectedMessagePlain(TEXT("Unhandled JS promise rejection: Error: coalesce boom"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 2);
+	VaCuusExpectMessage(*this, TEXT("Unhandled JS promise rejection: Error: coalesce boom"), ELogVerbosity::Error, 2);
 
 	FJsDocProbeHost* Probe = nullptr;
 	const uint32 ViewId = AddSeamViewWithDocument(Rig, Probe, TEXT("JsErrCoalesce"),
@@ -306,8 +303,7 @@ bool FVaCuusJsErrorCoalesceTest::RunTest(const FString& /*Parameters*/)
 		FString(TEXT("1|false")));
 	TestEqual(TEXT("the counter is not coalesced: two fired diagnostics"), ReadErrorCount(Rig), uint64(2));
 
-	AddExpectedMessagePlain(TEXT("Unhandled JS promise rejection: Error: coalesce duplicate"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 2);
+	VaCuusExpectMessage(*this, TEXT("Unhandled JS promise rejection: Error: coalesce duplicate"), ELogVerbosity::Error, 2);
 	Rig.Eval(ViewId, "Promise.reject(new Error('coalesce duplicate')); Promise.reject(new Error('coalesce duplicate')); 'ok'");
 	if (!TestTrue(TEXT("duplicate rejection overlay refreshed"), PumpRealFrames(*Rig.Thread, 2)))
 	{
@@ -353,8 +349,7 @@ bool FVaCuusJsErrorTlaTest::RunTest(const FString& /*Parameters*/)
 		return Boot == FDomTestRig::EBoot::Skip;
 	}
 
-	AddExpectedMessagePlain(TEXT("module 'vfs://vacuus_js_err_tla.mjs' is still pending after the job drain"),
-		ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("module 'vfs://vacuus_js_err_tla.mjs' is still pending after the job drain"), ELogVerbosity::Error, 1);
 
 	FJsDocProbeHost* Probe = nullptr;
 	const uint32 ViewId = AddSeamViewWithDocument(Rig, Probe, TEXT("JsErrTla"),
@@ -407,8 +402,7 @@ bool FVaCuusJsErrorCvarOffTest::RunTest(const FString& /*Parameters*/)
 		return false;
 	}
 
-	AddExpectedMessagePlain(TEXT("JS exception in 'err-cvar': Error: hidden boom"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("JS exception in 'err-cvar': Error: hidden boom"), ELogVerbosity::Error, 1);
 	Rig.Thread->EnqueueExecuteScript(ViewId, TEXT("throw new Error('hidden boom');"), TEXT("err-cvar"));
 	if (!TestTrue(TEXT("UI frames ran"), PumpRealFrames(*Rig.Thread, 2)))
 	{
@@ -446,8 +440,7 @@ bool FVaCuusJsErrorReplaceTest::RunTest(const FString& /*Parameters*/)
 		return false;
 	}
 
-	AddExpectedMessagePlain(TEXT("JS exception in 'err-first': Error: first-err"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("JS exception in 'err-first': Error: first-err"), ELogVerbosity::Error, 1);
 	Rig.Thread->EnqueueExecuteScript(ViewId, TEXT("throw new Error('first-err');"), TEXT("err-first"));
 	if (!TestTrue(TEXT("UI frames ran"), PumpRealFrames(*Rig.Thread, 2)))
 	{
@@ -467,8 +460,7 @@ bool FVaCuusJsErrorReplaceTest::RunTest(const FString& /*Parameters*/)
 	TestEqual(TEXT("after the replace: no overlay until the next error"), ReadOverlayRaw(Rig, Probe),
 		FString(TEXT("<none>")));
 
-	AddExpectedMessagePlain(TEXT("JS exception in 'err-second': Error: second-err"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("JS exception in 'err-second': Error: second-err"), ELogVerbosity::Error, 1);
 	Rig.Thread->EnqueueExecuteScript(ViewId, TEXT("throw new Error('second-err');"), TEXT("err-second"));
 	if (!TestTrue(TEXT("UI frames ran"), PumpRealFrames(*Rig.Thread, 2)))
 	{
@@ -485,4 +477,3 @@ bool FVaCuusJsErrorReplaceTest::RunTest(const FString& /*Parameters*/)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

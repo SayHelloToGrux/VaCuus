@@ -1,7 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
+#include "VaCuusTestCompat.h"
 // UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 #include "Misc/AutomationTest.h"
 
@@ -193,7 +193,7 @@ static bool WaitForLoad(FDomTestRig& Rig, const FVaCuusViewStatus& Status)
 /** Sorted-copy percentile; P in [0,1]. The M3b Describe idiom, kept tiny. */
 static double Percentile(TArray<double> Values, double P)
 {
-	if (Values.IsEmpty())
+	if (Values.Num() == 0)
 	{
 		return 0.0;
 	}
@@ -209,7 +209,7 @@ static double Mean(const TArray<double>& Values)
 	{
 		Sum += Value;
 	}
-	return Values.IsEmpty() ? 0.0 : Sum / Values.Num();
+	return Values.Num() == 0 ? 0.0 : Sum / Values.Num();
 }
 
 /**
@@ -418,8 +418,7 @@ bool FVaCuusJsCostPumpSteadyTest::RunTest(const FString& /*Parameters*/)
 
 	// The script's documented model-read miss: no game feeds `hud` in this harness, the
 	// read latches ONE Warning and the fallback sweep takes over.
-	AddExpectedMessagePlain(TEXT("model 'hud', path 'Health'"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("model 'hud', path 'Health'"), ELogVerbosity::Warning, 1);
 
 	FDomTestRig Rig;
 	const FDomTestRig::EBoot Boot = Rig.Boot(*this);
@@ -511,7 +510,7 @@ bool FVaCuusJsCostPumpSteadyTsxTest::RunTest(const FString& /*Parameters*/)
 		const TArray<FString>& Roots = VaCuusContentPaths::GetDocumentRoots();
 		FString Provenance;
 		TArray<uint8> ManifestBytes;
-		if (Roots.IsEmpty() ||
+		if (Roots.Num() == 0 ||
 			!FFileHelper::LoadFileToString(Provenance, *(Roots[0] / TEXT("M5Hud/hud_bundle.provenance.json"))) ||
 			!FFileHelper::LoadFileToArray(ManifestBytes, *(Roots[0] / TEXT("Tests/vacuus-api-manifest.json"))))
 		{
@@ -531,8 +530,7 @@ bool FVaCuusJsCostPumpSteadyTsxTest::RunTest(const FString& /*Parameters*/)
 	// The TSX HUD reads 'hud'.Health per rAF frame; unbound here, so the read
 	// surface latches ONE Warning and the deterministic fallback sweep drives
 	// the bar (the demo-port test's own shape, one seat up).
-	AddExpectedMessagePlain(TEXT("model 'hud', path 'Health'"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("model 'hud', path 'Health'"), ELogVerbosity::Warning, 1);
 
 	FDomTestRig Rig;
 	const FDomTestRig::EBoot Boot = Rig.Boot(*this);
@@ -878,4 +876,3 @@ bool FVaCuusJsCostFacadeOpsTest::RunTest(const FString& /*Parameters*/)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

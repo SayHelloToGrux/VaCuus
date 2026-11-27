@@ -1,7 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
+#include "VaCuusTestCompat.h"
 // UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 #include "Misc/AutomationTest.h"
 
@@ -67,7 +67,7 @@ using namespace VaCuusJsDocumentTest;
 inline bool LoadDevUIFile(FAutomationTestBase& Test, const TCHAR* RelativePath, FString& OutText)
 {
 	const TArray<FString>& Roots = VaCuusContentPaths::GetDocumentRoots();
-	if (Roots.IsEmpty())
+	if (Roots.Num() == 0)
 	{
 		Test.AddError(TEXT("no DevUI document roots exist"));
 		return false;
@@ -328,7 +328,7 @@ bool FVaCuusJsPreactBundleMountTest::RunTest(const FString& Parameters)
 	using namespace VaCuusJsWebDxTest;
 
 	const TArray<FString>& Roots = VaCuusContentPaths::GetDocumentRoots();
-	if (!TestTrue(TEXT("a DevUI root exists"), !Roots.IsEmpty()))
+	if (!TestTrue(TEXT("a DevUI root exists"), Roots.Num() != 0))
 	{
 		return false;
 	}
@@ -352,8 +352,7 @@ bool FVaCuusJsPreactBundleMountTest::RunTest(const FString& Parameters)
 	// been SEEN to fire (an invariant with no observable rots): expected, then
 	// provoked, then asserted refused. The self-check names itself so its
 	// expectation cannot swallow a REAL mismatch warning below.
-	AddExpectedMessagePlain(TEXT("hud_bundle.js (self-check) provenance mismatch"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("hud_bundle.js (self-check) provenance mismatch"), ELogVerbosity::Warning, 1);
 	TestFalse(TEXT("a doctored provenance is refused with the named warning"),
 		CheckProvenanceOrWarn(
 			TEXT("0000000000000000000000000000000000000000"), CurrentHash, TEXT("hud_bundle.js (self-check)")));
@@ -364,8 +363,7 @@ bool FVaCuusJsPreactBundleMountTest::RunTest(const FString& Parameters)
 	// so the suite stays green-with-signal, never red (spec §2(l)).
 	if (RecordedHash != CurrentHash)
 	{
-		AddExpectedMessagePlain(TEXT("hud_bundle.js provenance mismatch"), ELogVerbosity::Warning,
-			EAutomationExpectedMessageFlags::Contains, 1);
+		VaCuusExpectMessage(*this, TEXT("hud_bundle.js provenance mismatch"), ELogVerbosity::Warning, 1);
 		CheckProvenanceOrWarn(RecordedHash, CurrentHash, TEXT("hud_bundle.js"));
 		AddInfo(TEXT("hud_bundle.js provenance mismatch: bundle assertions SKIPPED (the warning carries the rebuild command)"));
 		return true;
@@ -373,8 +371,7 @@ bool FVaCuusJsPreactBundleMountTest::RunTest(const FString& Parameters)
 
 	// The demo bundle reads 'hud'.Health per rAF frame; no game feeds it here,
 	// so the read surface latches exactly one Warning (the M4 cost test's shape).
-	AddExpectedMessagePlain(TEXT("model 'hud', path 'Health'"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("model 'hud', path 'Health'"), ELogVerbosity::Warning, 1);
 
 	FDomTestRig Rig;
 	const FDomTestRig::EBoot Boot = Rig.Boot(*this);
@@ -776,4 +773,3 @@ bool FVaCuusJsLanguageChangedTest::RunTest(const FString& Parameters)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

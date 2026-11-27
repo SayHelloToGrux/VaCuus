@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Misc/EngineVersionComparison.h"
+
 /**
  * THE ONE PLACE quickjs.h IS INCLUDED FROM. Nothing in this module may include
  * "quickjs.h" directly; include this instead.
@@ -41,4 +43,49 @@
 
 #if defined(_MSC_VER) && !defined(__clang__)
 #pragma warning(pop)
+#endif
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+// The vendored declaration macros use C++20 designated union initializers.
+// Populate the same union members with assignments in C++17.
+namespace VaCuusQuickJs
+{
+inline JSCFunctionListEntry DefineMagicFunction(const char* Name, uint8_t Length,
+	decltype(JSCFunctionType::generic_magic) Function, int16_t Magic)
+{
+	JSCFunctionListEntry Entry{Name, JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE, JS_DEF_CFUNC, Magic, {}};
+	Entry.u.func.length = Length;
+	Entry.u.func.cproto = JS_CFUNC_generic_magic;
+	Entry.u.func.cfunc.generic_magic = Function;
+	return Entry;
+}
+
+inline JSCFunctionListEntry DefineAccessor(const char* Name,
+	decltype(JSCFunctionType::getter) Getter, decltype(JSCFunctionType::setter) Setter)
+{
+	JSCFunctionListEntry Entry{Name, JS_PROP_CONFIGURABLE, JS_DEF_CGETSET, 0, {}};
+	Entry.u.getset.get.getter = Getter;
+	Entry.u.getset.set.setter = Setter;
+	return Entry;
+}
+
+inline JSCFunctionListEntry DefineMagicAccessor(const char* Name,
+	decltype(JSCFunctionType::getter_magic) Getter, decltype(JSCFunctionType::setter_magic) Setter, int16_t Magic)
+{
+	JSCFunctionListEntry Entry{Name, JS_PROP_CONFIGURABLE, JS_DEF_CGETSET_MAGIC, Magic, {}};
+	Entry.u.getset.get.getter_magic = Getter;
+	Entry.u.getset.set.setter_magic = Setter;
+	return Entry;
+}
+}
+
+#undef JS_CFUNC_DEF
+#define JS_CFUNC_DEF(Name, Length, Function) \
+	{ Name, JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE, JS_DEF_CFUNC, 0, { { Length, JS_CFUNC_generic, { Function } } } }
+#undef JS_CFUNC_MAGIC_DEF
+#define JS_CFUNC_MAGIC_DEF(Name, Length, Function, Magic) VaCuusQuickJs::DefineMagicFunction(Name, Length, Function, Magic)
+#undef JS_CGETSET_DEF
+#define JS_CGETSET_DEF(Name, Getter, Setter) VaCuusQuickJs::DefineAccessor(Name, Getter, Setter)
+#undef JS_CGETSET_MAGIC_DEF
+#define JS_CGETSET_MAGIC_DEF(Name, Getter, Setter, Magic) VaCuusQuickJs::DefineMagicAccessor(Name, Getter, Setter, Magic)
 #endif

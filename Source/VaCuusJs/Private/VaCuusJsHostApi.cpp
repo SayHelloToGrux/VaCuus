@@ -1,5 +1,4 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
-// UE 4.27: JavaScript is not built there; VACUUS_WITH_JS comes from VaCuusJs.Build.cs (docs/ue4.27-port.md).
 #if VACUUS_WITH_JS
 
 /*
@@ -500,7 +499,11 @@ JSValue FVaCuusJsViewContext::TranslateThunk(JSContext* Ctx, JSValueConst /*This
 				Pos = Close;
 				continue;
 			}
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+			const FString TokenName(Close - Pos - 1, Chars + Pos + 1);
+#else
 			const FString TokenName = FString::ConstructFromPtrSize(Chars + Pos + 1, Close - Pos - 1);
+#endif
 			if (const FString* Substitution = Params.Find(TokenName))
 			{
 				Output += *Substitution;

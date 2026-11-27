@@ -29,11 +29,18 @@ WIN32_LEAN_AND_MEAN. UBT supplies the Windows API floor. Neither
 BUILDING_QJS_SHARED nor USING_QJS_SHARED is defined: this is a static-style embed.
 Regenerate Source/VaCuusJs/Private/Gen with Source/VaCuusJs/gen_relays.sh.
 
+On UE 4.27, Android compiles the C relays directly with the NDK. Win64 uses
+lib/Win64/UE427/quickjs.lib, built from the same four units with MSVC C11 by
+Tools/ue427_build_quickjs.ps1. The archive uses the normal UE dynamic release
+CRT. Targets that opt into a different CRT need a matching build.
+
 Local patches
 -------------
-None. Former patch #1 (GNU JS_EXTERN visibility) was retired on 2026-10-20.
+Four void string-release functions in quickjs.c call their helper without
+a return expression so MSVC accepts them in C11 without diagnostics.
+
+Former patch #1 (GNU JS_EXTERN visibility) was retired on 2026-10-20.
 Upstream PR #1525, released in 0.16.0, gates default visibility on
 BUILDING_QJS_SHARED; v0.17.0 includes the fix. Do not reapply the old patch.
 After a Linux modular build, nm -D on libUnrealEditor-VaCuusJs.so must still
-list no JS_* symbols. All files except this provenance note are byte-identical
-to the pinned tag.
+list no JS_* symbols. The other vendored source files match the pinned tag.

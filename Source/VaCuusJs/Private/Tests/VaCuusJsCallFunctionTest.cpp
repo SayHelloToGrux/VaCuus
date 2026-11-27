@@ -1,7 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
+#include "VaCuusTestCompat.h"
 // UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 #include "Misc/AutomationTest.h"
 
@@ -152,16 +152,11 @@ bool FVaCuusJsCallFunctionRefusalTest::RunTest(const FString& Parameters)
 {
 	using namespace VaCuusJsCallFunctionTest;
 
-	AddExpectedMessagePlain(TEXT("CallJs('vacuus.neverRegistered')"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("CallJs('notAFunction')"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("CallJs('notAFunction.deeper')"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("CallJs on view"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("CallJs('vacuus.onThing') for unknown view"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("CallJs('vacuus.neverRegistered')"), ELogVerbosity::Warning, 1);
+	VaCuusExpectMessage(*this, TEXT("CallJs('notAFunction')"), ELogVerbosity::Warning, 1);
+	VaCuusExpectMessage(*this, TEXT("CallJs('notAFunction.deeper')"), ELogVerbosity::Warning, 1);
+	VaCuusExpectMessage(*this, TEXT("CallJs on view"), ELogVerbosity::Warning, 1);
+	VaCuusExpectMessage(*this, TEXT("CallJs('vacuus.onThing') for unknown view"), ELogVerbosity::Error, 1);
 
 	FVaCuusJsScriptHost Host;
 	Host.OnViewAdded(TestViewId);
@@ -200,4 +195,3 @@ bool FVaCuusJsCallFunctionRefusalTest::RunTest(const FString& Parameters)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

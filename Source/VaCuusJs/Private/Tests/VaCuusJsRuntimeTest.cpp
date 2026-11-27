@@ -1,7 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
+#include "VaCuusTestCompat.h"
 // UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 #include "Misc/AutomationTest.h"
 
@@ -184,10 +184,8 @@ bool FVaCuusJsOomAtCapTest::RunTest(const FString& Parameters)
 {
 	using namespace VaCuusJsRuntimeTest;
 
-	AddExpectedMessagePlain(TEXT("JS exception in 'oom-e5': InternalError: out of memory"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("JS OOM fallback collection"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("JS exception in 'oom-e5': InternalError: out of memory"), ELogVerbosity::Error, 1);
+	VaCuusExpectMessage(*this, TEXT("JS OOM fallback collection"), ELogVerbosity::Warning, 1);
 
 	FVaCuusJsRuntime::FParams Params;
 	Params.MemoryLimitMB = 4;
@@ -263,10 +261,8 @@ bool FVaCuusJsWatchdogTest::RunTest(const FString& Parameters)
 
 	// Green half: 50 ms watchdog (the Shipping default -- the tighter of the two).
 	{
-		AddExpectedMessagePlain(TEXT("JS watchdog: 'wd-loop' ran past its 50 ms deadline"), ELogVerbosity::Error,
-			EAutomationExpectedMessageFlags::Contains, 1);
-		AddExpectedMessagePlain(TEXT("JS watchdog: 'wd-catch' ran past its 50 ms deadline"), ELogVerbosity::Error,
-			EAutomationExpectedMessageFlags::Contains, 1);
+		VaCuusExpectMessage(*this, TEXT("JS watchdog: 'wd-loop' ran past its 50 ms deadline"), ELogVerbosity::Error, 1);
+		VaCuusExpectMessage(*this, TEXT("JS watchdog: 'wd-catch' ran past its 50 ms deadline"), ELogVerbosity::Error, 1);
 
 		FVaCuusJsRuntime::FParams Params;
 		Params.WatchdogMs = 50;
@@ -463,4 +459,3 @@ bool FVaCuusJsMallocDeltaTest::RunTest(const FString& Parameters)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

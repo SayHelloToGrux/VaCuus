@@ -1,7 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
+#include "VaCuusTestCompat.h"
 // UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 #include "Misc/AutomationTest.h"
 
@@ -350,10 +350,8 @@ bool FVaCuusRouterWriteTest::RunTest(const FString& /*Parameters*/)
 	// The zero-handler Warnings, one per (model, path): phase 1's two writes are
 	// drained BEFORE any delegate binds. The counts are exact -- phase 3 repeats the
 	// same writes WITH a handler, and a re-warn there would fail these at test end.
-	AddExpectedMessagePlain(TEXT("routed a write to model 'hud' path 'bPaused', but nothing is bound to OnModelWrite"),
-		ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("routed a write to model 'hud' path 'Killfeed[0].Killer', but nothing is bound to OnModelWrite"),
-		ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("routed a write to model 'hud' path 'bPaused', but nothing is bound to OnModelWrite"), ELogVerbosity::Warning, 1);
+	VaCuusExpectMessage(*this, TEXT("routed a write to model 'hud' path 'Killfeed[0].Killer', but nothing is bound to OnModelWrite"), ELogVerbosity::Warning, 1);
 
 	FVaCuusModule& Module = FVaCuusModule::Get();
 	FVaCuusUIThread* UIThread = Module.GetOrStartUIThread();
@@ -554,6 +552,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusRouterReadSurfaceTest, "VaCuus.Js.Router
 
 bool FVaCuusRouterReadSurfaceTest::RunTest(const FString& /*Parameters*/)
 {
+	FVaCuusExpectedLog ExpectedLog(*this);
 	using namespace VaCuusJsRouterTest;
 
 	if (!FPlatformProcess::SupportsMultithreading())
@@ -608,24 +607,18 @@ bool FVaCuusRouterReadSurfaceTest::RunTest(const FString& /*Parameters*/)
 	// name/enum/text/soft-path/nested/element/size -- JSON keeps the types honest:
 	// quotes mean string, bare means number/bool), the miss quartet each answering
 	// null, the emit's enqueue truth, the view triple, and stats' shape.
-	AddExpectedMessagePlain(TEXT("RS1 [100.5,7,false,\"Hello\",\"Alpha\",\"Green\",\"Cap\",\"/Game/Foo.Foo\",1.5,4,\"K1\",2]"),
-		ELogVerbosity::Display, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("RS2 true"), ELogVerbosity::Display, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("RS3 true"), ELogVerbosity::Display, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(*FString::Printf(TEXT("RS4 %ux400x300"), ViewId), ELogVerbosity::Display,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("RS5 true true true"), ELogVerbosity::Display, EAutomationExpectedMessageFlags::Contains, 1);
+	ExpectedLog.Expect(TEXT("RS1 [100.5,7,false,\"Hello\",\"Alpha\",\"Green\",\"Cap\",\"/Game/Foo.Foo\",1.5,4,\"K1\",2]"), ELogVerbosity::Display, 1);
+	ExpectedLog.Expect(TEXT("RS2 true"), ELogVerbosity::Display, 1);
+	ExpectedLog.Expect(TEXT("RS3 true"), ELogVerbosity::Display, 1);
+	ExpectedLog.Expect(*FString::Printf(TEXT("RS4 %ux400x300"), ViewId), ELogVerbosity::Display, 1);
+	ExpectedLog.Expect(TEXT("RS5 true true true"), ELogVerbosity::Display, 1);
 
 	// The read-miss Warnings: ONE per (model, path) however often the script asks --
 	// RS2 asks 'Nope' twice, and a count of 1 is the latch assertion.
-	AddExpectedMessagePlain(TEXT("model 'hud', path 'Nope': no bound field has that path"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("no model of that name is bound to this view"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("path 'Numbers[9]': the index is out of bounds"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("path 'Numbers': a bare array has no value"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("model 'hud', path 'Nope': no bound field has that path"), ELogVerbosity::Warning, 1);
+	VaCuusExpectMessage(*this, TEXT("no model of that name is bound to this view"), ELogVerbosity::Warning, 1);
+	VaCuusExpectMessage(*this, TEXT("path 'Numbers[9]': the index is out of bounds"), ELogVerbosity::Warning, 1);
+	VaCuusExpectMessage(*this, TEXT("path 'Numbers': a bare array has no value"), ELogVerbosity::Warning, 1);
 
 	UIThread->EnqueueAddView(ViewId, MoveTemp(OwnedHost), FIntPoint(400, 300), Status);
 	UIThread->EnqueueBindModel(ViewId, Model);
@@ -717,8 +710,7 @@ bool FVaCuusRouterQueueBoundTest::RunTest(const FString& /*Parameters*/)
 		return false;
 	}
 
-	AddExpectedMessagePlain(TEXT("the game-thread queue is full"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("the game-thread queue is full"), ELogVerbosity::Warning, 1);
 
 	FVaCuusModule& Module = FVaCuusModule::Get();
 	FVaCuusUIThread* UIThread = Module.GetOrStartUIThread();
@@ -739,7 +731,7 @@ bool FVaCuusRouterQueueBoundTest::RunTest(const FString& /*Parameters*/)
 	TUniquePtr<FRouterProbeHost> OwnedHost = MakeUnique<FRouterProbeHost>(TEXT("vacuus_bound_view"));
 	FRouterProbeHost* Host = OwnedHost.Get();
 
-	constexpr int32 Overfill = 10;
+	static constexpr int32 Overfill = 10;
 
 	// Both phase actions, configured BEFORE EnqueueAddView (the host's immutability
 	// rule). The fill runs as a phase action because the producer seat belongs to the
@@ -994,4 +986,3 @@ bool FVaCuusJsIdleExactZerosTest::RunTest(const FString& /*Parameters*/)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

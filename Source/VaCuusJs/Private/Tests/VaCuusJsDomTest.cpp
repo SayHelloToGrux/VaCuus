@@ -1,7 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
+#include "VaCuusTestCompat.h"
 // UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 #include "Misc/AutomationTest.h"
 
@@ -134,8 +134,7 @@ bool FVaCuusJsDomFacadeTest::RunTest(const FString& Parameters)
 	// the Property* -- must not reach back into the already-returned string.
 	// setProperty returns parse success; the failed parse also logs RmlUi's
 	// syntax-error warning, expected exactly once.
-	AddExpectedMessagePlain(TEXT("Syntax error parsing inline property declaration"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("Syntax error parsing inline property declaration"), ELogVerbosity::Warning, 1);
 	TestEqual(TEXT("style: copy-at-once get, parse-success set"),
 		Rig.Eval(ViewId,
 			"kid.style.width = '123px';"
@@ -1539,4 +1538,3 @@ body { display: block; margin: 0px; padding: 0px; }
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

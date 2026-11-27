@@ -1,5 +1,4 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
-// UE 4.27: JavaScript is not built there; VACUUS_WITH_JS comes from VaCuusJs.Build.cs (docs/ue4.27-port.md).
 #if VACUUS_WITH_JS
 
 #include "VaCuusJsViewContext.h"
@@ -79,7 +78,7 @@ FVaCuusJsViewContext::~FVaCuusJsViewContext()
 
 	// Never destroyed mid-pump: OnViewRemoved runs from DrainCommands, which the
 	// frame finishes BEFORE PumpFrame (VaCuusUIThread.cpp RunFrame's phase order).
-	check(RafRunning.IsEmpty());
+	check(RafRunning.Num() == 0);
 
 	// THE NEUTER WALK -- death order (3), the half the demo never had (spec
 	// 2(g)). This context is dying while its listeners' elements may still be
@@ -365,9 +364,9 @@ void FVaCuusJsViewContext::PumpCallbacks(double NowSeconds)
 	//~ RafPending and fires NEXT frame (hud-demo VacuusJs.cpp:531-534) -- the
 	//~ rule the class-toggle animation-restart idiom depends on (clear a class,
 	//~ re-add it inside the next rAF; hud.js:83-87).
-	check(RafRunning.IsEmpty());
+	check(RafRunning.Num() == 0);
 	Swap(RafRunning, RafPending);
-	if (!RafRunning.IsEmpty())
+	if (RafRunning.Num() != 0)
 	{
 		// One timestamp for every callback this frame, in ms of the frame's now
 		// (hud-demo VacuusJs.cpp:535-541) -- the same clock RmlUi advances its
