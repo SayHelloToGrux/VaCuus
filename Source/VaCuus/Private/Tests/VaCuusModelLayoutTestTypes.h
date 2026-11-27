@@ -3,11 +3,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/EngineVersionComparison.h"
 // CoreMinimal only FORWARD-declares FAnsiString/FUtf8String (ContainersFwd.h:24); the
 // members below need the complete types. Surfaced by the M6 BuildPlugin -StrictIncludes
 // leg — unity/PCH had been supplying them by accident.
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "Containers/AnsiString.h"
 #include "Containers/Utf8String.h"
+#endif
 #include "UObject/ObjectMacros.h"
 
 #include "VaCuusModelLayoutTestTypes.generated.h"
@@ -101,11 +104,16 @@ struct FVaCuusLayoutTestModel
 	UPROPERTY(EditAnywhere, Category = "Test")
 	FText Caption;
 
-	UPROPERTY(EditAnywhere, Category = "Test")
+	// Version-gated reflected member. UE 4.27's header tool strips a `#if` it cannot evaluate,
+	// but refuses a line that STARTS with a reflection macro inside one -- hence `public:` in front
+	// (a no-op in a struct). UE5's header tool evaluates the check itself. See docs/ue4.27-port.md.
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
+	public: UPROPERTY(EditAnywhere, Category = "Test")
 	FUtf8String Utf8Note;
 
-	UPROPERTY(EditAnywhere, Category = "Test")
+	public: UPROPERTY(EditAnywhere, Category = "Test")
 	FAnsiString AnsiNote;
+#endif
 
 	UPROPERTY(EditAnywhere, Category = "Test")
 	EVaCuusTestColour Colour = EVaCuusTestColour::Red;
@@ -142,7 +150,8 @@ struct FVaCuusLayoutTestRefusedModel
 
 	/** Hard reference: the shadow buffer is invisible to GC (spec 3.1). */
 	UPROPERTY(EditAnywhere, Category = "Test")
-	TObjectPtr<UObject> Owner;
+	// Raw pointer, not TObjectPtr: UE 4.27's header tool does not know TObjectPtr; both engines' tools accept this.
+	UObject* Owner = nullptr;
 
 	/**
 	 * Weak reference: an index/serial pair with no path in it, so the UI thread would have
