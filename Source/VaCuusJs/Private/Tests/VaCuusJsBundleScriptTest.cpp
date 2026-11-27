@@ -102,8 +102,31 @@ bool FVaCuusJsBundleScriptTest::RunTest(const FString& Parameters)
 	// Warning names the probed bundle, and the serve lands in the LOOSE tally the
 	// teardown line prints. Occurrence count 1 is load-bearing: the unmounted loose
 	// leg below runs the same read with no mounts, and a second firing would fail it.
-	VaCuusExpectMessage(*this, FString::Printf(TEXT("Script '%s' is in NO mounted bundle"), *LoosePath),
-		ELogVerbosity::Warning, bHasOtherMounts ? 2 : 1);
+	// Upstream's assertion also required the warning to name the probed mount. This fixture's
+	// mount has a unique name, so one pattern requires the script AND that name in the probed
+	// list of the same warning ("... is in NO mounted bundle (probed: a, b)").
+	{
+		const auto Escape = [](const FString& Text)
+		{
+			FString Out;
+			for (const TCHAR Character : Text)
+			{
+				if (FCString::Strchr(TEXT("\\.^$|()[]{}*+?"), Character))
+				{
+					Out.AppendChar(TEXT('\\'));
+				}
+				Out.AppendChar(Character);
+			}
+			return Out;
+		};
+		const FString Pattern = FString::Printf(TEXT("(?i)Script '%s' is in NO mounted bundle \\(probed: [^)]*%s"),
+			*Escape(LoosePath), *Escape(MountName));
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		AddExpectedError(Pattern, EAutomationExpectedErrorFlags::Contains, bHasOtherMounts ? 2 : 1);
+#else
+		AddExpectedMessage(Pattern, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, bHasOtherMounts ? 2 : 1);
+#endif
+	}
 	{
 		FString MountedLooseSource;
 		FString MountedLooseServedFrom;

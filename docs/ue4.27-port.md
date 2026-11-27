@@ -58,7 +58,11 @@ UE 4.27 and on an Oculus 4.27 fork.
   under `/VaCuus/UE4`. `vacuus.Bundle.CreateAsset` defaults to `/VaCuus/UE4/Bundles/DevUIBundle`, which
   `Tools/ue427_author_demo_bundle.py` also authors. That 4.27 marker is **not shipped** with the plugin:
   a second discoverable `UVaCuusBundle` in plugin content would make a broad UE5 cook (`-CookAll`, or an
-  always-cook of `/VaCuus`) pack the DevUI tree twice. Create it on the 4.27 host when the demos need it. Generate the catalog documents and art with
+  always-cook of `/VaCuus`) pack the DevUI tree twice. Create it on the 4.27 host when the demos need it.
+  **Packaging the demos** needs explicit cook rules: the six demo materials are loaded by path, so add
+  `/VaCuus/UE4/Spike` and `/VaCuus/UE4/Demo` to `DirectoriesToAlwaysCook`, and set
+  `[VaCuus] bPackPluginDemos=true` so the bundled DevUI tree includes the demo documents. The demo
+  render targets and icon are created at run time (`VaCuusRender.cpp`), not loaded from assets. Generate the catalog documents and art with
   `Tools/gen_catalog_art.py` before running the catalog commands.
 
 ## What is not built on 4.27
@@ -348,3 +352,35 @@ accept instead (for example a raw object pointer instead of `TObjectPtr`).
   - two clicks arrive as `OnModelWrite` (`ButtonRequest = 'press'`), the game updates the model, and the
     panel redraws `Clicks: 2` with the button in its hover state.
 - Pending: PCVR, a Quest device run, and a UE5 regression build.
+
+### Review round 2 (2026-11-27)
+
+What changed after the second independent review, and what is still not verified:
+
+- **UE5 regressions removed.** The 4.27 bundle marker is no longer shipped (broad UE5 cooks
+  packed the DevUI tree twice); JS imports reject `:` only on Windows. The keyboard post-blur test
+  sends its late push from the entry active at dismissal again, as upstream did.
+- **Thread-safe ownership.** `FVaCuusElementBoundsQuery` is `ESPMode::ThreadSafe` end to end
+  (`vacuus.Click`); UE5's default mode is already thread-safe.
+- **Android keyboard (4.27).** A direct field switch dismisses and shows the next field after a
+  250 ms drain (`vacuus.DeferVirtualKeyboardSwitch`); a selection is re-applied against the text
+  push that follows it within 250 ms. Desktop-simulated only: **no Quest keyboard run**.
+- **Glass on D3D12.** The bounded copy path accepts D3D12; checked on a real D3D12 swapchain.
+- **Shipping staging.** The project Game ini files are makefile inputs, so editing
+  `BundleAssetPath` regenerates the receipt; checked with three Shipping builds.
+- **Composite gamma.** A non-default display gamma applies Slate's `2.2/DisplayGamma` curve. A
+  renderer that disables gamma correction (`FWidgetRenderer` with `bGammaCorrect=false`) is not
+  visible to the 4.27 custom element and is **not handled**.
+- **Retainers.** The draw origin comes from the nearest retainer that is retaining. A retainer that
+  falls back after an invalid size is not detected (its target is zero-sized or oversized).
+- **Materials.** Up to 16 interpolator pairs on 4.27; more fails to compile with a clear error.
+  **No probe material with more than eight pairs** exists yet.
+- **Demos.** Delayed spawns are cancellable and cannot overwrite a live panel; world tear-down
+  listeners compare the world; module shutdown removes demo tickers, launch hooks and demo state;
+  a failed scene-capture spawn rolls back; the world-input smoke binds its ear once and requires all
+  16 assertions; document numbers are bounded before the `int32` conversion.
+- **Automation on 4.27 cannot observe the original level of an expected warning or error**: the
+  framework re-logs a matched expectation at Verbose before output devices see it. Exact level and
+  category checks for those lines run on UE5 only.
+- **macOS IME fixtures** show their window when windowed and expect one activation error under
+  `-RenderOffscreen`. **Not run** (no macOS host).

@@ -76,6 +76,7 @@ bool FVaCuusLiveReloadProofTest::RunTest(const FString& Parameters)
 	}
 
 	AddInfo(FString::Printf(TEXT("Screenshots will be written to '%s'"), *VaCuusProof::ScreenshotDir()));
+	VaCuusProofDeleteScreenshots({GBeforeShot, GAfterShot});
 
 	ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(/*bSimulateInEditor=*/false));
 	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(SecondsBeforeHud));
@@ -108,6 +109,7 @@ bool FVaCuusLiveReloadProofTest::RunTest(const FString& Parameters)
 	// if the reload never landed -- one of these two files is missing and this goes red.
 	ADD_LATENT_AUTOMATION_COMMAND(
 		FVaCuusProofVerifyScreenshotsCommand(this, TArray<FString>({GBeforeShot, GAfterShot})));
+	ADD_LATENT_AUTOMATION_COMMAND(FVaCuusProofVerifyChangedCommand(this, GBeforeShot, GAfterShot));
 	return true;
 }
 

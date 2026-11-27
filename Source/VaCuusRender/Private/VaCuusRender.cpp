@@ -3,6 +3,7 @@
 #include "Misc/EngineVersionComparison.h"
 #include "SVaCuusWidget.h"
 #include "VaCuusContentPaths.h"
+#include "VaCuusDemoTickers.h"
 #include "VaCuusDefines.h"
 #include "VaCuusDemoModel.h"
 #include "VaCuusEngineCompat.h"
@@ -61,7 +62,14 @@ namespace VaCuusWorldDemo
 {
 void SpawnM5HudQuad(const TCHAR* DocumentVfsPath, float DelaySeconds);
 void TearDownM5HudQuad();
+void ShutdownWorldDemo();
 }	 // namespace VaCuusWorldDemo
+
+/** The standalone UMG demo, defined in VaCuusUMGWidget.cpp (same module). */
+namespace VaCuusUMGDemo
+{
+void Shutdown();
+}	 // namespace VaCuusUMGDemo
 
 namespace VaCuusM1HUD
 {
@@ -550,7 +558,8 @@ static void TearDown()
  */
 static void OnWorldBeginTearDown(UWorld* World)
 {
-	if (GState)
+	// Broadcast for every world that tears down (World.cpp:2727); the HUD lives in the game viewport's.
+	if (GState && (!GEngine || !GEngine->GameViewport || GEngine->GameViewport->GetWorld() == World))
 	{
 		UE_LOG(LogVaCuus, Log, TEXT("VaCuus demo: world tear-down, switching HUD off"));
 		TearDown();
@@ -1357,7 +1366,7 @@ void ScheduleAfter(float DelaySeconds, TFunction<void()> Work)
 		return;
 	}
 
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+	VaCuusDemoTickers::Add(FTickerDelegate::CreateLambda(
 		[Work = MoveTemp(Work)](float)
 		{
 			Work();
@@ -1955,7 +1964,7 @@ static void HoverShot(const TArray<FString>& Args)
 			});
 	}
 
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+	VaCuusDemoTickers::Add(FTickerDelegate::CreateLambda(
 		[](float)
 		{
 			UE_LOG(LogVaCuus, Log, TEXT("vacuus.M1HUD.HoverShot: requesting a UI screenshot"));
@@ -2013,7 +2022,7 @@ static void NavShot(const TArray<FString>& Args)
 			SendNavSequence(PendingKeys);
 		});
 
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+	VaCuusDemoTickers::Add(FTickerDelegate::CreateLambda(
 		[](float)
 		{
 			UE_LOG(LogVaCuus, Log, TEXT("vacuus.M1HUD.NavShot: requesting a UI screenshot"));
@@ -2134,7 +2143,7 @@ static void TypeShot(const TArray<FString>& Args)
 			}
 		});
 
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+	VaCuusDemoTickers::Add(FTickerDelegate::CreateLambda(
 		[](float)
 		{
 			UE_LOG(LogVaCuus, Log, TEXT("vacuus.M1HUD.TypeShot: requesting a UI screenshot"));
@@ -2733,6 +2742,14 @@ static bool SpawnTexDemoScene(UWorld* World)
 	if (!Portrait || !Minimap)
 	{
 		UE_LOG(LogVaCuus, Error, TEXT("vacuus.TexDemo: could not spawn the scene captures"));
+		// Not yet recorded for teardown: roll back what did spawn, or it stays in the level.
+		for (AActor* Spawned : TArray<AActor*>({Subject, Portrait, Minimap}))
+		{
+			if (Spawned)
+			{
+				Spawned->Destroy();
+			}
+		}
 		return false;
 	}
 
@@ -3054,7 +3071,7 @@ static FDelegateHandle GPerfFlagsLaunchHandle = FCoreUObjectDelegates::PostLoadM
 		{
 			const double ProbeStartSeconds = FPlatformTime::Seconds();
 			UE_LOG(LogVaCuus, Display, TEXT("VaCuus MemProbe (-VaCuusMemProbe): sampling FPlatformMemory::GetStats() every 5 s"));
-			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+			VaCuusDemoTickers::Add(FTickerDelegate::CreateLambda(
 				[ProbeStartSeconds](float)
 				{
 					const FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
@@ -3194,7 +3211,7 @@ static void ClickWhenAnswered(
 			UE_LOG(LogVaCuus, Error, TEXT("vacuus.Click '%s': the UI thread did not answer within 5 s"), *Query->ElementId);
 			return;
 		}
-		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+		VaCuusDemoTickers::Add(FTickerDelegate::CreateLambda(
 			[Query, WeakWidget, Deadline](float)
 			{
 				ClickWhenAnswered(Query, WeakWidget, Deadline);
@@ -3348,6 +3365,15 @@ public:
 		// above before this module's code can unload. (The spike's static RHI buffer
 		// refs retired with the spike; the production material path holds none.)
 		VaCuusM1HUD::TearDown();
+
+		// The rest of the demo state and every callback that points into this module: the
+		// launch-flag map hooks, delayed and repeating demo tickers, the world and UMG demos.
+		FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(VaCuusM1HUD::GRefHudLaunchFlagHandle);
+		FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(VaCuusM1HUD::GPerfFlagsLaunchHandle);
+		FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(VaCuusM1HUD::GM5DemoLaunchFlagHandle);
+		VaCuusDemoTickers::RemoveAll();
+		VaCuusWorldDemo::ShutdownWorldDemo();
+		VaCuusUMGDemo::Shutdown();
 	}
 	//~ End IModuleInterface
 };

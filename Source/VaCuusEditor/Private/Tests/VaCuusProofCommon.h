@@ -7,6 +7,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Tests/AutomationCommon.h"
@@ -71,6 +72,35 @@ inline bool FVaCuusProofScreenshotCommand::Update()
 	FScreenshotRequest::RequestScreenshot(Path, /*bInShowUI=*/true, /*bAddFilenameSuffix=*/false);
 
 	UE_LOG(LogVaCuus, Log, TEXT("VaCuus proof: screenshot requested at '%s.png'"), *Path);
+	return true;
+}
+
+/** Deletes earlier copies of the named screenshots so a failed capture cannot pass on stale files. */
+inline void VaCuusProofDeleteScreenshots(const TArray<FString>& BaseNames)
+{
+	for (const FString& BaseName : BaseNames)
+	{
+		IFileManager::Get().Delete(*(VaCuusProof::ScreenshotDir() / BaseName + TEXT(".png")), false, true, true);
+	}
+}
+
+/**
+ * Fails unless both screenshots exist and differ: a reload that never landed leaves two
+ * identical frames, which the existence check alone would accept.
+ */
+DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(
+	FVaCuusProofVerifyChangedCommand, FAutomationTestBase*, Test, FString, BeforeName, FString, AfterName);
+inline bool FVaCuusProofVerifyChangedCommand::Update()
+{
+	TArray<uint8> Before, After;
+	const FString BeforePath = VaCuusProof::ScreenshotDir() / BeforeName + TEXT(".png");
+	const FString AfterPath = VaCuusProof::ScreenshotDir() / AfterName + TEXT(".png");
+	const bool bLoaded = FFileHelper::LoadFileToArray(Before, *BeforePath) && FFileHelper::LoadFileToArray(After, *AfterPath);
+	Test->TestTrue(TEXT("Both proof screenshots were written in this run"), bLoaded);
+	if (bLoaded)
+	{
+		Test->TestTrue(TEXT("The frame after the edit differs from the frame before it"), Before != After);
+	}
 	return true;
 }
 

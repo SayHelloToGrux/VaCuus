@@ -62,7 +62,14 @@ namespace VaCuusCompat
 inline int32 RoundToInt32(double Value)
 {
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-	return static_cast<int32>(FMath::RoundToDouble(Value));
+	// Document-supplied numbers: converting a non-finite or out-of-range double to int32 is
+	// undefined behaviour, so reject the first and bound the rounded value before the cast.
+	if (!FMath::IsFinite(Value))
+	{
+		return 0;
+	}
+	const double Rounded = FMath::RoundToDouble(Value);
+	return static_cast<int32>(FMath::Clamp(Rounded, double(MIN_int32), double(MAX_int32)));
 #else
 	return FMath::RoundToInt32(Value);
 #endif

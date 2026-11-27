@@ -1,6 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
 #include "VaCuusDefines.h"
+#include "VaCuusDemoTickers.h"
 #include "VaCuusDemoModel.h"
 #include "VaCuusEngineCompat.h"
 #include "VaCuusInteractiveSnapshot.h"
@@ -98,6 +99,22 @@ struct FState
 
 static TUniquePtr<FState> GState;
 
+/**
+ * A delayed spawn is a pending panel: a second toggle or a tear-down during the delay cancels
+ * it, and the callback re-checks that it is still the pending one and that no panel exists, so
+ * two delayed toggles cannot both spawn and overwrite GState (the first actor and its delegates
+ * would leak), and a spawn cannot land after its owner was switched off.
+ */
+static uint32 GSpawnGeneration = 0;
+static uint32 GPendingSpawn = 0;
+
+static bool CancelPendingSpawn()
+{
+	const bool bHadPending = GPendingSpawn != 0;
+	GPendingSpawn = 0;
+	return bHadPending;
+}
+
 static void ScheduleAfter(float DelaySeconds, TFunction<void()> Work)
 {
 	if (DelaySeconds <= 0.0f)
@@ -105,7 +122,7 @@ static void ScheduleAfter(float DelaySeconds, TFunction<void()> Work)
 		Work();
 		return;
 	}
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+	VaCuusDemoTickers::Add(FTickerDelegate::CreateLambda(
 		[Work = MoveTemp(Work)](float)
 		{
 			Work();
@@ -113,6 +130,24 @@ static void ScheduleAfter(float DelaySeconds, TFunction<void()> Work)
 		}),
 		DelaySeconds);
 }
+
+/** Schedules Spawn as THE pending panel; it runs only if still pending and no panel is up. */
+static void ScheduleSpawn(float DelaySeconds, TFunction<void()> Spawn)
+{
+	const uint32 Generation = ++GSpawnGeneration;
+	GPendingSpawn = Generation;
+	ScheduleAfter(DelaySeconds,
+		[Generation, Spawn = MoveTemp(Spawn)]
+		{
+			if (GPendingSpawn != Generation)
+			{
+				return; // cancelled by a toggle or a tear-down during the delay
+			}
+			GPendingSpawn = 0;
+			Spawn();
+		});
+}
+
 
 // ---------------------------------------------------------------------------
 // The input smoke's state (declared before TearDown so teardown can clean it up)
@@ -146,6 +181,16 @@ struct FSmoke
 };
 
 static TUniquePtr<FSmoke> GSmoke;
+
+/** Every assertion a complete run makes; a run that stops early is a failure, not a pass. */
+static constexpr int32 GSmokeExpectedAssertions = 16;
+
+/**
+ * The pass-through ear is bound once per input component: the binding survives the run
+ * (PlayerInput iterates every key binding, PlayerInput.cpp:1188), so binding it again on the
+ * next run would make several delegates count one press. It only counts while a run is live.
+ */
+static TWeakObjectPtr<UInputComponent> GSmokeEarComponent;
 
 static void CleanupSmokeOverlay()
 {
@@ -216,7 +261,8 @@ static void TearDown()
 
 static void OnWorldBeginTearDown(UWorld* World)
 {
-	if (GState)
+	// Broadcast for EVERY world that tears down (World.cpp:2727), another PIE world included.
+	if (GState && (!GState->Actor.IsValid() || GState->Actor->GetWorld() == World))
 	{
 		UE_LOG(LogVaCuus, Log, TEXT("World demo: world tear-down, switching off"));
 		TearDown();
@@ -259,6 +305,11 @@ static void PumpInteractiveModel()
 
 static void SpawnPanel(FIntPoint Size, float Scale, FString DocumentPath, bool bInteractive)
 {
+	if (GState)
+	{
+		UE_LOG(LogVaCuus, Warning, TEXT("vacuus.WorldDemo: a world panel is already up; not spawning a second one"));
+		return;
+	}
 	if (!GEngine || !GEngine->GameViewport)
 	{
 		UE_LOG(LogVaCuus, Error, TEXT("vacuus.WorldDemo needs a game viewport (PIE or -game)"));
@@ -381,6 +432,11 @@ static void Toggle(const TArray<FString>& Args)
 		TearDown();
 		return;
 	}
+	if (CancelPendingSpawn())
+	{
+		UE_LOG(LogVaCuus, Log, TEXT("World demo: pending panel cancelled"));
+		return;
+	}
 
 	const FIntPoint Size(
 		Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 1024,
@@ -390,7 +446,7 @@ static void Toggle(const TArray<FString>& Args)
 
 	// Optional delay for -ExecCmds runs, where everything executes on one early tick
 	// before the camera (or even the player controller) exists.
-	ScheduleAfter(Args.Num() > 3 ? FCString::Atof(*Args[3]) : 0.0f,
+	ScheduleSpawn(Args.Num() > 3 ? FCString::Atof(*Args[3]) : 0.0f,
 		[Size, Scale, Document = MoveTemp(Document)] { SpawnPanel(Size, Scale, Document, /*bInteractive=*/false); });
 }
 
@@ -402,6 +458,11 @@ static void ToggleInteractive(const TArray<FString>& Args)
 		TearDown();
 		return;
 	}
+	if (CancelPendingSpawn())
+	{
+		UE_LOG(LogVaCuus, Log, TEXT("World demo: pending panel cancelled"));
+		return;
+	}
 
 	const float DelaySeconds = Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.0f;
 	const FIntPoint Size(
@@ -409,7 +470,7 @@ static void ToggleInteractive(const TArray<FString>& Args)
 		Args.Num() > 2 ? FCString::Atoi(*Args[2]) : 1024);
 	const float Scale = Args.Num() > 3 ? FCString::Atof(*Args[3]) : 0.12f;
 
-	ScheduleAfter(DelaySeconds,
+	ScheduleSpawn(DelaySeconds,
 		[Size, Scale] { SpawnPanel(Size, Scale, GInteractiveDocumentVfsPath, /*bInteractive=*/true); });
 }
 
@@ -426,7 +487,7 @@ static void ToggleInteractive(const TArray<FString>& Args)
 void SpawnM5HudQuad(const TCHAR* DocumentVfsPath, float DelaySeconds)
 {
 	const FString Document(DocumentVfsPath);
-	ScheduleAfter(DelaySeconds,
+	ScheduleSpawn(DelaySeconds,
 		[Document]
 		{
 			if (GState)
@@ -458,9 +519,23 @@ void SpawnM5HudQuad(const TCHAR* DocumentVfsPath, float DelaySeconds)
 		});
 }
 
+/** Module shutdown: cancel a pending spawn, retire any panel and the smoke run. */
+void ShutdownWorldDemo()
+{
+	CancelPendingSpawn();
+	if (GState)
+	{
+		TearDown();
+	}
+	GSmoke.Reset();
+	GSmokeEarComponent.Reset();
+}
+
 /** vacuus.M5Demo's teardown half: retire the demo quad IF it is the one up (see bM5DemoQuad). */
 void TearDownM5HudQuad()
 {
+	// Switched off during its half-second delay: the quad must not spawn after the demo.
+	CancelPendingSpawn();
 	if (GState && GState->bM5DemoQuad)
 	{
 		TearDown();
@@ -572,7 +647,12 @@ static void SmokeSummary()
 		TEXT("InputSmoke processor counters: consumed=%llu deferred-to-Slate=%llu passed-to-game=%llu leaves=%llu"),
 		Processor ? Processor->GetNumConsumed() : 0, Processor ? Processor->GetNumDeferredToSlate() : 0,
 		Processor ? Processor->GetNumPassedToGame() : 0, Processor ? Processor->GetNumLeavesSent() : 0);
-	if (GSmoke->NumFailed == 0)
+	if (GSmoke->NumFailed == 0 && GSmoke->NumPassed != GSmokeExpectedAssertions)
+	{
+		UE_LOG(LogVaCuus, Error, TEXT("vacuus.M5World.InputSmoke: incomplete -- %d of %d assertion(s) ran"),
+			GSmoke->NumPassed, GSmokeExpectedAssertions);
+	}
+	else if (GSmoke->NumFailed == 0)
 	{
 		UE_LOG(LogVaCuus, Display, TEXT("vacuus.M5World.InputSmoke: all %d assertion(s) passed"), GSmoke->NumPassed);
 	}
@@ -684,8 +764,9 @@ static void StartInputSmoke(const TArray<FString>& Args)
 			// counter. Bound on the player controller's input component -- the same
 			// input stack a pawn binding sits in, fed by the identical route (Slate
 			// declines -> SViewport -> viewport client -> PlayerInput).
-			if (PC->InputComponent)
+			if (PC->InputComponent && GSmokeEarComponent.Get() != PC->InputComponent)
 			{
+				GSmokeEarComponent = PC->InputComponent;
 				FInputKeyBinding Binding(FInputChord(EKeys::LeftMouseButton), IE_Pressed);
 				Binding.bConsumeInput = false;
 				Binding.KeyDelegate.GetDelegateForManualSet().BindLambda([]()
@@ -703,7 +784,7 @@ static void StartInputSmoke(const TArray<FString>& Args)
 		// hover chain (mouseout fires exactly when ProcessMouseLeave clears it), and
 		// vacuus.emit carries the observation to the game thread (OnJsEvent).
 		GState->Component->GetView()->ExecuteScript(TEXT(
-			"(function(){var b=document.getElementById('write-btn');if(!b){return;}"
+			"(function(){var b=document.getElementById('write-btn');if(!b||b.__vacuusSmoke){return;}b.__vacuusSmoke=1;"
 			"b.addEventListener('mouseover',function(){vacuus.emit('smoke_hover',{on:1});});"
 			"b.addEventListener('mouseout',function(){vacuus.emit('smoke_hover',{on:0});});})();"));
 	});

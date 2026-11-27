@@ -344,7 +344,8 @@ static void TearDown()
 
 static void OnWorldBeginTearDown(UWorld* World)
 {
-	if (GState)
+	// Broadcast for every world that tears down (World.cpp:2727); the demo lives in the game viewport's.
+	if (GState && (!GEngine || !GEngine->GameViewport || GEngine->GameViewport->GetWorld() == World))
 	{
 		UE_LOG(LogVaCuus, Log, TEXT("UMG demo: world tear-down, switching off"));
 		TearDown();
@@ -403,6 +404,14 @@ static FAutoConsoleCommand GToggleCommand(
 	TEXT("Toggle a UVaCuusWidget (the UMG wrapper) hosting DevUI/m1_hud.rml over the game viewport. ")
 	TEXT("Proves the UMG path renders the same document as vacuus.M1HUD."),
 	FConsoleCommandDelegate::CreateStatic(&Toggle));
+/** Module shutdown: drop the standalone UMG demo state. */
+void Shutdown()
+{
+	if (GState)
+	{
+		TearDown();
+	}
+}
 }	 // namespace VaCuusUMGDemo
 
 

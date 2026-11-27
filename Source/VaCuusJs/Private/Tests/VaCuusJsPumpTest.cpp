@@ -528,8 +528,17 @@ bool FVaCuusJsPumpConsoleTest::RunTest(const FString& Parameters)
 
 	ExpectedLog.ExpectExact(TEXT("hello world 42 [object Object]"), ELogVerbosity::Display, 1, FName(TEXT("LogVaCuusJS")));
 	ExpectedLog.ExpectExact(TEXT("pump-console info-line"), ELogVerbosity::Display, 1, FName(TEXT("LogVaCuusJS")));
+	// Suppressed for the automation matcher (which groups Warning with Error and ignores the
+	// category). On UE5 also checked at their exact level in LogVaCuusJS. UE 4.27's automation
+	// framework re-logs a matched expected warning or error at Verbose before any output device
+	// sees it (observed: "LogVaCuusJS: Verbose: pump-console warn-line"), so its original level
+	// cannot be observed there; the port note records this.
 	VaCuusExpectMessage(*this, TEXT("pump-console warn-line"), ELogVerbosity::Warning, 1);
 	VaCuusExpectMessage(*this, TEXT("pump-console error-line"), ELogVerbosity::Error, 1);
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
+	ExpectedLog.ExpectExact(TEXT("pump-console warn-line"), ELogVerbosity::Warning, 1, FName(TEXT("LogVaCuusJS")));
+	ExpectedLog.ExpectExact(TEXT("pump-console error-line"), ELogVerbosity::Error, 1, FName(TEXT("LogVaCuusJS")));
+#endif
 	ExpectedLog.ExpectExact(TEXT("before <unprintable> after"), ELogVerbosity::Display, 1, FName(TEXT("LogVaCuusJS")));
 
 	FVaCuusJsScriptHost Host;
