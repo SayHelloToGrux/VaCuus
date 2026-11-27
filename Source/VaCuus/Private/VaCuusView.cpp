@@ -386,7 +386,7 @@ bool UVaCuusView::BindModel(const FString& ModelName, const UScriptStruct* Type)
 		return false;
 	}
 
-	if (const TSharedPtr<FVaCuusBoundModel>* ExistingModel = Models.Find(ModelKey))
+	if (const TSharedPtr<FVaCuusBoundModel, ESPMode::ThreadSafe>* ExistingModel = Models.Find(ModelKey))
 	{
 		if (!(*ExistingModel)->IsCondemned())
 		{
@@ -439,7 +439,7 @@ bool UVaCuusView::BindModel(const FString& ModelName, const UScriptStruct* Type)
 			ViewId, *ModelName);
 	}
 
-	const TSharedRef<FVaCuusBoundModel> Model = MakeShared<FVaCuusBoundModel>(ModelName, Type);
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> Model = MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(ModelName, Type);
 	if (!Model->IsValid())
 	{
 		// The layout walk has already logged whatever it could not resolve.
@@ -489,7 +489,7 @@ void UVaCuusView::UpdateModel(FName ModelName, const UScriptStruct* Type, const 
 		return;
 	}
 
-	const TSharedPtr<FVaCuusBoundModel>* Found = Models.Find(ModelName);
+	const TSharedPtr<FVaCuusBoundModel, ESPMode::ThreadSafe>* Found = Models.Find(ModelName);
 	if (Found == nullptr)
 	{
 		UE_LOG(LogVaCuus, Warning,
@@ -541,7 +541,7 @@ bool UVaCuusView::HasModel(FName ModelName) const
 }
 
 int32 UVaCuusView::RefuseModelsForStructRecompile(
-	const UScriptStruct* ChangedStruct, TArray<TPair<uint32, TSharedRef<FVaCuusBoundModel>>>& OutCondemned)
+	const UScriptStruct* ChangedStruct, TArray<TPair<uint32, TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>>>& OutCondemned)
 {
 	check(IsInGameThread());
 
@@ -559,7 +559,7 @@ int32 UVaCuusView::RefuseModelsForStructRecompile(
 	// (UserDefinedStructureCompilerUtils.cpp:585-616 loops the growing ChangedStructs array),
 	// so the containing root matches on its own broadcast.
 	int32 NumCondemned = 0;
-	for (const TPair<FName, TSharedPtr<FVaCuusBoundModel>>& Pair : Models)
+	for (const TPair<FName, TSharedPtr<FVaCuusBoundModel, ESPMode::ThreadSafe>>& Pair : Models)
 	{
 		FVaCuusBoundModel& Model = *Pair.Value;
 
@@ -602,7 +602,7 @@ int32 UVaCuusView::NumOutstandingModelFields(FName ModelName)
 {
 	check(IsInGameThread());
 
-	const TSharedPtr<FVaCuusBoundModel>* Found = Models.Find(ModelName);
+	const TSharedPtr<FVaCuusBoundModel, ESPMode::ThreadSafe>* Found = Models.Find(ModelName);
 	return Found != nullptr ? (*Found)->NumOutstandingFields() : INDEX_NONE;
 }
 
@@ -611,7 +611,7 @@ int32 UVaCuusView::DumpModel(FName ModelName)
 	check(IsInGameThread());
 
 	int32 NumDumped = 0;
-	for (const TPair<FName, TSharedPtr<FVaCuusBoundModel>>& Pair : Models)
+	for (const TPair<FName, TSharedPtr<FVaCuusBoundModel, ESPMode::ThreadSafe>>& Pair : Models)
 	{
 		if (ModelName.IsNone() || Pair.Key == ModelName)
 		{
@@ -684,7 +684,7 @@ void UVaCuusView::PublishModelUpdates()
 		return;
 	}
 
-	for (const TPair<FName, TSharedPtr<FVaCuusBoundModel>>& Pair : Models)
+	for (const TPair<FName, TSharedPtr<FVaCuusBoundModel, ESPMode::ThreadSafe>>& Pair : Models)
 	{
 		// Free when nothing is outstanding: no swap, no generation bump, no UI-thread work.
 		// That is what makes a bound-but-unchanging model cost zero published frames.

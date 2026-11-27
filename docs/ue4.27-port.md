@@ -360,8 +360,13 @@ What changed after the second independent review, and what is still not verified
 - **UE5 regressions removed.** The 4.27 bundle marker is no longer shipped (broad UE5 cooks
   packed the DevUI tree twice); JS imports reject `:` only on Windows. The keyboard post-blur test
   sends its late push from the entry active at dismissal again, as upstream did.
-- **Thread-safe ownership.** `FVaCuusElementBoundsQuery` is `ESPMode::ThreadSafe` end to end
-  (`vacuus.Click`); UE5's default mode is already thread-safe.
+- **Thread-safe ownership.** On 4.27 Win64 a default `TSharedPtr`/`TSharedRef` is NOT thread-safe
+  (`ESPMode::Fast` is `NotThreadSafe` where memory is strongly ordered; UE5's default is
+  `ThreadSafe`). Every shared object whose references are copied or dropped on two threads names
+  `ESPMode::ThreadSafe`, which is the same type on UE5: `FVaCuusElementBoundsQuery` (`vacuus.Click`),
+  `FVaCuusBoundModel` (game thread view, UI thread bind), the style and texture snapshots (built on
+  the game thread, installed on the UI thread) and the recorder's `FVaCuusTextureDecodeSink` (copied
+  per launch, dropped by the decode workers). New shared types that cross threads must do the same.
 - **Android keyboard (4.27).** A field switch dismisses the keyboard, and any later show waits until
   250 ms after the last dismiss (`vacuus.DeferVirtualKeyboardSwitch`), whether the next field comes
   directly, as a third field inside the window, or after a blur. The platform's own hide event is not

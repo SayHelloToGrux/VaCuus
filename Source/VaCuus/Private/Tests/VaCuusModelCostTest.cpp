@@ -87,7 +87,7 @@ static constexpr int32 NumMeasuredFrames = 200;
 class FCostHost final : public FVaCuusTestDocumentHost
 {
 public:
-	FCostHost(const TCHAR* InContextName, TSharedRef<FVaCuusBoundModel> InModel, FString InRml)
+	FCostHost(const TCHAR* InContextName, TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> InModel, FString InRml)
 		: FVaCuusTestDocumentHost(InContextName, "vacuus://model_cost.rml", Rml::FocusFlag::Document)
 		, Model(MoveTemp(InModel))
 		, Rml(MoveTemp(InRml))
@@ -164,7 +164,7 @@ public:
 	bool bBound = false;
 
 private:
-	TSharedRef<FVaCuusBoundModel> Model;
+	TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> Model;
 	FString Rml;
 	FString ProbeText;
 
@@ -320,9 +320,9 @@ bool FVaCuusModelUICostTest::RunTest(const FString& Parameters)
 	const UScriptStruct* Type = FVaCuusSamplerCostModel::StaticStruct();
 	const FString ModelName(TEXT("hud"));
 
-	const TSharedRef<FVaCuusBoundModel> StillModel = MakeShared<FVaCuusBoundModel>(ModelName, Type);
-	const TSharedRef<FVaCuusBoundModel> RedrawnModel = MakeShared<FVaCuusBoundModel>(ModelName, Type);
-	const TSharedRef<FVaCuusBoundModel> ChangingModel = MakeShared<FVaCuusBoundModel>(ModelName, Type);
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> StillModel = MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(ModelName, Type);
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> RedrawnModel = MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(ModelName, Type);
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> ChangingModel = MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(ModelName, Type);
 	if (!TestTrue(TEXT("the three models built"),
 			StillModel->IsValid() && RedrawnModel->IsValid() && ChangingModel->IsValid()))
 	{
@@ -643,7 +643,7 @@ struct FArrayFrameRecord
 class FArrayCostHost final : public FVaCuusTestDocumentHost
 {
 public:
-	FArrayCostHost(FString InContextName, TSharedRef<FVaCuusBoundModel> InModel, bool bInCaptureProbeRows)
+	FArrayCostHost(FString InContextName, TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> InModel, bool bInCaptureProbeRows)
 		: FVaCuusTestDocumentHost(*InContextName, "vacuus://array_cost.rml", Rml::FocusFlag::Document)
 		, Model(MoveTemp(InModel))
 		, bCaptureProbeRows(bInCaptureProbeRows)
@@ -753,7 +753,7 @@ private:
 		Frame.NumRows = RowIndex;
 	}
 
-	TSharedRef<FVaCuusBoundModel> Model;
+	TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> Model;
 	bool bCaptureProbeRows = false;
 
 	double ApplySeconds = 0.0;
@@ -863,9 +863,9 @@ bool FVaCuusModelArrayUICostTest::RunTest(const FString& Parameters)
 
 	const UScriptStruct* Type = FVaCuusCostFeedModel::StaticStruct();
 
-	const TSharedRef<FVaCuusBoundModel> StillModel = MakeShared<FVaCuusBoundModel>(GFeedModelName, Type);
-	const TSharedRef<FVaCuusBoundModel> ToggleModel = MakeShared<FVaCuusBoundModel>(GFeedModelName, Type);
-	const TSharedRef<FVaCuusBoundModel> ChangingModel = MakeShared<FVaCuusBoundModel>(GFeedModelName, Type);
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> StillModel = MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(GFeedModelName, Type);
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> ToggleModel = MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(GFeedModelName, Type);
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> ChangingModel = MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(GFeedModelName, Type);
 	if (!TestTrue(TEXT("the three models built"),
 			StillModel->IsValid() && ToggleModel->IsValid() && ChangingModel->IsValid()))
 	{
@@ -1105,7 +1105,7 @@ bool FVaCuusModelArrayGrowShrinkTest::RunTest(const FString& Parameters)
 
 	for (int32 Rep = 0; Rep < NumRepetitions; ++Rep)
 	{
-		const TSharedRef<FVaCuusBoundModel> Model = MakeShared<FVaCuusBoundModel>(GFeedModelName, Type);
+		const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> Model = MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(GFeedModelName, Type);
 		if (!TestTrue(TEXT("the model built"), Model->IsValid()))
 		{
 			return false;

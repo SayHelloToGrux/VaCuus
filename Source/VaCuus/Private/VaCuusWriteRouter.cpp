@@ -415,7 +415,7 @@ bool FVaCuusWriteRouter::IsRouterRegistered()
 	return GRouterRegistered;
 }
 
-void FVaCuusWriteRouter::RegisterModel(uint32 ViewId, FName ModelName, const TSharedRef<FVaCuusBoundModel>& Model)
+void FVaCuusWriteRouter::RegisterModel(uint32 ViewId, FName ModelName, const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>& Model)
 {
 	check(FVaCuusUIThread::IsInUIThread());
 	GRegisteredModels.Add(FRegisteredModel{ViewId, ModelName, &Model.Get()});

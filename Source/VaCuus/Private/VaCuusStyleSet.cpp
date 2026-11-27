@@ -56,7 +56,7 @@ TArray<FVaCuusStyleEntry> GEntries;
 TArray<FVaCuusPendingRelease> GPendingReleases;
 uint64 GNextStableId = 1;
 uint64 GVersion = 0;
-TSharedPtr<const FVaCuusStyleSnapshot> GCurrentSnapshot;
+TSharedPtr<const FVaCuusStyleSnapshot, ESPMode::ThreadSafe> GCurrentSnapshot;
 FVaCuusMaterialPreWarmHook GPreWarmHook = nullptr;
 FVaCuusStyleReservedKeyHook GReservedKeyHook = nullptr;
 
@@ -68,7 +68,7 @@ FVaCuusStyleReservedKeyHook GReservedKeyHook = nullptr;
 // never coexist: a test that drives recorders must own RmlUi, which the UI thread holds
 // for as long as it runs (the FVaCuusEngine owner-thread contract).
 // ---------------------------------------------------------------------------------------
-TSharedPtr<const FVaCuusStyleSnapshot> GInstalledSnapshot;
+TSharedPtr<const FVaCuusStyleSnapshot, ESPMode::ThreadSafe> GInstalledSnapshot;
 
 // ---------------------------------------------------------------------------------------
 // RENDER-THREAD state: the proxy mirror, replaced wholesale by each registration change.
@@ -87,7 +87,7 @@ void RepublishAll()
 
 	++GVersion;
 
-	TSharedRef<FVaCuusStyleSnapshot> Snapshot = MakeShared<FVaCuusStyleSnapshot>();
+	TSharedRef<FVaCuusStyleSnapshot, ESPMode::ThreadSafe> Snapshot = MakeShared<FVaCuusStyleSnapshot, ESPMode::ThreadSafe>();
 	Snapshot->Version = GVersion;
 	Snapshot->KeyToId.Reserve(GEntries.Num());
 
@@ -352,7 +352,7 @@ int32 FVaCuusStyleRegistry::GetNumPendingReleases_GameThread()
 	return GPendingReleases.Num();
 }
 
-TSharedPtr<const FVaCuusStyleSnapshot> FVaCuusStyleRegistry::GetSnapshot_GameThread()
+TSharedPtr<const FVaCuusStyleSnapshot, ESPMode::ThreadSafe> FVaCuusStyleRegistry::GetSnapshot_GameThread()
 {
 	check(IsInGameThread());
 	return GCurrentSnapshot;
@@ -400,7 +400,7 @@ void FVaCuusStyleRegistry::PublishToUIThread(FVaCuusUIThread& UIThread)
 	}
 }
 
-void FVaCuusStyleRegistry::InstallSnapshot(const TSharedPtr<const FVaCuusStyleSnapshot>& Snapshot)
+void FVaCuusStyleRegistry::InstallSnapshot(const TSharedPtr<const FVaCuusStyleSnapshot, ESPMode::ThreadSafe>& Snapshot)
 {
 	checkf(Snapshot.IsValid(), TEXT("InstallSnapshot(null) — the drain never enqueues one and neither may a test"));
 
@@ -415,7 +415,7 @@ void FVaCuusStyleRegistry::InstallSnapshot(const TSharedPtr<const FVaCuusStyleSn
 	GInstalledSnapshot = Snapshot;
 }
 
-TSharedPtr<const FVaCuusStyleSnapshot> FVaCuusStyleRegistry::GetInstalledSnapshot()
+TSharedPtr<const FVaCuusStyleSnapshot, ESPMode::ThreadSafe> FVaCuusStyleRegistry::GetInstalledSnapshot()
 {
 	return GInstalledSnapshot;
 }

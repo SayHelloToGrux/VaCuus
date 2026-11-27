@@ -103,7 +103,7 @@ public:
 	 * ApplyUpdate on the UI thread and read here on the same thread, later in the same
 	 * RunFrame -- no cross-thread read anywhere on this path.
 	 */
-	TSharedPtr<FVaCuusBoundModel> ObservedModel;
+	TSharedPtr<FVaCuusBoundModel, ESPMode::ThreadSafe> ObservedModel;
 
 	//~ Post-frame observations; see FFrameRecord for the hand-off rule.
 	TArray<FFrameRecord> FrameLog;
@@ -301,7 +301,7 @@ bool FVaCuusDataForRowsTest::RunTest(const FString& Parameters)
 	};
 
 	const UScriptStruct* Type = FVaCuusCostFeedModel::StaticStruct();
-	const TSharedRef<FVaCuusBoundModel> Model = MakeShared<FVaCuusBoundModel>(GModelName, Type);
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> Model = MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(GModelName, Type);
 	if (!TestTrue(TEXT("the model built"), Model->IsValid()))
 	{
 		return false;
@@ -504,7 +504,7 @@ bool FVaCuusDataForReloadTest::RunTest(const FString& Parameters)
 	};
 
 	const UScriptStruct* Type = FVaCuusCostFeedModel::StaticStruct();
-	const TSharedRef<FVaCuusBoundModel> Model = MakeShared<FVaCuusBoundModel>(GModelName, Type);
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> Model = MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(GModelName, Type);
 	if (!TestTrue(TEXT("the model built"), Model->IsValid()))
 	{
 		return false;
@@ -658,7 +658,7 @@ bool FVaCuusDataForIdleTest::RunTest(const FString& Parameters)
 	};
 
 	const UScriptStruct* Type = FVaCuusCostFeedModel::StaticStruct();
-	const TSharedRef<FVaCuusBoundModel> Model = MakeShared<FVaCuusBoundModel>(GModelName, Type);
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> Model = MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(GModelName, Type);
 	if (!TestTrue(TEXT("the model built"), Model->IsValid()))
 	{
 		return false;

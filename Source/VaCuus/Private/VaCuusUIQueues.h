@@ -324,20 +324,20 @@ struct FVaCuusUICommand
 	 * Shutdown() has destroyed the Rml::Context that holds a raw pointer into the model's
 	 * shadow.
 	 */
-	TSharedPtr<FVaCuusBoundModel> Model;
+	TSharedPtr<FVaCuusBoundModel, ESPMode::ThreadSafe> Model;
 
 	/**
 	 * SetStyleSnapshot only: the immutable style table (publish-by-replacement — the
 	 * game thread never mutates a published snapshot, it enqueues a fresh one; const in
 	 * the type so the drain cannot either).
 	 */
-	TSharedPtr<const FVaCuusStyleSnapshot> StyleSnapshot;
+	TSharedPtr<const FVaCuusStyleSnapshot, ESPMode::ThreadSafe> StyleSnapshot;
 
 	/** SetTranslationSnapshot only: the immutable translation table, same replacement rule as StyleSnapshot above. */
 	TSharedPtr<const FVaCuusTranslationSnapshot, ESPMode::ThreadSafe> TranslationSnapshot;
 
 	/** SetTextureSnapshot only: the immutable engine-texture table, same replacement rule as StyleSnapshot above. */
-	TSharedPtr<const FVaCuusTextureSnapshot> TextureSnapshot;
+	TSharedPtr<const FVaCuusTextureSnapshot, ESPMode::ThreadSafe> TextureSnapshot;
 
 	/** MarkTextureDirty only: the stable id whose counter to bump. */
 	uint64 TextureId = 0;

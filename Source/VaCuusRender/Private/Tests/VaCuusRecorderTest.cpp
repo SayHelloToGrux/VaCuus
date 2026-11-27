@@ -7,6 +7,7 @@
 #include "VaCuusProbeImages.h" // SaveVaCuusProbePng, shared with VaCuusUnsizedDrainTest
 #include "VaCuusRecordingRenderInterface.h"
 
+#include "Async/ParallelFor.h"
 #include "HAL/FileManager.h"
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
@@ -766,6 +767,122 @@ bool FVaCuusRecorderDecodeFailureTest::RunTest(const FString& Parameters)
 	return true;
 }
  // Per-category automation log filtering
+
+/**
+ * The decode sink is shared between the thread that launches decodes and the worker threads
+ * that finish them: every launch copies the reference on the launching thread, every finished
+ * task drops its copy on a worker. Its reference count must therefore be atomic. On 4.27 Win64
+ * a default TSharedRef is NOT (ESPMode::Fast is NotThreadSafe there), so a lost update could free
+ * the sink while the recorder still held it, or leak it.
+ *
+ * Phase 1 shares the recorder's own sink reference the way launches and workers do, from several
+ * threads at once and far more often than real decodes manage, so a non-atomic count loses
+ * updates reliably. Phase 2 runs real decodes and checks every finished task let go of the sink.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusRecorderDecodeSinkOwnershipTest, "VaCuus.Render.Recorder.DecodeSinkOwnership",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVaCuusRecorderDecodeSinkOwnershipTest::RunTest(const FString& Parameters)
+{
+	// PHASE 1: concurrent copies of the recorder's sink reference.
+	{
+		TUniquePtr<FVaCuusRecordingRenderInterface> Probe = MakeUnique<FVaCuusRecordingRenderInterface>();
+		using FSinkRef = decltype(Probe->GetDecodeSink_Debug());
+
+		// Ballast keeps the count far from zero, so a broken count fails the equality below
+		// instead of freeing the sink under the test.
+		TArray<FSinkRef> Ballast;
+		Ballast.Reserve(100000);
+		for (int32 Index = 0; Index < 100000; ++Index)
+		{
+			Ballast.Add(Probe->GetDecodeSink_Debug());
+		}
+
+		static constexpr int32 Threads = 8;
+		static constexpr int32 CopiesPerThread = 250000;
+		const FVaCuusRecordingRenderInterface& Shared = *Probe;
+		ParallelFor(Threads, [&Shared](int32)
+		{
+			for (int32 Copy = 0; Copy < CopiesPerThread; ++Copy)
+			{
+				const FSinkRef Reference = Shared.GetDecodeSink_Debug();
+				(void)Reference;
+			}
+		});
+
+		const int32 Expected = 1 + Ballast.Num();
+		if (!TestEqual(TEXT("Concurrent copies from several threads leave the sink's count exact"),
+				Probe->GetDecodeSinkReferenceCount_Debug(), Expected))
+		{
+			// The count is wrong either way; leak this probe rather than free a sink that may
+			// still be referenced.
+			new TArray<FSinkRef>(MoveTemp(Ballast));
+			Probe.Release();
+			return false;
+		}
+	}
+
+	// PHASE 2: real decodes. LoadTexture reads through RmlUi's file interface, so the library
+	// must be up (and ours).
+	if (!TestFalse(TEXT("RmlUi is down before the test"), FVaCuusEngine::Get().IsInitialized()))
+	{
+		return false;
+	}
+	FVaCuusEngine& Engine = FVaCuusEngine::Get();
+	if (!TestTrue(TEXT("Initialized"), Engine.Initialize()))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		Engine.Shutdown();
+	};
+
+	const FString TestDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("VaCuusTest"));
+	const FString PngPath = TestDir / TEXT("recorder_sink_probe.png");
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().Delete(*PngPath);
+	};
+	TArray<uint8> Pixels;
+	if (!TestTrue(TEXT("Probe PNG saved"), SaveVaCuusProbePng(PngPath, FIntPoint(4, 2), 255, Pixels)))
+	{
+		return false;
+	}
+
+	FVaCuusRecordingRenderInterface Recorder;
+	const Rml::String Source(TCHAR_TO_UTF8(*PngPath));
+	constexpr int32 Rounds = 2;
+	constexpr int32 LoadsPerRound = 64;
+	for (int32 Round = 0; Round < Rounds; ++Round)
+	{
+		TArray<Rml::TextureHandle> Handles;
+		Recorder.BeginFrame(FIntPoint(64, 64));
+		for (int32 Index = 0; Index < LoadsPerRound; ++Index)
+		{
+			Rml::Vector2i Dimensions(0, 0);
+			Handles.Add(Recorder.LoadTexture(Dimensions, Source));
+		}
+		if (!TestTrue(TEXT("Every decode finished"), Recorder.WaitForTextureDecodes(FTimespan::FromSeconds(30.0))))
+		{
+			return false;
+		}
+		if (!TestEqual(FString::Printf(TEXT("Round %d: every finished decode released its share of the sink"), Round),
+				Recorder.GetDecodeSinkReferenceCount_Debug(), 1))
+		{
+			break;
+		}
+		Recorder.EndFrameAndPublish();
+		for (const Rml::TextureHandle Handle : Handles)
+		{
+			if (Handle != Rml::TextureHandle(0))
+			{
+				Recorder.ReleaseTexture(Handle);
+			}
+		}
+	}
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusRecorderIntegrationTest, "VaCuus.Render.Recorder.Integration",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

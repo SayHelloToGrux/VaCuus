@@ -166,7 +166,7 @@ public:
 	}
 
 	//~ Configured on the test thread BEFORE EnqueueAddView; immutable after.
-	TSharedPtr<FVaCuusBoundModel> ObservedModel;
+	TSharedPtr<FVaCuusBoundModel, ESPMode::ThreadSafe> ObservedModel;
 	TArray<TUniqueFunction<void(FRefHudProbeHost&)>> Actions;
 
 	std::atomic<int32> RequestedPhase{0};
@@ -339,7 +339,7 @@ bool FVaCuusRefHudCountTest::RunTest(const FString& Parameters)
 	}
 
 	const UScriptStruct* Type = FVaCuusRefHudTestModel::StaticStruct();
-	const TSharedRef<FVaCuusBoundModel> Model = MakeShared<FVaCuusBoundModel>(GModelName, Type);
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> Model = MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(GModelName, Type);
 	if (!TestTrue(TEXT("the model built"), Model->IsValid()))
 	{
 		return false;
@@ -457,7 +457,7 @@ bool FVaCuusRefHudDirtyScopeTest::RunTest(const FString& Parameters)
 	};
 
 	const UScriptStruct* Type = FVaCuusRefHudTestModel::StaticStruct();
-	const TSharedRef<FVaCuusBoundModel> Model = MakeShared<FVaCuusBoundModel>(GModelName, Type);
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> Model = MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(GModelName, Type);
 	if (!TestTrue(TEXT("the model built"), Model->IsValid()))
 	{
 		return false;
@@ -979,7 +979,7 @@ bool FVaCuusRefHudMemProxyTest::RunTest(const FString& Parameters)
 	}
 
 	const UScriptStruct* Type = FVaCuusRefHudTestModel::StaticStruct();
-	const TSharedRef<FVaCuusBoundModel> Model = MakeShared<FVaCuusBoundModel>(GModelName, Type);
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> Model = MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(GModelName, Type);
 	if (!TestTrue(TEXT("the model built"), Model->IsValid()))
 	{
 		return false;

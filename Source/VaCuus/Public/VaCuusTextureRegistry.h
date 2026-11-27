@@ -231,7 +231,7 @@ public:
 	static int32 GetNumCollisionsRefused_GameThread();
 
 	/** GAME THREAD. The current immutable snapshot; null before the first registration. */
-	static TSharedPtr<const FVaCuusTextureSnapshot> GetSnapshot_GameThread();
+	static TSharedPtr<const FVaCuusTextureSnapshot, ESPMode::ThreadSafe> GetSnapshot_GameThread();
 
 	/** GAME THREAD, once per subsystem tick: drops roots whose fence completed. */
 	static void TickDeferredReleases_GameThread();
@@ -247,10 +247,10 @@ public:
 	 * and the test seam for recorders driven on the test thread. Same single-owner
 	 * contract as the style registry's: whichever thread drives recorders owns this.
 	 */
-	static void InstallSnapshot(const TSharedPtr<const FVaCuusTextureSnapshot>& Snapshot);
+	static void InstallSnapshot(const TSharedPtr<const FVaCuusTextureSnapshot, ESPMode::ThreadSafe>& Snapshot);
 
 	/** The installed snapshot, same thread contract as InstallSnapshot. Null = none yet. */
-	static TSharedPtr<const FVaCuusTextureSnapshot> GetInstalledSnapshot();
+	static TSharedPtr<const FVaCuusTextureSnapshot, ESPMode::ThreadSafe> GetInstalledSnapshot();
 
 	/**
 	 * UI-FRAME THREAD. The monotonic dirty counter for one id.

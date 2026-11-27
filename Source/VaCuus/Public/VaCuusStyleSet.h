@@ -133,7 +133,7 @@ public:
 	 * before the first registration). What PublishToUIThread enqueues, and what a test
 	 * that drives a recorder on its own thread hands to InstallSnapshot directly.
 	 */
-	static TSharedPtr<const FVaCuusStyleSnapshot> GetSnapshot_GameThread();
+	static TSharedPtr<const FVaCuusStyleSnapshot, ESPMode::ThreadSafe> GetSnapshot_GameThread();
 
 	/** GAME THREAD, once per subsystem tick: drops unregistered roots whose fence completed. */
 	static void TickDeferredReleases_GameThread();
@@ -160,10 +160,10 @@ public:
 	 * checkf's the version monotonic (non-decreasing: a re-publish of the same snapshot
 	 * to a restarted UI thread is idempotent, a REGRESSION is the immutability bug).
 	 */
-	static void InstallSnapshot(const TSharedPtr<const FVaCuusStyleSnapshot>& Snapshot);
+	static void InstallSnapshot(const TSharedPtr<const FVaCuusStyleSnapshot, ESPMode::ThreadSafe>& Snapshot);
 
 	/** The installed snapshot, same thread contract as InstallSnapshot. Null = none yet. */
-	static TSharedPtr<const FVaCuusStyleSnapshot> GetInstalledSnapshot();
+	static TSharedPtr<const FVaCuusStyleSnapshot, ESPMode::ThreadSafe> GetInstalledSnapshot();
 
 	/** RENDER THREAD. Proxy for a stable id, or null once unregistered/never known. */
 	static const FMaterialRenderProxy* ResolveProxy_RenderThread(uint64 StableId);

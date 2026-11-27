@@ -223,7 +223,7 @@ public:
 	 * EVaCuusCommandKind::BindModel and UVaCuusView::BindModel, which warns when it can see a
 	 * load has already been asked for.
 	 */
-	void EnqueueBindModel(uint32 ViewId, const TSharedRef<FVaCuusBoundModel>& Model);
+	void EnqueueBindModel(uint32 ViewId, const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>& Model);
 
 	/**
 	 * Queues the UI-side half of one model's recompile refusal (VaCuus-akj.16, spec M6 2(j)):
@@ -234,7 +234,7 @@ public:
 	 * the teardown's normal DestroyStruct path is only legal while the struct editor's
 	 * PreChange holds the old property chain alive. Owner's thread, like every Enqueue*.
 	 */
-	void EnqueueDropModelForRecompile(uint32 ViewId, const TSharedRef<FVaCuusBoundModel>& Model);
+	void EnqueueDropModelForRecompile(uint32 ViewId, const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>& Model);
 
 	/**
 	 * Queues FVaCuusDefinitionRegistry::MarkStale for one recompiled struct. THREAD-level
@@ -300,7 +300,7 @@ public:
 	 * before that document's decorators compile — the same ordering argument
 	 * BindModel-before-load rests on.
 	 */
-	void EnqueueSetStyleSnapshot(const TSharedPtr<const struct FVaCuusStyleSnapshot>& Snapshot);
+	void EnqueueSetStyleSnapshot(const TSharedPtr<const struct FVaCuusStyleSnapshot, ESPMode::ThreadSafe>& Snapshot);
 
 	/**
 	 * Installs the localization snapshot on the UI thread (M5 Task 8, spec §2(l)) —
@@ -316,7 +316,7 @@ public:
 	 * EnqueueSetStyleSnapshot's contract verbatim: THREAD-level, FIFO before any load
 	 * queued behind it, which is what makes register-before-load work.
 	 */
-	void EnqueueSetTextureSnapshot(const TSharedPtr<const struct FVaCuusTextureSnapshot>& Snapshot);
+	void EnqueueSetTextureSnapshot(const TSharedPtr<const struct FVaCuusTextureSnapshot, ESPMode::ThreadSafe>& Snapshot);
 
 	/**
 	 * Bumps one engine texture's dirty counter on the UI thread (spec 2026-08-22 §3) —
@@ -480,10 +480,10 @@ private:
 	void RemoveView(uint32 ViewId);
 
 	/** BindModel handler: creates the model on the view's context and keeps it. UI thread. */
-	void BindModel(uint32 ViewId, IVaCuusDocumentHost& Host, const TSharedPtr<FVaCuusBoundModel>& Model);
+	void BindModel(uint32 ViewId, IVaCuusDocumentHost& Host, const TSharedPtr<FVaCuusBoundModel, ESPMode::ThreadSafe>& Model);
 
 	/** DropModelForRecompile handler; see the command kind for the steps and their order. UI thread. */
-	void DropModelForRecompile(uint32 ViewId, const TSharedPtr<FVaCuusBoundModel>& Model);
+	void DropModelForRecompile(uint32 ViewId, const TSharedPtr<FVaCuusBoundModel, ESPMode::ThreadSafe>& Model);
 
 	/** DumpModel handler: prints the UI-side half of every matching model, or says there is none. UI thread. */
 	void DumpModel(uint32 ViewId, FName ModelName);
@@ -557,7 +557,7 @@ private:
 	 * IsLoadPending comment documents -- the M6 recompile contract explained there), so
 	 * the reference held here is what carries each model to this ordered teardown point.
 	 */
-	TMap<uint32, TArray<TSharedRef<FVaCuusBoundModel>>> Models;
+	TMap<uint32, TArray<TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>>> Models;
 
 	/** Element-bounds queries drained this frame, answered after the record loop. UI thread only. */
 	TArray<TPair<uint32, TSharedRef<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe>>> PendingBoundsQueries;

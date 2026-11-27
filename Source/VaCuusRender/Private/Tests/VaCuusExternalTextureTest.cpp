@@ -89,7 +89,7 @@ static UTextureRenderTarget2D* MakeRenderTarget()
  */
 static void InstallCurrent()
 {
-	if (TSharedPtr<const FVaCuusTextureSnapshot> Snapshot = FVaCuusTextureRegistry::GetSnapshot_GameThread())
+	if (TSharedPtr<const FVaCuusTextureSnapshot, ESPMode::ThreadSafe> Snapshot = FVaCuusTextureRegistry::GetSnapshot_GameThread())
 	{
 		FVaCuusTextureRegistry::InstallSnapshot(Snapshot);
 	}
@@ -544,7 +544,7 @@ bool FVaCuusExternalTextureRegistrationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The version moved forward"), FVaCuusTextureRegistry::GetVersion_GameThread() > VersionBefore);
 	TestEqual(TEXT("Nothing collided"), FVaCuusTextureRegistry::GetNumCollisionsRefused_GameThread(), CollisionsBefore);
 
-	TSharedPtr<const FVaCuusTextureSnapshot> Snapshot = FVaCuusTextureRegistry::GetSnapshot_GameThread();
+	TSharedPtr<const FVaCuusTextureSnapshot, ESPMode::ThreadSafe> Snapshot = FVaCuusTextureRegistry::GetSnapshot_GameThread();
 	if (!TestTrue(TEXT("A snapshot was published"), Snapshot.IsValid()))
 	{
 		return false;

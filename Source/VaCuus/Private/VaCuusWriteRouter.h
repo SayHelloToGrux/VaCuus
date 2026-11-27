@@ -125,7 +125,7 @@ public:
 	static bool IsRouterRegistered();
 
 	/** BindModel-drain registration: from here on, writes into Model's storage attribute to (ViewId, name). */
-	static void RegisterModel(uint32 ViewId, FName ModelName, const TSharedRef<FVaCuusBoundModel>& Model);
+	static void RegisterModel(uint32 ViewId, FName ModelName, const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>& Model);
 
 	/** RemoveView's drop: the view's models leave the registry (and any pending reverts die with them). */
 	static void UnregisterViewModels(uint32 ViewId);

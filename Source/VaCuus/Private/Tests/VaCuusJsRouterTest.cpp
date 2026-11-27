@@ -181,7 +181,7 @@ public:
 	//~ Configured on the test thread BEFORE EnqueueAddView; immutable after.
 
 	/** The PRODUCTION bound model, shared with the test thread and the UI thread's Models map. */
-	TSharedPtr<FVaCuusBoundModel> Model;
+	TSharedPtr<FVaCuusBoundModel, ESPMode::ThreadSafe> Model;
 
 	/** Actions[N] runs at the start of phase N, before the phase's Context::Update(). */
 	TArray<TUniqueFunction<void(FRouterProbeHost&)>> Actions;
@@ -367,8 +367,8 @@ bool FVaCuusRouterWriteTest::RunTest(const FString& /*Parameters*/)
 	// The PRODUCTION model object -- the same construction UVaCuusView::BindModel
 	// performs -- bound through the BindModel command below, which is what registers it
 	// with the router.
-	const TSharedRef<FVaCuusBoundModel> Model =
-		MakeShared<FVaCuusBoundModel>(TEXT("hud"), FVaCuusRouterTestModel::StaticStruct());
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> Model =
+		MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(TEXT("hud"), FVaCuusRouterTestModel::StaticStruct());
 	if (!TestTrue(TEXT("the model built"), Model->IsValid()))
 	{
 		return false;
@@ -583,8 +583,8 @@ bool FVaCuusRouterReadSurfaceTest::RunTest(const FString& /*Parameters*/)
 		return true;
 	}
 
-	const TSharedRef<FVaCuusBoundModel> Model =
-		MakeShared<FVaCuusBoundModel>(TEXT("hud"), FVaCuusRouterTestModel::StaticStruct());
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> Model =
+		MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(TEXT("hud"), FVaCuusRouterTestModel::StaticStruct());
 	if (!TestTrue(TEXT("the model built"), Model->IsValid()))
 	{
 		return false;
@@ -871,8 +871,8 @@ bool FVaCuusJsIdleExactZerosTest::RunTest(const FString& /*Parameters*/)
 		Module.StopUIThread();
 	};
 
-	const TSharedRef<FVaCuusBoundModel> Model =
-		MakeShared<FVaCuusBoundModel>(TEXT("hud"), FVaCuusRouterTestModel::StaticStruct());
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> Model =
+		MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(TEXT("hud"), FVaCuusRouterTestModel::StaticStruct());
 	if (!TestTrue(TEXT("the model built"), Model->IsValid()))
 	{
 		return false;

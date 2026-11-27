@@ -126,7 +126,7 @@ bool FVaCuusMaterialDecoratorTest::RunTest(const FString& Parameters)
 	}
 	TStrongObjectPtr<UVaCuusStyleSet> StyleSetRoot(StyleSet);
 	TestEqual(TEXT("the one entry registers"), FVaCuusStyleRegistry::RegisterStyleSet(StyleSet), 1);
-	const TSharedPtr<const FVaCuusStyleSnapshot> Snapshot = FVaCuusStyleRegistry::GetSnapshot_GameThread();
+	const TSharedPtr<const FVaCuusStyleSnapshot, ESPMode::ThreadSafe> Snapshot = FVaCuusStyleRegistry::GetSnapshot_GameThread();
 	FVaCuusStyleRegistry::InstallSnapshot(Snapshot);
 
 	ON_SCOPE_EXIT
@@ -392,7 +392,7 @@ bool FVaCuusStyleSetTest::RunTest(const FString& Parameters)
 	};
 
 	TestEqual(TEXT("A registers"), FVaCuusStyleRegistry::RegisterStyleSet(SetA), 1);
-	const TSharedPtr<const FVaCuusStyleSnapshot> SnapA = FVaCuusStyleRegistry::GetSnapshot_GameThread();
+	const TSharedPtr<const FVaCuusStyleSnapshot, ESPMode::ThreadSafe> SnapA = FVaCuusStyleRegistry::GetSnapshot_GameThread();
 	if (!TestTrue(TEXT("a snapshot exists"), SnapA.IsValid()))
 	{
 		return false;
@@ -401,7 +401,7 @@ bool FVaCuusStyleSetTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A's key is in it"), SnapA->KeyToId.Contains(TEXT("styleset-test-a")));
 
 	TestEqual(TEXT("B registers"), FVaCuusStyleRegistry::RegisterStyleSet(SetB), 1);
-	const TSharedPtr<const FVaCuusStyleSnapshot> SnapB = FVaCuusStyleRegistry::GetSnapshot_GameThread();
+	const TSharedPtr<const FVaCuusStyleSnapshot, ESPMode::ThreadSafe> SnapB = FVaCuusStyleRegistry::GetSnapshot_GameThread();
 	TestEqual(TEXT("second registration: version + 1 again"), SnapB->Version, V0 + 2);
 	TestTrue(TEXT("both keys present"),
 		SnapB->KeyToId.Contains(TEXT("styleset-test-a")) && SnapB->KeyToId.Contains(TEXT("styleset-test-b")));

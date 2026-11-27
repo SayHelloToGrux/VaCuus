@@ -660,7 +660,7 @@ int32 UVaCuusSubsystem::NotifyStructPreRecompile(const UScriptStruct* ChangedStr
 	// The DumpModels walk, verbatim and for its reasons: GetWorldContexts() because the
 	// editor's PIE accessors see instance 0 only, no WorldType filter because the subsystem
 	// lookup is the test, re-resolved per call because instances die on EndPIE.
-	TArray<TPair<uint32, TSharedRef<FVaCuusBoundModel>>> Condemned;
+	TArray<TPair<uint32, TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>>> Condemned;
 	if (GEngine != nullptr)
 	{
 		for (const FWorldContext& Context : GEngine->GetWorldContexts())
@@ -694,7 +694,7 @@ int32 UVaCuusSubsystem::NotifyStructPreRecompile(const UScriptStruct* ChangedStr
 	// still loud, still measured.
 	if (bCanEnqueue)
 	{
-		for (const TPair<uint32, TSharedRef<FVaCuusBoundModel>>& Pair : Condemned)
+		for (const TPair<uint32, TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>>& Pair : Condemned)
 		{
 			UIThread->EnqueueDropModelForRecompile(Pair.Key, Pair.Value);
 		}
@@ -705,7 +705,7 @@ int32 UVaCuusSubsystem::NotifyStructPreRecompile(const UScriptStruct* ChangedStr
 
 	auto AllTornDown = [&Condemned]()
 	{
-		for (const TPair<uint32, TSharedRef<FVaCuusBoundModel>>& Pair : Condemned)
+		for (const TPair<uint32, TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>>& Pair : Condemned)
 		{
 			if (Pair.Value->GetDropState() != EVaCuusModelDropState::TornDown)
 			{
@@ -740,9 +740,9 @@ int32 UVaCuusSubsystem::NotifyStructPreRecompile(const UScriptStruct* ChangedStr
 	// true means the UI-side buffers are now unreclaimable through the type and their
 	// contents leak, which is logged PER MODEL with the estimate, as the spec's 2(j) asks.
 	int32 NumAbandoned = 0;
-	for (const TPair<uint32, TSharedRef<FVaCuusBoundModel>>& Pair : Condemned)
+	for (const TPair<uint32, TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>>& Pair : Condemned)
 	{
-		const TSharedRef<FVaCuusBoundModel>& Model = Pair.Value;
+		const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>& Model = Pair.Value;
 		if (Model->GetDropState() != EVaCuusModelDropState::TornDown && Model->ResolveDropTimeout())
 		{
 			++NumAbandoned;

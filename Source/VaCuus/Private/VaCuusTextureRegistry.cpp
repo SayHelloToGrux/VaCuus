@@ -75,13 +75,13 @@ TArray<FVaCuusTextureEntry> GEntries;
 TArray<FVaCuusTexturePendingRelease> GPendingReleases;
 uint64 GVersion = 0;
 int32 GCollisionsRefused = 0;
-TSharedPtr<const FVaCuusTextureSnapshot> GCurrentSnapshot;
+TSharedPtr<const FVaCuusTextureSnapshot, ESPMode::ThreadSafe> GCurrentSnapshot;
 
 // ---------------------------------------------------------------------------------------
 // UI-FRAME-THREAD state. Single-owner by the same contract as the style registry's
 // installed snapshot: whichever single thread drives recorders owns both of these.
 // ---------------------------------------------------------------------------------------
-TSharedPtr<const FVaCuusTextureSnapshot> GInstalledSnapshot;
+TSharedPtr<const FVaCuusTextureSnapshot, ESPMode::ThreadSafe> GInstalledSnapshot;
 
 /**
  * id -> monotonic dirty count. NEVER CLEARED, and never needs to be: a recorder compares
@@ -179,7 +179,7 @@ void RepublishAll()
 
 	++GVersion;
 
-	TSharedRef<FVaCuusTextureSnapshot> Snapshot = MakeShared<FVaCuusTextureSnapshot>();
+	TSharedRef<FVaCuusTextureSnapshot, ESPMode::ThreadSafe> Snapshot = MakeShared<FVaCuusTextureSnapshot, ESPMode::ThreadSafe>();
 	Snapshot->Version = GVersion;
 	Snapshot->KeyToBinding.Reserve(GEntries.Num());
 
@@ -440,7 +440,7 @@ int32 FVaCuusTextureRegistry::GetNumCollisionsRefused_GameThread()
 	return VcTexReg::GCollisionsRefused;
 }
 
-TSharedPtr<const FVaCuusTextureSnapshot> FVaCuusTextureRegistry::GetSnapshot_GameThread()
+TSharedPtr<const FVaCuusTextureSnapshot, ESPMode::ThreadSafe> FVaCuusTextureRegistry::GetSnapshot_GameThread()
 {
 	check(IsInGameThread());
 	return VcTexReg::GCurrentSnapshot;
@@ -485,7 +485,7 @@ void FVaCuusTextureRegistry::PublishToUIThread(FVaCuusUIThread& UIThread)
 	}
 }
 
-void FVaCuusTextureRegistry::InstallSnapshot(const TSharedPtr<const FVaCuusTextureSnapshot>& Snapshot)
+void FVaCuusTextureRegistry::InstallSnapshot(const TSharedPtr<const FVaCuusTextureSnapshot, ESPMode::ThreadSafe>& Snapshot)
 {
 	checkf(Snapshot.IsValid(), TEXT("InstallSnapshot(null) — the drain never enqueues one and neither may a test"));
 
@@ -500,7 +500,7 @@ void FVaCuusTextureRegistry::InstallSnapshot(const TSharedPtr<const FVaCuusTextu
 	VcTexReg::GInstalledSnapshot = Snapshot;
 }
 
-TSharedPtr<const FVaCuusTextureSnapshot> FVaCuusTextureRegistry::GetInstalledSnapshot()
+TSharedPtr<const FVaCuusTextureSnapshot, ESPMode::ThreadSafe> FVaCuusTextureRegistry::GetInstalledSnapshot()
 {
 	return VcTexReg::GInstalledSnapshot;
 }

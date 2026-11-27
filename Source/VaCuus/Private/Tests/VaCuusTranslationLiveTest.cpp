@@ -203,7 +203,7 @@ bool FVaCuusTranslationLiveTest::RunTest(const FString& Parameters)
 	}
 
 	const UScriptStruct* Type = FVaCuusSamplerDefaultsModel::StaticStruct();
-	const TSharedRef<FVaCuusBoundModel> Model = MakeShared<FVaCuusBoundModel>(TEXT("hud"), Type);
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> Model = MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(TEXT("hud"), Type);
 	if (!TestTrue(TEXT("the model built"), Model->IsValid()))
 	{
 		return false;
@@ -346,7 +346,7 @@ bool FVaCuusTranslationReservedNameTest::RunTest(const FString& Parameters)
 	AddExpectedError(TEXT("collides with the RESERVED translation variable"), EAutomationExpectedErrorFlags::Contains, 1);
 
 	const UScriptStruct* Type = FVaCuusReservedNameModel::StaticStruct();
-	const TSharedRef<FVaCuusBoundModel> Model = MakeShared<FVaCuusBoundModel>(TEXT("hud"), Type);
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> Model = MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(TEXT("hud"), Type);
 	if (!TestTrue(TEXT("the model built"), Model->IsValid()))
 	{
 		return false;
@@ -434,8 +434,8 @@ bool FVaCuusTranslationStaleTextTest::RunTest(const FString& Parameters)
 
 	// FVaCuusSamplerDefaultsModel carries an FText Caption; the fixture needs nothing new.
 	const UScriptStruct* Type = FVaCuusSamplerDefaultsModel::StaticStruct();
-	const TSharedRef<FVaCuusBoundModel> Neglected = MakeShared<FVaCuusBoundModel>(TEXT("hud"), Type);
-	const TSharedRef<FVaCuusBoundModel> Diligent = MakeShared<FVaCuusBoundModel>(TEXT("hud"), Type);
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> Neglected = MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(TEXT("hud"), Type);
+	const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe> Diligent = MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(TEXT("hud"), Type);
 
 	TestTrue(TEXT("the fixture type is detected as carrying FText"), Neglected->HasTextFields());
 

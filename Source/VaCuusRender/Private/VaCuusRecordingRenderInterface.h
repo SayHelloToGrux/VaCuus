@@ -326,6 +326,12 @@ public:
 	 * async path exists to remove.
 	 */
 	bool WaitForTextureDecodes(FTimespan Timeout);
+
+	/** Owners of the decode sink: this recorder plus every decode task still holding its work. */
+	int32 GetDecodeSinkReferenceCount_Debug() const { return DecodeSink.GetSharedReferenceCount(); }
+
+	/** A new reference to the decode sink, so a test can share it the way launches and decode workers do. */
+	auto GetDecodeSink_Debug() const { return DecodeSink; }
 #endif
 
 private:
@@ -463,7 +469,7 @@ private:
 	TUniquePtr<FVaCuusCommandBuffer> Pending;
 
 	/** Shared with every launched decode; see FVaCuusTextureDecodeSink. */
-	TSharedRef<FVaCuusTextureDecodeSink> DecodeSink = MakeShared<FVaCuusTextureDecodeSink>();
+	TSharedRef<FVaCuusTextureDecodeSink, ESPMode::ThreadSafe> DecodeSink = MakeShared<FVaCuusTextureDecodeSink, ESPMode::ThreadSafe>();
 
 	/**
 	 * Handles whose decode is still outstanding. RELEASE-BEFORE-ARRIVAL GUARD:

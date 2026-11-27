@@ -132,7 +132,7 @@ std::atomic<IImageWrapperModule*> GVaCuusImageWrapperModule{nullptr};
 struct FVaCuusDecodeWork
 {
 	/** The task's only link back: refcounted, so it never dangles on the recorder. */
-	TSharedRef<FVaCuusTextureDecodeSink> Sink;
+	TSharedRef<FVaCuusTextureDecodeSink, ESPMode::ThreadSafe> Sink;
 
 	/** Built by LoadTexture on the frame-owning thread. Per-instance state, no aliasing. */
 	TSharedPtr<IImageWrapper> Wrapper;
@@ -368,7 +368,7 @@ Rml::TextureHandle FVaCuusRecordingRenderInterface::LoadTexture(Rml::Vector2i& O
 		// -- the async-decode placeholder's shape (FVaCuusTextureData) -- keeps the
 		// element laid out at something rather than collapsing it to nothing.
 		FIntPoint Size(1, 1);
-		if (TSharedPtr<const FVaCuusTextureSnapshot> Snapshot = FVaCuusTextureRegistry::GetInstalledSnapshot())
+		if (TSharedPtr<const FVaCuusTextureSnapshot, ESPMode::ThreadSafe> Snapshot = FVaCuusTextureRegistry::GetInstalledSnapshot())
 		{
 			if (const FVaCuusTextureBinding* Binding = Snapshot->KeyToBinding.Find(Key))
 			{
@@ -1160,7 +1160,7 @@ Rml::CompiledShaderHandle FVaCuusRecordingRenderInterface::CompileShader(const R
 			// builtin table and the registered style keys. Built at refusal rate, and
 			// latched, so the join is paid once per unknown key per recorder.
 			FString StyleKeys;
-			if (const TSharedPtr<const FVaCuusStyleSnapshot> Snapshot = FVaCuusStyleRegistry::GetInstalledSnapshot())
+			if (const TSharedPtr<const FVaCuusStyleSnapshot, ESPMode::ThreadSafe> Snapshot = FVaCuusStyleRegistry::GetInstalledSnapshot())
 			{
 				for (const TPair<FString, uint64>& Pair : Snapshot->KeyToId)
 				{
@@ -1267,7 +1267,7 @@ Rml::CompiledShaderHandle FVaCuusRecordingRenderInterface::CompileShader(const R
 			// snapshot the registry published over the command queue — no lock, no
 			// loads, no game-thread state touched. Unknown key => the Task 4 refusal,
 			// now listing both tables.
-			const TSharedPtr<const FVaCuusStyleSnapshot> Snapshot = FVaCuusStyleRegistry::GetInstalledSnapshot();
+			const TSharedPtr<const FVaCuusStyleSnapshot, ESPMode::ThreadSafe> Snapshot = FVaCuusStyleRegistry::GetInstalledSnapshot();
 			const uint64* StableId = Snapshot.IsValid() ? Snapshot->KeyToId.Find(Key) : nullptr;
 			if (!StableId)
 			{
@@ -1925,7 +1925,7 @@ TUniquePtr<FVaCuusCommandBuffer> FVaCuusRecordingRenderInterface::EndFrameAndPub
 	bool bExternalDirty = false;
 	if (ExternalTexturesDrawnThisFrame.Num() > 0)
 	{
-		const TSharedPtr<const FVaCuusTextureSnapshot> Snapshot = FVaCuusTextureRegistry::GetInstalledSnapshot();
+		const TSharedPtr<const FVaCuusTextureSnapshot, ESPMode::ThreadSafe> Snapshot = FVaCuusTextureRegistry::GetInstalledSnapshot();
 		for (const FVaCuusTextureHandle Drawn : ExternalTexturesDrawnThisFrame)
 		{
 			const FVaCuusExternalTextureUse* Use = ExternalTextures.Find(Drawn);

@@ -426,7 +426,7 @@ public:
 	 * the caller's per-model drop command routes by. Returns the number of models condemned.
 	 */
 	int32 RefuseModelsForStructRecompile(
-		const UScriptStruct* ChangedStruct, TArray<TPair<uint32, TSharedRef<FVaCuusBoundModel>>>& OutCondemned);
+		const UScriptStruct* ChangedStruct, TArray<TPair<uint32, TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>>>& OutCondemned);
 
 	/**
 	 * Fields of ModelName the UI thread has not confirmed applying, or INDEX_NONE when no such
@@ -754,7 +754,7 @@ private:
 	 * registration gate, checked before this map) from "you never bound that model"
 	 * (Warning) without needing the corpse entries the old design kept here.
 	 */
-	TMap<FName, TSharedPtr<FVaCuusBoundModel>> Models;
+	TMap<FName, TSharedPtr<FVaCuusBoundModel, ESPMode::ThreadSafe>> Models;
 
 	/**
 	 * The platform IME bridge, created by the first UpdateIme() and destroyed by DetachIme().

@@ -736,7 +736,7 @@ void FVaCuusUIThread::EnqueueSetVisible(uint32 ViewId, bool bVisible)
 	Enqueue(MoveTemp(Command));
 }
 
-void FVaCuusUIThread::EnqueueBindModel(uint32 ViewId, const TSharedRef<FVaCuusBoundModel>& Model)
+void FVaCuusUIThread::EnqueueBindModel(uint32 ViewId, const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>& Model)
 {
 	FVaCuusUICommand Command;
 	Command.Kind = EVaCuusCommandKind::BindModel;
@@ -745,7 +745,7 @@ void FVaCuusUIThread::EnqueueBindModel(uint32 ViewId, const TSharedRef<FVaCuusBo
 	Enqueue(MoveTemp(Command));
 }
 
-void FVaCuusUIThread::EnqueueDropModelForRecompile(uint32 ViewId, const TSharedRef<FVaCuusBoundModel>& Model)
+void FVaCuusUIThread::EnqueueDropModelForRecompile(uint32 ViewId, const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>& Model)
 {
 	FVaCuusUICommand Command;
 	Command.Kind = EVaCuusCommandKind::DropModelForRecompile;
@@ -883,7 +883,7 @@ void FVaCuusUIThread::EnqueueClearAssetCaches()
 	Enqueue(MoveTemp(Command));
 }
 
-void FVaCuusUIThread::EnqueueSetStyleSnapshot(const TSharedPtr<const FVaCuusStyleSnapshot>& Snapshot)
+void FVaCuusUIThread::EnqueueSetStyleSnapshot(const TSharedPtr<const FVaCuusStyleSnapshot, ESPMode::ThreadSafe>& Snapshot)
 {
 	if (!Snapshot.IsValid())
 	{
@@ -917,7 +917,7 @@ void FVaCuusUIThread::EnqueueSetTranslationSnapshot(const TSharedPtr<const FVaCu
 	Enqueue(MoveTemp(Command));
 }
 
-void FVaCuusUIThread::EnqueueSetTextureSnapshot(const TSharedPtr<const FVaCuusTextureSnapshot>& Snapshot)
+void FVaCuusUIThread::EnqueueSetTextureSnapshot(const TSharedPtr<const FVaCuusTextureSnapshot, ESPMode::ThreadSafe>& Snapshot)
 {
 	if (!Snapshot.IsValid())
 	{
@@ -1483,9 +1483,9 @@ void FVaCuusUIThread::ApplyModelUpdates()
 	// buffer, the generation has not moved and the applier does not run
 	// (FVaCuusModelChannel::ConsumeUpdate). That is what spec 9's "idle -> 0 published frames"
 	// row rests on -- nothing writes the DOM, so nothing changes the frame hash.
-	for (TPair<uint32, TArray<TSharedRef<FVaCuusBoundModel>>>& Pair : Models)
+	for (TPair<uint32, TArray<TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>>>& Pair : Models)
 	{
-		for (const TSharedRef<FVaCuusBoundModel>& Model : Pair.Value)
+		for (const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>& Model : Pair.Value)
 		{
 			Model->ApplyPendingUpdate();
 
@@ -1615,9 +1615,9 @@ void FVaCuusUIThread::DrainCommands()
 			// arrived rather than the one it replaced. One dirty per model covers every key in
 			// it: RmlUi tracks dirt by TOP-LEVEL name (DataExpression.cpp:1146-1155), and `t`
 			// is that name. Costs a walk of the model map per PUSH -- not per frame.
-			for (TPair<uint32, TArray<TSharedRef<FVaCuusBoundModel>>>& Pair : Models)
+			for (TPair<uint32, TArray<TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>>>& Pair : Models)
 			{
-				for (const TSharedRef<FVaCuusBoundModel>& Model : Pair.Value)
+				for (const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>& Model : Pair.Value)
 				{
 					Model->DirtyTranslations();
 
@@ -1985,7 +1985,7 @@ void FVaCuusUIThread::RemoveView(uint32 ViewId)
 	// usually the DESTRUCTION -- on this thread, with the property chains alive, which is the
 	// point of releasing game-side at retirement (the M6 recompile contract, Invalidate()'s
 	// comment). Either way the buffer is only reachable from VaCuus code by then.
-	TArray<TSharedRef<FVaCuusBoundModel>> RemovedModels;
+	TArray<TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>> RemovedModels;
 	if (Models.RemoveAndCopyValue(ViewId, RemovedModels))
 	{
 		NumBoundModels.fetch_sub(RemovedModels.Num(), std::memory_order_release);
@@ -1995,7 +1995,7 @@ void FVaCuusUIThread::RemoveView(uint32 ViewId)
 		ViewId, Hosts.Num(), RemovedModels.Num());
 }
 
-void FVaCuusUIThread::BindModel(uint32 ViewId, IVaCuusDocumentHost& Host, const TSharedPtr<FVaCuusBoundModel>& Model)
+void FVaCuusUIThread::BindModel(uint32 ViewId, IVaCuusDocumentHost& Host, const TSharedPtr<FVaCuusBoundModel, ESPMode::ThreadSafe>& Model)
 {
 	check(IsInUIThread());
 
@@ -2035,7 +2035,7 @@ void FVaCuusUIThread::BindModel(uint32 ViewId, IVaCuusDocumentHost& Host, const 
 	FVaCuusWriteRouter::RegisterModel(ViewId, Model->GetModelName(), Model.ToSharedRef());
 }
 
-void FVaCuusUIThread::DropModelForRecompile(uint32 ViewId, const TSharedPtr<FVaCuusBoundModel>& Model)
+void FVaCuusUIThread::DropModelForRecompile(uint32 ViewId, const TSharedPtr<FVaCuusBoundModel, ESPMode::ThreadSafe>& Model)
 {
 	check(IsInUIThread());
 
@@ -2058,7 +2058,7 @@ void FVaCuusUIThread::DropModelForRecompile(uint32 ViewId, const TSharedPtr<FVaC
 	//     under the same name is not refused by CreateDataModel.
 	//  4. The buffers, through the model's drop-state machine (Reset within the fence
 	//     window, Abandon past it).
-	if (TArray<TSharedRef<FVaCuusBoundModel>>* ViewModels = Models.Find(ViewId))
+	if (TArray<TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>>* ViewModels = Models.Find(ViewId))
 	{
 		if (ViewModels->Remove(Model.ToSharedRef()) > 0)
 		{
@@ -2106,7 +2106,7 @@ void FVaCuusUIThread::DumpModel(uint32 ViewId, FName ModelName)
 {
 	check(IsInUIThread());
 
-	const TArray<TSharedRef<FVaCuusBoundModel>>* ViewModels = Models.Find(ViewId);
+	const TArray<TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>>* ViewModels = Models.Find(ViewId);
 	if (ViewModels == nullptr)
 	{
 		// THE MOST INFORMATIVE OUTCOME THIS COMMAND HAS. The game thread has just printed a
@@ -2122,7 +2122,7 @@ void FVaCuusUIThread::DumpModel(uint32 ViewId, FName ModelName)
 	}
 
 	int32 NumDumped = 0;
-	for (const TSharedRef<FVaCuusBoundModel>& Model : *ViewModels)
+	for (const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>& Model : *ViewModels)
 	{
 		if (ModelName.IsNone() || Model->GetModelName() == ModelName)
 		{
