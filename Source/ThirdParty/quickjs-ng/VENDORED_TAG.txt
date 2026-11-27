@@ -31,8 +31,16 @@ Regenerate Source/VaCuusJs/Private/Gen with Source/VaCuusJs/gen_relays.sh.
 
 On UE 4.27, Android compiles the C relays directly with the NDK. Win64 uses
 lib/Win64/UE427/quickjs.lib, built from the same four units with MSVC C11 by
-Tools/ue427_build_quickjs.ps1. The archive uses the normal UE dynamic release
-CRT. Targets that opt into a different CRT need a matching build.
+Tools/ue427_build_quickjs.ps1. From a Visual Studio developer command prompt,
+select MSVC v142 14.29.30133 and Windows SDK 10.0.19041.0 with:
+    vcvarsall.bat x64 10.0.19041.0 -vcvars_ver=14.29.30133
+The script normalizes the COFF paths and archive member names. Use separate
+intermediate directories and -OutputArchive to compare two clean builds.
+The archive uses the normal UE dynamic release CRT. Targets that opt into a
+different CRT need a matching build.
+
+The 4.27 Android relays and their C++ declarations use hidden visibility even
+when the Android target defaults to exporting symbols.
 
 Local patches
 -------------

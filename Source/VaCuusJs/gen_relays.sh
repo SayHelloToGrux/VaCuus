@@ -31,7 +31,9 @@ for f in "$QJS"/*.c; do
     printf '#if defined(_MSC_VER) && !defined(__clang__)\n'
     printf '#pragma warning(disable : 4702) // unreachable code, in vendored quickjs-ng\n'
     printf '#endif\n'
+    printf '#if defined(VACUUS_QUICKJS_HIDE_SYMBOLS)\n#include "../VaCuusQuickJsAndroidHeaders.h"\n#pragma GCC visibility push(hidden)\n#endif\n'
     printf '#include "%s"\n' "$rel"
+    printf '#if defined(VACUUS_QUICKJS_HIDE_SYMBOLS)\n#pragma GCC visibility pop\n#endif\n'
     printf '#endif // VACUUS_COMPILE_QUICKJS\n'
   } > "$OUT/relay_${name}.c"
 done

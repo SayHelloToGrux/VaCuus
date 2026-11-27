@@ -109,7 +109,7 @@ bool FVaCuusTranslationSignalTest::RunTest(const FString& Parameters)
 	Handle = FVaCuusTranslationRegistry::OnTableChanged().AddLambda(
 		[&SeenDuringBroadcast](const FString& /*Tag*/, uint64 /*Version*/)
 		{
-			const TSharedPtr<const FVaCuusTranslationSnapshot> Now = FVaCuusTranslationRegistry::GetSnapshot_GameThread();
+			const TSharedPtr<const FVaCuusTranslationSnapshot, ESPMode::ThreadSafe> Now = FVaCuusTranslationRegistry::GetSnapshot_GameThread();
 			const FString* Found = Now.IsValid() ? Now->Table.Find(TEXT("vf_hello")) : nullptr;
 			SeenDuringBroadcast = Found != nullptr ? *Found : FString(TEXT("<absent>"));
 		});

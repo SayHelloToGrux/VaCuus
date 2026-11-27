@@ -1,19 +1,15 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
 #include "VaCuusTestCompat.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
 
 #include "Misc/AutomationTest.h"
 
 #include "VaCuusBundle.h"
 #include "VaCuusBundleMount.h"
-#include "VaCuusContentPaths.h"
+#include "VaCuusJsTestFixture.h"
 
 #include "../VaCuusJsScriptSource.h"
 
-#include "HAL/FileManager.h"
-#include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -41,15 +37,29 @@ bool FVaCuusJsBundleScriptTest::RunTest(const FString& Parameters)
 {
 	static const ANSICHAR* ScriptBody = "let vacuusBundleProbe = 42;";
 
-	// A transient bundle carrying one script that exists NOWHERE on disk.
+	using VaCuusJsDomTest::FJsTestFixture;
+	FJsTestFixture Fixture;
+	if (!TestTrue(TEXT("There is a loose root"), Fixture.HasDocumentRoot()) || !Fixture.Create(*this))
+	{
+		return false;
+	}
+	const FString& MountName = Fixture.GetName();
+	const FString BundlePath = Fixture.VfsPath(TEXT("bundle.js"));
+	const FString NormalizedBundlePath = VaCuusBundleFormat::NormalizePath(BundlePath);
+	const FString LoosePath = Fixture.VfsPath(TEXT("loose.js.tmptest"));
+
+	const auto InitialLookup = FVaCuusBundleMountTable::GetLookup();
+	const bool bHasOtherMounts = InitialLookup && InitialLookup->Mounts.Num() > 0;
+
+	// A transient bundle carrying one script that exists nowhere on disk.
 	{
 		VaCuusBundleFormat::FCookedIndex Index;
 		TArray64<uint8> Payload;
 		Payload.Append(reinterpret_cast<const uint8*>(ScriptBody), FCStringAnsi::Strlen(ScriptBody));
-		Index.Entries.Add(FVaCuusBundleEntry{TEXT("m6_script_probe.js"), 0, Payload.Num()});
+		Index.Entries.Add(FVaCuusBundleEntry{NormalizedBundlePath, 0, Payload.Num()});
 		Index.PayloadSize = Payload.Num();
 		if (!TestTrue(TEXT("The script bundle mounts"),
-				FVaCuusBundleMountTable::MountTransient(TEXT("<TestJsBundle>"), TEXT("VaCuusJsBundleScriptTest"),
+				FVaCuusBundleMountTable::MountTransient(MountName, MountName,
 					MoveTemp(Index), MoveTemp(Payload))))
 		{
 			return false;
@@ -58,7 +68,7 @@ bool FVaCuusJsBundleScriptTest::RunTest(const FString& Parameters)
 
 	ON_SCOPE_EXIT
 	{
-		FVaCuusBundleMountTable::UnmountAll();
+		FVaCuusBundleMountTable::UnmountBundle(MountName);
 	};
 
 	// The counters are process-wide and monotonic; everything below asserts DELTAS.
@@ -69,10 +79,10 @@ bool FVaCuusJsBundleScriptTest::RunTest(const FString& Parameters)
 	FString Source;
 	FString ServedFrom;
 	TestTrue(TEXT("A bundle-only script reads"),
-		VaCuusJsScriptSource::ReadScriptByVfsPath(TEXT("M6_Script_Probe.js"), Source, &ServedFrom));
+		VaCuusJsScriptSource::ReadScriptByVfsPath(Fixture.VfsPath(TEXT("Bundle.js")), Source, &ServedFrom));
 	TestEqual(TEXT("...with the packed bytes"), Source, FString(TEXT("let vacuusBundleProbe = 42;")));
 	TestTrue(TEXT("...and names the bundle as its source"),
-		ServedFrom.StartsWith(TEXT("bundle://<TestJsBundle>/")));
+		ServedFrom.Equals(FString::Printf(TEXT("bundle://%s/%s"), *MountName, *NormalizedBundlePath)));
 	TestEqual(TEXT("...counting ONE bundle script serve"),
 		VaCuusScriptServing::GetNumBundleScriptServes() - BundleServes0, (uint64)1);
 	TestEqual(TEXT("...and ZERO loose ones"),
@@ -80,33 +90,24 @@ bool FVaCuusJsBundleScriptTest::RunTest(const FString& Parameters)
 
 	// The loose file both loose legs read; written now so the MOUNTED leg can miss the
 	// bundle and still serve.
-	const TArray<FString>& Roots = VaCuusContentPaths::GetDocumentRoots();
-	if (!TestTrue(TEXT("There is a loose root"), Roots.Num() > 0))
+	if (!Fixture.Plant(*this, TEXT("loose.js.tmptest"), TEXT("loose();")))
 	{
 		return false;
 	}
-	const FString LoosePath = Roots[0] / TEXT("m6_loose_script_probe.js.tmptest");
-	if (!TestTrue(TEXT("Loose probe written"), FFileHelper::SaveStringToFile(TEXT("loose();"), *LoosePath)))
-	{
-		return false;
-	}
-	ON_SCOPE_EXIT
-	{
-		IFileManager::Get().Delete(*LoosePath);
-	};
 
 	// LOOSE SERVE WITH A BUNDLE MOUNTED -- the silent-miss killer's script twin, and
 	// the leg the packaged M==0 gate is really about: the read succeeds from disk, the
 	// Warning names the probed bundle, and the serve lands in the LOOSE tally the
 	// teardown line prints. Occurrence count 1 is load-bearing: the unmounted loose
 	// leg below runs the same read with no mounts, and a second firing would fail it.
-	VaCuusExpectMessage(*this, TEXT("is in NO mounted bundle (probed: <TestJsBundle>)"), ELogVerbosity::Warning, 1);
+	VaCuusExpectMessage(*this, FString::Printf(TEXT("Script '%s' is in NO mounted bundle"), *LoosePath),
+		ELogVerbosity::Warning, bHasOtherMounts ? 2 : 1);
 	{
 		FString MountedLooseSource;
 		FString MountedLooseServedFrom;
 		TestTrue(TEXT("A loose-only script still serves while a bundle is mounted"),
 			VaCuusJsScriptSource::ReadScriptByVfsPath(
-				TEXT("m6_loose_script_probe.js.tmptest"), MountedLooseSource, &MountedLooseServedFrom));
+				LoosePath, MountedLooseSource, &MountedLooseServedFrom));
 		TestEqual(TEXT("...the loose bytes"), MountedLooseSource, FString(TEXT("loose();")));
 		TestFalse(TEXT("...from a disk path, not a bundle"), MountedLooseServedFrom.StartsWith(TEXT("bundle://")));
 		TestEqual(TEXT("...counting ONE loose script serve"),
@@ -119,23 +120,27 @@ bool FVaCuusJsBundleScriptTest::RunTest(const FString& Parameters)
 	// failure -- no loose copy exists, so a reader without the bundle branch can
 	// only miss. Seen to fail, then seen to pass above. A miss SERVES nothing, so
 	// neither counter may move.
-	TestTrue(TEXT("Unmount succeeds"), FVaCuusBundleMountTable::UnmountBundle(TEXT("<TestJsBundle>")));
+	TestTrue(TEXT("Unmount succeeds"), FVaCuusBundleMountTable::UnmountBundle(MountName));
+	if (bHasOtherMounts)
+	{
+		VaCuusExpectMessage(*this, FString::Printf(TEXT("Script '%s' is in NO mounted bundle"), *BundlePath),
+			ELogVerbosity::Warning, 1);
+	}
 	FString Missed;
 	TestFalse(TEXT("Without the mount the bundle-only script cannot be read"),
-		VaCuusJsScriptSource::ReadScriptByVfsPath(TEXT("m6_script_probe.js"), Missed));
+		VaCuusJsScriptSource::ReadScriptByVfsPath(BundlePath, Missed));
 	TestEqual(TEXT("A failed read serves nothing: loose count unchanged"),
 		VaCuusScriptServing::GetNumLooseScriptServes() - LooseServes0, (uint64)1);
 	TestEqual(TEXT("...bundle count unchanged"),
 		VaCuusScriptServing::GetNumBundleScriptServes() - BundleServes0, (uint64)1);
 
-	// The loose fallback with NO bundles mounted: serves, counts loose -- and fires no
-	// Warning (the count-1 expectation above is what would catch one).
+	// After unmounting the fixture, the loose file still serves. It warns only if another bundle is mounted.
 	{
 		FString LooseSource;
 		FString LooseServedFrom;
 		TestTrue(TEXT("The loose fallback reads with no mounts"),
 			VaCuusJsScriptSource::ReadScriptByVfsPath(
-				TEXT("m6_loose_script_probe.js.tmptest"), LooseSource, &LooseServedFrom));
+				LoosePath, LooseSource, &LooseServedFrom));
 		TestEqual(TEXT("...the loose bytes"), LooseSource, FString(TEXT("loose();")));
 		TestFalse(TEXT("...and names a disk path, not a bundle"), LooseServedFrom.StartsWith(TEXT("bundle://")));
 		TestEqual(TEXT("...counting the SECOND loose serve"),

@@ -1,6 +1,5 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
 
 #include "Misc/AutomationTest.h"
 
@@ -119,11 +118,11 @@ public:
 		}
 	}
 
-	/** Reserved once, never reallocated (the M3b straggler rule): the test thread reads settled
-	 *  records while a coalesced trigger may append one more. */
+	// Allocate all records before publishing any. The game thread can read
+	// settled slots while the UI thread writes the next slot without changing array metadata.
 	virtual bool OnInitialized() override
 	{
-		FrameLog.Reserve(8192);
+		FrameLog.SetNum(8192);
 		return true;
 	}
 
@@ -150,7 +149,12 @@ public:
 		Context->Update();
 		const double AfterUpdate = FPlatformTime::Seconds();
 
-		FRefHudFrameRecord& Frame = FrameLog.AddDefaulted_GetRef();
+		const uint64 RecordIndex = Status->FramesRecorded.load(std::memory_order_relaxed);
+		if (RecordIndex >= uint64(FrameLog.Num()))
+		{
+			return;
+		}
+		FRefHudFrameRecord& Frame = FrameLog[int32(RecordIndex)];
 		Frame.FieldsApplied = ObservedModel.IsValid() ? ObservedModel->GetNumFieldsApplied() : 0;
 		Frame.ScalarGets = VaCuusData::GetNumScalarGets();
 		Frame.ArraySizes = VaCuusData::GetNumArraySizes();
@@ -1003,6 +1007,15 @@ bool FVaCuusRefHudMemProxyTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
+	bool bBootWindowOpen = true;
+	ON_SCOPE_EXIT
+	{
+		if (bBootWindowOpen)
+		{
+			VaCuusAllocWindow::End();
+		}
+	};
+
 	UIThread->EnqueueAddView(ViewId, MoveTemp(OwnedHost), FIntPoint(1280, 720), Status);
 	UIThread->EnqueueBindModel(ViewId, Model);
 	UIThread->EnqueueLoadDocumentFile(ViewId, TEXT("RefHud/refhud.rml"), /*LoadSerial=*/1);
@@ -1024,7 +1037,6 @@ bool FVaCuusRefHudMemProxyTest::RunTest(const FString& Parameters)
 	if (!TestTrue(TEXT("RefHud/refhud.rml loaded through the VFS"),
 			bLoaded && Status->LoadResult.load(std::memory_order_relaxed) == uint8(EVaCuusLoadResult::Succeeded)))
 	{
-		VaCuusAllocWindow::End();
 		return false;
 	}
 
@@ -1032,10 +1044,10 @@ bool FVaCuusRefHudMemProxyTest::RunTest(const FString& Parameters)
 	// first collections done), then close it.
 	if (!TestTrue(TEXT("settle frames ran"), RunFrames(*UIThread, 30)))
 	{
-		VaCuusAllocWindow::End();
 		return false;
 	}
 	const VaCuusAllocWindow::FCounts Boot = VaCuusAllocWindow::End();
+	bBootWindowOpen = false;
 
 	const double BootMiB = double(Boot.LiveQuantizedBytesDelta) / (1024.0 * 1024.0);
 	const FString BootReport = FString::Printf(

@@ -49,12 +49,18 @@ bool ReadScriptFile(const FString& AbsolutePath, FString& OutSource)
 	return true;
 }
 
-bool ReadScriptByVfsPath(const FString& VfsPath, FString& OutSource, FString* OutServedFrom)
+static bool ReadScriptByVfsPathImpl(const FString& VfsPath, FString& OutSource, FString* OutServedFrom, bool bAllowAbsolutePath)
 {
+	const bool bIsRelative = FPaths::IsRelative(VfsPath);
+	if (VfsPath.IsEmpty() || (!bIsRelative && !bAllowAbsolutePath))
+	{
+		return false;
+	}
+
 	// Bundle-first for relative paths -- the FVaCuusFileInterface::Open precedence,
 	// verbatim, so a script and the document that references it can never be served
 	// from two different generations of the same tree.
-	if (FPaths::IsRelative(VfsPath))
+	if (bIsRelative)
 	{
 		if (const TSharedPtr<const FVaCuusBundleLookup, ESPMode::ThreadSafe> Lookup = FVaCuusBundleMountTable::GetLookup())
 		{
@@ -100,10 +106,7 @@ bool ReadScriptByVfsPath(const FString& VfsPath, FString& OutSource, FString* Ou
 		}
 	}
 
-	// Loose fallback. bIncludeMountedBundles = false for the reason
-	// FVaCuusFileInterface::Open gives: the bundle probe above already ran against
-	// this call's own snapshot, and a pseudo-path is not something the raw
-	// IPlatformFile read below could open.
+	// The absolute passthrough is reachable only through the document-entry API.
 	const FString Resolved =
 		VaCuusContentPaths::ResolveExistingDocument(VfsPath, nullptr, /*bIncludeMountedBundles*/ false);
 	if (Resolved.IsEmpty() || !ReadScriptFile(Resolved, OutSource))
@@ -121,6 +124,15 @@ bool ReadScriptByVfsPath(const FString& VfsPath, FString& OutSource, FString* Ou
 		*OutServedFrom = Resolved;
 	}
 	return true;
+}
+bool ReadScriptByVfsPath(const FString& VfsPath, FString& OutSource, FString* OutServedFrom)
+{
+	return ReadScriptByVfsPathImpl(VfsPath, OutSource, OutServedFrom, /*bAllowAbsolutePath=*/true);
+}
+
+bool ReadModuleByVfsPath(const FString& CanonicalPath, FString& OutSource)
+{
+	return ReadScriptByVfsPathImpl(CanonicalPath, OutSource, nullptr, /*bAllowAbsolutePath=*/false);
 }
 }	 // namespace VaCuusJsScriptSource
 #endif // VACUUS_WITH_JS

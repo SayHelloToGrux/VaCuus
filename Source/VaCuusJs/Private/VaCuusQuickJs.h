@@ -39,7 +39,14 @@
 #pragma warning(disable : 4800)
 #endif
 
+#if defined(VACUUS_QUICKJS_HIDE_SYMBOLS)
+#include "VaCuusQuickJsAndroidHeaders.h"
+#pragma GCC visibility push(hidden)
+#endif
 #include "quickjs.h"
+#if defined(VACUUS_QUICKJS_HIDE_SYMBOLS)
+#pragma GCC visibility pop
+#endif
 
 #if defined(_MSC_VER) && !defined(__clang__)
 #pragma warning(pop)

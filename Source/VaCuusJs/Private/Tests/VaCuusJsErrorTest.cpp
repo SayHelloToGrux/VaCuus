@@ -1,7 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
 #include "VaCuusTestCompat.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
 
 /*
  * M4 Task 8 -- errors that show themselves, and retract when handled (spec
@@ -30,10 +29,7 @@
 
 #include "VaCuusJsDocumentTestHost.h"
 
-#include "VaCuusContentPaths.h"
-
-#include "HAL/FileManager.h"
-#include "Misc/FileHelper.h"
+#include "VaCuusJsTestFixture.h"
 #include "Misc/ScopeExit.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusJsErrorThrowOverlayTest, "VaCuus.Js.Errors.ThrowShowsOverlay",
@@ -114,41 +110,6 @@ inline uint64 ReadErrorCount(FDomTestRig& Rig)
 	return Count;
 }
 
-/** The module tests' planter, minimal: this file plants at most one module per test. */
-struct FModulePlant
-{
-	FString Path;
-
-	bool Plant(FAutomationTestBase& Test, const FString& InPath, const TCHAR* Content)
-	{
-		Path = InPath;
-		if (!FFileHelper::SaveStringToFile(Content, *Path))
-		{
-			Test.AddError(FString::Printf(TEXT("could not plant '%s'"), *Path));
-			return false;
-		}
-		return true;
-	}
-
-	~FModulePlant()
-	{
-		if (!Path.IsEmpty())
-		{
-			IFileManager::Get().Delete(*Path, /*bRequireExists=*/false);
-		}
-	}
-};
-
-/** The first DevUI root, or empty (= skip: nowhere to plant). */
-inline FString GetPlantRoot()
-{
-	const TArray<FString>& Roots = VaCuusContentPaths::GetDocumentRoots();
-	if (Roots.Num() == 0 || !IFileManager::Get().DirectoryExists(*Roots[0]))
-	{
-		return FString();
-	}
-	return Roots[0];
-}
 }	 // namespace VaCuusJsErrorTest
 
 /**
@@ -265,15 +226,18 @@ bool FVaCuusJsErrorCoalesceTest::RunTest(const FString& /*Parameters*/)
 {
 	using namespace VaCuusJsErrorTest;
 
-	const FString Root = GetPlantRoot();
-	if (Root.IsEmpty())
+	FJsTestFixture Fixture;
+	if (!Fixture.HasDocumentRoot())
 	{
-		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant modules in"));
+		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant test inputs"));
 		return true;
 	}
+	if (!Fixture.Create(*this))
+	{
+		return false;
+	}
 
-	FModulePlant Plant;
-	if (!Plant.Plant(*this, Root / TEXT("vacuus_js_err_boom.mjs"), TEXT("throw new Error('coalesce boom');\n")))
+	if (!Fixture.Plant(*this, TEXT("vacuus_js_err_boom.mjs"), TEXT("throw new Error('coalesce boom');\n")))
 	{
 		return false;
 	}
@@ -288,7 +252,7 @@ bool FVaCuusJsErrorCoalesceTest::RunTest(const FString& /*Parameters*/)
 
 	FJsDocProbeHost* Probe = nullptr;
 	const uint32 ViewId = AddSeamViewWithDocument(Rig, Probe, TEXT("JsErrCoalesce"),
-		TEXT("<rml><head><script src=\"vacuus_js_err_boom.mjs\"></script></head><body id=\"c\"/></rml>"));
+		*Fixture.Expand(TEXT("<rml><head><script src=\"@fixture@/vacuus_js_err_boom.mjs\"></script></head><body id=\"c\"/></rml>")));
 	if (!TestTrue(TEXT("UI frames ran"), PumpRealFrames(*Rig.Thread, 2)))
 	{
 		return false;
@@ -330,15 +294,18 @@ bool FVaCuusJsErrorTlaTest::RunTest(const FString& /*Parameters*/)
 {
 	using namespace VaCuusJsErrorTest;
 
-	const FString Root = GetPlantRoot();
-	if (Root.IsEmpty())
+	FJsTestFixture Fixture;
+	if (!Fixture.HasDocumentRoot())
 	{
-		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant modules in"));
+		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant test inputs"));
 		return true;
 	}
+	if (!Fixture.Create(*this))
+	{
+		return false;
+	}
 
-	FModulePlant Plant;
-	if (!Plant.Plant(*this, Root / TEXT("vacuus_js_err_tla.mjs"), TEXT("await new Promise(function() {});\n")))
+	if (!Fixture.Plant(*this, TEXT("vacuus_js_err_tla.mjs"), TEXT("await new Promise(function() {});\n")))
 	{
 		return false;
 	}
@@ -349,11 +316,11 @@ bool FVaCuusJsErrorTlaTest::RunTest(const FString& /*Parameters*/)
 		return Boot == FDomTestRig::EBoot::Skip;
 	}
 
-	VaCuusExpectMessage(*this, TEXT("module 'vfs://vacuus_js_err_tla.mjs' is still pending after the job drain"), ELogVerbosity::Error, 1);
+	VaCuusExpectMessage(*this, *Fixture.Expand(TEXT("module 'vfs://@fixture@/vacuus_js_err_tla.mjs' is still pending after the job drain")), ELogVerbosity::Error, 1);
 
 	FJsDocProbeHost* Probe = nullptr;
 	const uint32 ViewId = AddSeamViewWithDocument(Rig, Probe, TEXT("JsErrTla"),
-		TEXT("<rml><head><script src=\"vacuus_js_err_tla.mjs\"></script></head><body id=\"t\"/></rml>"));
+		*Fixture.Expand(TEXT("<rml><head><script src=\"@fixture@/vacuus_js_err_tla.mjs\"></script></head><body id=\"t\"/></rml>")));
 	if (!TestTrue(TEXT("UI frames ran"), PumpRealFrames(*Rig.Thread, 2)))
 	{
 		return false;
@@ -361,7 +328,7 @@ bool FVaCuusJsErrorTlaTest::RunTest(const FString& /*Parameters*/)
 
 	const FString Overlay = Rig.Eval(ViewId, GReadOverlay);
 	TestTrue(TEXT("the refusal shows, named by module"),
-		Overlay.Contains(TEXT("vfs://vacuus_js_err_tla.mjs: top-level await refused")));
+		Overlay.Contains(*Fixture.Expand(TEXT("vfs://@fixture@/vacuus_js_err_tla.mjs: top-level await refused"))));
 	TestEqual(TEXT("one counted error"), ReadErrorCount(Rig), uint64(1));
 
 	return true;

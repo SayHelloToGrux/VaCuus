@@ -6,9 +6,7 @@
 #include "Misc/EngineVersionComparison.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
-#if UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "VaCuusTestLogCapture.h"
-#endif
 
 inline void VaCuusExpectMessage(FAutomationTestBase& Test, const FString& Message, ELogVerbosity::Type Verbosity, int32 Count)
 {
@@ -34,7 +32,7 @@ inline void VaCuusExpectMessage(FAutomationTestBase& Test, const FString& Messag
 #endif
 }
 
-/** Counts informational messages in a synchronous test scope on older automation runners. */
+/** Counts logs that arrive after registration, including exact category and level checks. */
 class FVaCuusExpectedLog
 {
 public:
@@ -43,39 +41,68 @@ public:
 	void Expect(const TCHAR* Message, ELogVerbosity::Type Verbosity, int32 Count)
 	{
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-		Expectations.Add({Message, Verbosity, Count});
+		Register(Message, Verbosity, Count, NAME_None);
 #else
 		VaCuusExpectMessage(Test, Message, Verbosity, Count);
 #endif
 	}
 
+	void ExpectExact(const TCHAR* Message, ELogVerbosity::Type Verbosity, int32 Count, FName Category)
+	{
+		check(!Category.IsNone());
+		Register(Message, Verbosity, Count, Category);
+	}
+
 	~FVaCuusExpectedLog()
 	{
-#if UE_VERSION_OLDER_THAN(5, 0, 0)
-		const TArray<FVaCuusTestLogCapture::FEntry> Entries = Log.Snapshot();
+		if (!Log)
+		{
+			return;
+		}
+
+		const TArray<FVaCuusTestLogCapture::FEntry> Entries = Log->Snapshot();
 		for (const FExpectation& Expectation : Expectations)
 		{
-			const int32 Actual = Entries.FilterByPredicate([&Expectation](const FVaCuusTestLogCapture::FEntry& Entry)
+			int32 Actual = 0;
+			for (int32 Index = Expectation.FirstEntry; Index < Entries.Num(); ++Index)
 			{
-				return Entry.Verbosity <= Expectation.Verbosity && Entry.Text.Contains(Expectation.Message, ESearchCase::CaseSensitive);
-			}).Num();
+				const FVaCuusTestLogCapture::FEntry& Entry = Entries[Index];
+				// The plain matcher groups Error and Warning, and includes all
+				// severities for informational expectations.
+				const bool bMatchesLevel = Expectation.Category.IsNone()
+					? (Expectation.Verbosity > ELogVerbosity::Warning || Entry.Verbosity <= ELogVerbosity::Warning)
+					: (Entry.Category == Expectation.Category && Entry.Verbosity == Expectation.Verbosity);
+				if (bMatchesLevel && Entry.Text.Contains(Expectation.Message, ESearchCase::IgnoreCase))
+				{
+					++Actual;
+				}
+			}
 			Test.TestEqual(*FString::Printf(TEXT("Log occurrences of '%s'"), *Expectation.Message), Actual, Expectation.Count);
 		}
-#endif
 	}
 
 private:
-	FAutomationTestBase& Test;
-#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	void Register(const TCHAR* Message, ELogVerbosity::Type Verbosity, int32 Count, FName Category)
+	{
+		if (!Log)
+		{
+			Log = MakeUnique<FVaCuusTestLogCapture>();
+		}
+		Expectations.Add({Message, Verbosity, Count, Category, Log->GetEntryCount()});
+	}
+
 	struct FExpectation
 	{
 		FString Message;
 		ELogVerbosity::Type Verbosity;
 		int32 Count;
+		FName Category;
+		int32 FirstEntry;
 	};
-	FVaCuusTestLogCapture Log;
+
+	FAutomationTestBase& Test;
+	TUniquePtr<FVaCuusTestLogCapture> Log;
 	TArray<FExpectation> Expectations;
-#endif
 };
 
 template <typename TActual, typename TExpected>

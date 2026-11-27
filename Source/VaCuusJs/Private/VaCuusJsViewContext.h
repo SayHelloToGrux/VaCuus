@@ -276,6 +276,11 @@ private:
 
 	void InstallGlobals();
 
+	JSValue CallFunctionInEntry(const FString& FunctionPath, TArrayView<const FString> Segments,
+		TArrayView<const FVaCuusJsValue> Args);
+	JSValue GetHostHook(const char* Name);
+	bool DispatchHostHook(const char* Name, const TCHAR* SourceName, const FString* Argument);
+
 	/**
 	 * THE ONE DOOR TO THE CONTEXT OPAQUE -- every thunk reads `this` through
 	 * here, never through a bare JS_GetContextOpaque. Null is a REAL answer: the

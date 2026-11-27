@@ -900,7 +900,7 @@ void FVaCuusUIThread::EnqueueSetStyleSnapshot(const TSharedPtr<const FVaCuusStyl
 	Enqueue(MoveTemp(Command));
 }
 
-void FVaCuusUIThread::EnqueueSetTranslationSnapshot(const TSharedPtr<const FVaCuusTranslationSnapshot>& Snapshot)
+void FVaCuusUIThread::EnqueueSetTranslationSnapshot(const TSharedPtr<const FVaCuusTranslationSnapshot, ESPMode::ThreadSafe>& Snapshot)
 {
 	if (!Snapshot.IsValid())
 	{

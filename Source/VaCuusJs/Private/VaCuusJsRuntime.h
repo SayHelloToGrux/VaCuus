@@ -253,7 +253,6 @@ public:
 	void LeaveFacadeCall() { --FacadeCallDepth; }
 
 	// A facade call can resume and change the tree after running script during coercion or event dispatch.
-	// Host-side property access can also run script before a guard (CallFunction's path lookup).
 	bool CanReuseGeometryLayout() const { return WatchdogEntryDepth > 0 && FacadeCallDepth == 0; }
 
 	/** Layout flushes the geometry reads actually ran -- the skip's observable, a fired-count. */
@@ -326,6 +325,7 @@ private:
 	friend struct FVaCuusJsEntryGuard;
 
 	void Construct(const FParams& InParams);
+	FString FormatDiagnostic(JSContext* Ctx, JSValueConst Value, FString* OutStack);
 
 	//~ The JSMallocFunctions hooks (quickjs.h:456-462). `Opaque` is the
 	//~ FVaCuusJsRuntime*, wired through JS_NewRuntime2's opaque parameter.
@@ -392,6 +392,7 @@ private:
 	double WatchdogDeadlineSeconds = 0.0;
 	int32 WatchdogEntryDepth = 0;
 	bool bWatchdogTripped = false;
+	bool bFormattingDiagnostic = false;
 };
 
 /**
@@ -412,14 +413,13 @@ private:
  *   }
  *   if (JS_IsException(Ret)) { Runtime.ReportException(Ctx, ...); }
  *
- * NESTED ENTRIES ARM NOTHING: only the outermost guard sets the deadline, so a
- * C++ callback that re-enters JS (event dispatch inside the pump, Task 3 on)
- * cannot extend a script's budget by chaining entries -- the deadline the
- * outermost boundary armed is the one that holds.
+ * Nested entries never extend an active deadline. Diagnostic formatting can
+ * supply a fallback budget even if the normal watchdog is disabled.
  */
 struct FVaCuusJsEntryGuard
 {
-	FVaCuusJsEntryGuard(FVaCuusJsRuntime& InRuntime, JSContext* InCtx, const TCHAR* InSourceName);
+	FVaCuusJsEntryGuard(FVaCuusJsRuntime& InRuntime, JSContext* InCtx, const TCHAR* InSourceName,
+		double FallbackWatchdogSeconds = 0.0);
 	~FVaCuusJsEntryGuard();
 
 	FVaCuusJsEntryGuard(const FVaCuusJsEntryGuard&) = delete;
@@ -429,4 +429,5 @@ private:
 	FVaCuusJsRuntime& Runtime;
 	JSContext* Ctx;
 	const TCHAR* SourceName;
+	double ArmedSeconds = 0.0;
 };

@@ -300,18 +300,7 @@ void FVaCuusJsRuntime::RejectionThunk(
 		return;
 	}
 
-	FString ReasonText(TEXT("<unstringifiable>"));
-	if (const char* Utf8 = JS_ToCString(Ctx, Reason))
-	{
-		ReasonText = FString(UTF8_TO_TCHAR(Utf8));
-		JS_FreeCString(Ctx, Utf8);
-	}
-	else
-	{
-		// JS_ToCString failed and left ITS exception pending; clear it -- a tracker
-		// callback must not hand a new exception back to the engine mid-operation.
-		JS_FreeValue(Ctx, JS_GetException(Ctx));
-	}
+	const FString ReasonText = Self->FormatDiagnostic(Ctx, Reason, nullptr);
 
 	// Fired when a promise rejects with no handler attached (quickjs.c:54370-54375).
 	Self->NumErrors.fetch_add(1, std::memory_order_relaxed);
@@ -385,42 +374,66 @@ bool FVaCuusJsRuntime::CollectGarbage(const TCHAR* Reason)
 	return true;
 }
 
-void FVaCuusJsRuntime::ReportException(JSContext* Ctx, const TCHAR* SourceName)
+FString FVaCuusJsRuntime::FormatDiagnostic(JSContext* Ctx, JSValueConst Value, FString* OutStack)
 {
-	JSValue Exception = JS_GetException(Ctx);
-
 	FString Message(TEXT("<unstringifiable>"));
-	if (const char* Utf8 = JS_ToCString(Ctx, Exception))
+	// A custom formatter can itself reject a promise and re-enter this reporter.
+	if (bFormattingDiagnostic)
 	{
-		Message = FString(UTF8_TO_TCHAR(Utf8));
-		JS_FreeCString(Ctx, Utf8);
+		return Message;
 	}
-	else
+	TGuardValue<bool> Formatting(bFormattingDiagnostic, true);
+
+	bool bFailed = false;
 	{
-		// JS_ToCString failure sets an exception of its own (Task 1); clear it.
+		// Both coercion and the stack accessor may run script. Use a short budget
+		// if there is no surrounding entry with a deadline.
+		FVaCuusJsEntryGuard Guard(*this, Ctx, TEXT("JS error formatting"), 0.05);
+		if (const char* Utf8 = JS_ToCString(Ctx, Value))
+		{
+			Message = FString(UTF8_TO_TCHAR(Utf8));
+			JS_FreeCString(Ctx, Utf8);
+		}
+		else
+		{
+			bFailed = true;
+		}
+
+		if (!bFailed && OutStack != nullptr && JS_IsError(Value))
+		{
+			const JSValue StackValue = JS_GetPropertyStr(Ctx, Value, "stack");
+			if (JS_IsException(StackValue))
+			{
+				bFailed = true;
+			}
+			else if (!JS_IsUndefined(StackValue))
+			{
+				if (const char* Utf8 = JS_ToCString(Ctx, StackValue))
+				{
+					*OutStack = FString(UTF8_TO_TCHAR(Utf8));
+					JS_FreeCString(Ctx, Utf8);
+				}
+				else
+				{
+					bFailed = true;
+				}
+			}
+			JS_FreeValue(Ctx, StackValue);
+		}
+	}
+
+	if (bFailed)
+	{
 		JS_FreeValue(Ctx, JS_GetException(Ctx));
 	}
+	return Message;
+}
 
-	// Read stack outside the JS entry: Error.stack is an accessor in QuickJS
-	// 0.17 and may execute user code. Consume a throwing accessor's exception.
+void FVaCuusJsRuntime::ReportException(JSContext* Ctx, const TCHAR* SourceName)
+{
+	const JSValue Exception = JS_GetException(Ctx);
 	FString Stack;
-	if (JS_IsError(Exception))
-	{
-		JSValue StackValue = JS_GetPropertyStr(Ctx, Exception, "stack");
-		if (!JS_IsException(StackValue) && !JS_IsUndefined(StackValue))
-		{
-			if (const char* Utf8 = JS_ToCString(Ctx, StackValue))
-			{
-				Stack = FString(UTF8_TO_TCHAR(Utf8));
-				JS_FreeCString(Ctx, Utf8);
-			}
-		}
-		if (JS_IsException(StackValue))
-		{
-			JS_FreeValue(Ctx, JS_GetException(Ctx));
-		}
-		JS_FreeValue(Ctx, StackValue);
-	}
+	const FString Message = FormatDiagnostic(Ctx, Exception, &Stack);
 
 	NumErrors.fetch_add(1, std::memory_order_relaxed);
 
@@ -466,7 +479,8 @@ void FVaCuusJsRuntime::UpdateStackTopOnThisThread()
 	JS_UpdateStackTop(Runtime);
 }
 
-FVaCuusJsEntryGuard::FVaCuusJsEntryGuard(FVaCuusJsRuntime& InRuntime, JSContext* InCtx, const TCHAR* InSourceName)
+FVaCuusJsEntryGuard::FVaCuusJsEntryGuard(FVaCuusJsRuntime& InRuntime, JSContext* InCtx, const TCHAR* InSourceName,
+	double FallbackWatchdogSeconds)
 	: Runtime(InRuntime)
 	, Ctx(InCtx)
 	, SourceName(InSourceName)
@@ -475,19 +489,23 @@ FVaCuusJsEntryGuard::FVaCuusJsEntryGuard(FVaCuusJsRuntime& InRuntime, JSContext*
 	// a geometry read in this turn must not trust a flush from before it (GetDomTouchSerial).
 	Runtime.NoteDomTouch();
 
-	// Outermost entry only (see the struct comment): nested guards must not extend
-	// the deadline the first boundary armed. WatchdogSeconds == 0 is the disabled
-	// (deliberately-broken, test-red) state -- nothing arms, nothing ever trips.
-	if (Runtime.WatchdogEntryDepth++ == 0 && Runtime.WatchdogSeconds > 0.0)
+	const bool bOutermostEntry = Runtime.WatchdogEntryDepth++ == 0;
+	if (Runtime.WatchdogDeadlineSeconds == 0.0)
 	{
-		Runtime.bWatchdogTripped = false;
-		Runtime.WatchdogDeadlineSeconds = FPlatformTime::Seconds() + Runtime.WatchdogSeconds;
+		ArmedSeconds = FallbackWatchdogSeconds > 0.0 ? FallbackWatchdogSeconds
+			: (bOutermostEntry ? Runtime.WatchdogSeconds : 0.0);
+		if (ArmedSeconds > 0.0)
+		{
+			Runtime.bWatchdogTripped = false;
+			Runtime.WatchdogDeadlineSeconds = FPlatformTime::Seconds() + ArmedSeconds;
+		}
 	}
 }
 
 FVaCuusJsEntryGuard::~FVaCuusJsEntryGuard()
 {
-	if (--Runtime.WatchdogEntryDepth > 0)
+	--Runtime.WatchdogEntryDepth;
+	if (ArmedSeconds == 0.0)
 	{
 		return;
 	}
@@ -508,7 +526,7 @@ FVaCuusJsEntryGuard::~FVaCuusJsEntryGuard()
 		// usage contract.
 		UE_LOG(LogVaCuusJS, Error,
 			TEXT("JS watchdog: '%s' ran past its %d ms deadline and was interrupted"),
-			SourceName, int32(Runtime.WatchdogSeconds * 1000.0));
+			SourceName, int32(ArmedSeconds * 1000.0));
 
 		if (JS_HasException(Ctx))
 		{

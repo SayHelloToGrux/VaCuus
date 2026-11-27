@@ -1,7 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
 #include "VaCuusTestCompat.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
 
 #include "Misc/AutomationTest.h"
 
@@ -847,6 +846,19 @@ bool FVaCuusJsIdleExactZerosTest::RunTest(const FString& /*Parameters*/)
 </body>
 </rml>)");
 
+	// UI-thread observations, captured by the phase actions (the eval counters are
+	// UI-thread-checked accessors). Captured through pointers to these locals, which is
+	// safe after acquiring CompletedPhase. If a phase times out, the stop guard
+	// below joins the worker before these captured results are destroyed.
+	struct FCounterSnap
+	{
+		int32 ScalarGets = 0;
+		int32 ArraySizes = 0;
+		int32 ArrayChilds = 0;
+		FString JsMark;
+	};
+	FCounterSnap Before, After;
+
 	FVaCuusModule& Module = FVaCuusModule::Get();
 	FVaCuusUIThread* UIThread = Module.GetOrStartUIThread();
 	if (!TestNotNull(TEXT("UI thread"), UIThread))
@@ -870,19 +882,6 @@ bool FVaCuusJsIdleExactZerosTest::RunTest(const FString& /*Parameters*/)
 	SeedLive(Live);
 	Model->Sample(FVaCuusRouterTestModel::StaticStruct(), &Live);
 	Model->PublishPending();
-
-	// UI-thread observations, captured by the phase actions (the eval counters are
-	// UI-thread-checked accessors). Captured through pointers to these locals, which is
-	// safe under RunPhase's synchronous protocol: the test thread blocks until
-	// CompletedPhase (release) is seen (acquire), and the locals outlive every phase.
-	struct FCounterSnap
-	{
-		int32 ScalarGets = 0;
-		int32 ArraySizes = 0;
-		int32 ArrayChilds = 0;
-		FString JsMark;
-	};
-	FCounterSnap Before, After;
 
 	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	TUniquePtr<FRouterProbeHost> OwnedHost = MakeUnique<FRouterProbeHost>(TEXT("vacuus_js_idle_view"));

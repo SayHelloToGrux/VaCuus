@@ -5,6 +5,7 @@
 
 #include "VaCuus.h"
 #include "VaCuusJsScriptHost.h"
+#include "VaCuusQuickJs.h"
 
 DEFINE_LOG_CATEGORY(LogVaCuusJS);
 
@@ -20,7 +21,7 @@ void FVaCuusJsModule::StartupModule()
 		[]() -> TUniquePtr<IVaCuusScriptHost> { return MakeUnique<FVaCuusJsScriptHost>(); });
 
 	UE_LOG(LogVaCuusJS, Log, TEXT("VaCuusJs module started (quickjs-ng %hs vendored, see Source/ThirdParty/quickjs-ng/VENDORED_TAG.txt)"),
-		"v0.15.1");
+		JS_GetVersion());
 }
 
 void FVaCuusJsModule::ShutdownModule()

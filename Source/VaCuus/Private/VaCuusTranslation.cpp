@@ -17,7 +17,7 @@ namespace
 /** Monotonic across the process; survives table replacement and UI-thread restarts. */
 uint64 GTranslationVersion = 0;
 
-TSharedPtr<const FVaCuusTranslationSnapshot> GCurrentTranslationSnapshot;
+TSharedPtr<const FVaCuusTranslationSnapshot, ESPMode::ThreadSafe> GCurrentTranslationSnapshot;
 
 // ---------------------------------------------------------------------------------------
 // UI-FRAME-THREAD state: the installed snapshot. Same single-owner contract as the
@@ -26,7 +26,7 @@ TSharedPtr<const FVaCuusTranslationSnapshot> GCurrentTranslationSnapshot;
 // on the same UI thread. Distinctly named: unity builds merge this anonymous
 // namespace with VaCuusStyleSet.cpp's into one TU.
 // ---------------------------------------------------------------------------------------
-TSharedPtr<const FVaCuusTranslationSnapshot> GInstalledTranslationSnapshot;
+TSharedPtr<const FVaCuusTranslationSnapshot, ESPMode::ThreadSafe> GInstalledTranslationSnapshot;
 
 /** Game-thread only, like every subscriber it serves; see the delegate's declaration. */
 FOnVaCuusTranslationTableChanged GOnTranslationTableChanged;
@@ -38,7 +38,7 @@ void FVaCuusTranslationRegistry::SetTable(const TMap<FString, FString>& Table, c
 
 	++GTranslationVersion;
 
-	TSharedRef<FVaCuusTranslationSnapshot> Snapshot = MakeShared<FVaCuusTranslationSnapshot>();
+	TSharedRef<FVaCuusTranslationSnapshot, ESPMode::ThreadSafe> Snapshot = MakeShared<FVaCuusTranslationSnapshot, ESPMode::ThreadSafe>();
 	Snapshot->Version = GTranslationVersion;
 	Snapshot->Table = Table;
 	Snapshot->Tag = Tag;
@@ -76,7 +76,7 @@ uint64 FVaCuusTranslationRegistry::GetVersion_GameThread()
 	return GTranslationVersion;
 }
 
-TSharedPtr<const FVaCuusTranslationSnapshot> FVaCuusTranslationRegistry::GetSnapshot_GameThread()
+TSharedPtr<const FVaCuusTranslationSnapshot, ESPMode::ThreadSafe> FVaCuusTranslationRegistry::GetSnapshot_GameThread()
 {
 	check(IsInGameThread());
 	return GCurrentTranslationSnapshot;
@@ -92,7 +92,7 @@ void FVaCuusTranslationRegistry::PublishToUIThread(FVaCuusUIThread& UIThread)
 	}
 }
 
-void FVaCuusTranslationRegistry::InstallSnapshot(const TSharedPtr<const FVaCuusTranslationSnapshot>& Snapshot)
+void FVaCuusTranslationRegistry::InstallSnapshot(const TSharedPtr<const FVaCuusTranslationSnapshot, ESPMode::ThreadSafe>& Snapshot)
 {
 	checkf(Snapshot.IsValid(), TEXT("InstallSnapshot(null) — the drain never enqueues one and neither may a test"));
 
@@ -107,9 +107,14 @@ void FVaCuusTranslationRegistry::InstallSnapshot(const TSharedPtr<const FVaCuusT
 	GInstalledTranslationSnapshot = Snapshot;
 }
 
-TSharedPtr<const FVaCuusTranslationSnapshot> FVaCuusTranslationRegistry::GetInstalledSnapshot()
+TSharedPtr<const FVaCuusTranslationSnapshot, ESPMode::ThreadSafe> FVaCuusTranslationRegistry::GetInstalledSnapshot()
 {
 	return GInstalledTranslationSnapshot;
+}
+
+bool FVaCuusTranslationRegistry::HasInstalledSnapshot()
+{
+	return GInstalledTranslationSnapshot.IsValid();
 }
 
 bool FVaCuusTranslationRegistry::TranslateKey(const FString& Key, FString& Out)

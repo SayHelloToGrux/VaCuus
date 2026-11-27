@@ -308,7 +308,7 @@ public:
 	 * system interface's TranslateString. EnqueueSetStyleSnapshot's contract
 	 * verbatim: THREAD-level, FIFO before any load queued behind it.
 	 */
-	void EnqueueSetTranslationSnapshot(const TSharedPtr<const struct FVaCuusTranslationSnapshot>& Snapshot);
+	void EnqueueSetTranslationSnapshot(const TSharedPtr<const struct FVaCuusTranslationSnapshot, ESPMode::ThreadSafe>& Snapshot);
 
 	/**
 	 * Installs the engine-texture snapshot on the UI thread (spec 2026-08-22) — how a

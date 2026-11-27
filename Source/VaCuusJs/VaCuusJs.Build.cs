@@ -55,6 +55,11 @@ public class VaCuusJs : ModuleRules
 #if UE_5_0_OR_LATER
 		PrivateDefinitions.Add("VACUUS_COMPILE_QUICKJS=1");
 #else
+		if (Target.Platform == UnrealTargetPlatform.Android)
+		{
+			// 4.27 Android does not enable hidden symbols for all configurations.
+			PrivateDefinitions.Add("VACUUS_QUICKJS_HIDE_SYMBOLS=1");
+		}
 		bool bLegacyWin64 = Target.Platform == UnrealTargetPlatform.Win64;
 		PrivateDefinitions.Add(bLegacyWin64 ? "VACUUS_COMPILE_QUICKJS=0" : "VACUUS_COMPILE_QUICKJS=1");
 		if (bLegacyWin64)

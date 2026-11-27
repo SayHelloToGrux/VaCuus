@@ -1,7 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
 #include "VaCuusTestCompat.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
 
 #include "Misc/AutomationTest.h"
 
@@ -497,6 +496,23 @@ bool FVaCuusJsPumpJobDrainLivelockTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+DEFINE_LOG_CATEGORY_STATIC(LogVaCuusJsScopeProbe, Log, All);
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusJsExpectedLogScopeTest, "VaCuus.Js.Pump.ExpectedLogScope",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVaCuusJsExpectedLogScopeTest::RunTest(const FString& Parameters)
+{
+	FVaCuusExpectedLog ExpectedLog(*this);
+	ExpectedLog.ExpectExact(TEXT("scope probe marker"), ELogVerbosity::Display, 2, FName(TEXT("LogVaCuusJS")));
+	UE_LOG(LogVaCuusJS, Display, TEXT("scope probe marker"));
+	ExpectedLog.ExpectExact(TEXT("Scope Probe Marker"), ELogVerbosity::Display, 1, FName(TEXT("LogVaCuusJS")));
+	UE_LOG(LogVaCuusJsScopeProbe, Display, TEXT("scope probe marker"));
+	UE_LOG(LogVaCuusJS, Log, TEXT("scope probe marker"));
+	UE_LOG(LogVaCuusJS, Display, TEXT("scope probe marker"));
+	return true;
+}
+
 /**
  * console.* lands in LogVaCuusJS at the mapped verbosity (log/info ->
  * Display -- the accepted deviation ConsoleThunk documents: Log verbosity
@@ -510,11 +526,11 @@ bool FVaCuusJsPumpConsoleTest::RunTest(const FString& Parameters)
 	FVaCuusExpectedLog ExpectedLog(*this);
 	using namespace VaCuusJsPumpTest;
 
-	ExpectedLog.Expect(TEXT("hello world 42 [object Object]"), ELogVerbosity::Log, 1);
-	ExpectedLog.Expect(TEXT("pump-console info-line"), ELogVerbosity::Log, 1);
+	ExpectedLog.ExpectExact(TEXT("hello world 42 [object Object]"), ELogVerbosity::Display, 1, FName(TEXT("LogVaCuusJS")));
+	ExpectedLog.ExpectExact(TEXT("pump-console info-line"), ELogVerbosity::Display, 1, FName(TEXT("LogVaCuusJS")));
 	VaCuusExpectMessage(*this, TEXT("pump-console warn-line"), ELogVerbosity::Warning, 1);
 	VaCuusExpectMessage(*this, TEXT("pump-console error-line"), ELogVerbosity::Error, 1);
-	ExpectedLog.Expect(TEXT("before <unprintable> after"), ELogVerbosity::Log, 1);
+	ExpectedLog.ExpectExact(TEXT("before <unprintable> after"), ELogVerbosity::Display, 1, FName(TEXT("LogVaCuusJS")));
 
 	FVaCuusJsScriptHost Host;
 	Host.OnViewAdded(TestViewId);

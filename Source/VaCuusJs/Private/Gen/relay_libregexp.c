@@ -3,5 +3,12 @@
 #if defined(_MSC_VER) && !defined(__clang__)
 #pragma warning(disable : 4702) // unreachable code, in vendored quickjs-ng
 #endif
+#if defined(VACUUS_QUICKJS_HIDE_SYMBOLS)
+#include "../VaCuusQuickJsAndroidHeaders.h"
+#pragma GCC visibility push(hidden)
+#endif
 #include "../../../ThirdParty/quickjs-ng/libregexp.c"
+#if defined(VACUUS_QUICKJS_HIDE_SYMBOLS)
+#pragma GCC visibility pop
+#endif
 #endif // VACUUS_COMPILE_QUICKJS

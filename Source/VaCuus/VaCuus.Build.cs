@@ -1,6 +1,10 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 
 using UnrealBuildTool;
+#if !UE_5_0_OR_LATER
+using System;
+using Tools.DotNETCommon;
+#endif
 
 public class VaCuus : ModuleRules
 {
@@ -141,9 +145,8 @@ public class VaCuus : ModuleRules
 		// gained these extensions; this list is the staging twin and MUST track it -- as must
 		// VaCuusBundleFormat::GetPackedExtensions(), the bundle pack's copy of this list.)
 		//
-		// GATED OUT OF SHIPPING (M6, spec 2(d)): Shipping ships the cooked UVaCuusBundle
-		// ONLY -- no loose files, no Tests/ fixtures riding along (the pack also excludes
-		// them, so the old cosmetic caveat is retired twice over). Non-Shipping packaged
+		// Configured Shipping bundles ship without loose duplicates. UE 4.27 also
+		// stages loose files if no bundle is configured. Non-Shipping packaged
 		// builds stage BOTH: the bundle mounts first, so behavior matches Shipping, while
 		// the loose files stay available for `vacuus.Bundle.Enable 0` A/B debugging -- and
 		// the M==0 serving assertion in the packaged gate is what proves the bundle, not
@@ -166,7 +169,7 @@ public class VaCuus : ModuleRules
 	};
 
 	/**
-	 * Stages one DevUI tree into a cooked non-Shipping game. CALL THIS FROM A CONSUMING
+	 * Stages one DevUI tree for loose-file use. CALL THIS FROM A CONSUMING
 	 * PLUGIN'S OWN .Build.cs:
 	 *
 	 *     VaCuus.StageDevUI(this, Target, "$(PluginDir)/Content/DevUI");
@@ -177,11 +180,10 @@ public class VaCuus : ModuleRules
 	 * content root (CopyBuildToStagingDirectory.Automation.cs:2054), so that setting does not
 	 * automatically stage a consuming plugin's documents for loose-file development.
 	 *
-	 * IT IS NOT NEEDED FOR SHIPPING, and the gate below is not a convenience: Shipping serves
-	 * the cooked UVaCuusBundle only (spec M6 2(d)), the pack already walks every document root
-	 * including this one (VaCuusContentPaths.h), and the packaged acceptance gate asserts that
-	 * ZERO opens were served loose. A consumer that staged loose files into Shipping would
-	 * break that assertion rather than add a safety net.
+	 * UE5 Shipping serves the cooked bundle only. UE 4.27 follows that policy when the
+	 * project's target-platform Game config names a bundle. The project still needs to
+	 * arrange for the referenced asset to be cooked. Without a configured bundle, UE 4.27
+	 * Shipping stages these supported loose formats as UFS and excludes Tests directories.
 	 *
 	 * THE MAKEFILE-CACHE TRAP APPLIES TO THE CALLER'S FILE, not this one: the wildcards are
 	 * expanded during makefile GENERATION and frozen into the .target receipt, and a plugin's
@@ -197,6 +199,16 @@ public class VaCuus : ModuleRules
 		// ReadOnlyTargetRules.cs).
 		if (Target.Configuration == UnrealTargetConfiguration.Shipping)
 		{
+#if !UE_5_0_OR_LATER
+			ConfigHierarchy GameConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game,
+				Target.ProjectFile != null ? Target.ProjectFile.Directory : null, Target.Platform);
+			string BundleAssetPath;
+			if (!GameConfig.GetString("VaCuus", "BundleAssetPath", out BundleAssetPath) ||
+				string.IsNullOrWhiteSpace(BundleAssetPath))
+			{
+				StageLegacyShippingDevUI(Rules, Target, DevUIDir);
+			}
+#endif
 			return;
 		}
 
@@ -208,4 +220,62 @@ public class VaCuus : ModuleRules
 			Rules.RuntimeDependencies.Add(DevUIDir + "/.../" + Pattern, StagedFileType.UFS);
 		}
 	}
+
+#if !UE_5_0_OR_LATER
+	private static void StageLegacyShippingDevUI(ModuleRules Rules, ReadOnlyTargetRules Target, string DevUIDir)
+	{
+		// Resolve the source root before filtering, since runtime dependency globs
+		// cannot express an exclusion for Tests at any depth.
+		string SourceDir = DevUIDir;
+		if (DevUIDir.StartsWith("$(", StringComparison.Ordinal))
+		{
+			int End = DevUIDir.IndexOf(')');
+			if (End < 0)
+			{
+				throw new BuildException("Invalid DevUI directory: {0}", DevUIDir);
+			}
+			string Variable = DevUIDir.Substring(2, End - 2);
+			string BaseDir;
+			switch (Variable)
+			{
+				case "PluginDir":
+					BaseDir = Rules.PluginDirectory;
+					break;
+				case "ModuleDir":
+					BaseDir = Rules.ModuleDirectory;
+					break;
+				case "ProjectDir":
+					BaseDir = Target.ProjectFile != null ? Target.ProjectFile.Directory.FullName : Rules.EngineDirectory;
+					break;
+				case "EngineDir":
+					BaseDir = Rules.EngineDirectory;
+					break;
+				default:
+					BaseDir = Environment.GetEnvironmentVariable(Variable);
+					break;
+			}
+			if (string.IsNullOrEmpty(BaseDir))
+			{
+				throw new BuildException("DevUI directory variable '{0}' is not defined", Variable);
+			}
+			SourceDir = BaseDir + DevUIDir.Substring(End + 1);
+		}
+		var Directory = new DirectoryReference(SourceDir);
+		if (!DirectoryReference.Exists(Directory))
+		{
+			return;
+		}
+
+		var Filter = new FileFilter();
+		foreach (string Pattern in DevUIStagedPatterns)
+		{
+			Filter.Include(".../" + Pattern);
+		}
+		Filter.Exclude(".../Tests/...");
+		foreach (FileReference File in Filter.ApplyToDirectory(Directory, true))
+		{
+			Rules.RuntimeDependencies.Add(File.FullName, StagedFileType.UFS);
+		}
+	}
+#endif
 }

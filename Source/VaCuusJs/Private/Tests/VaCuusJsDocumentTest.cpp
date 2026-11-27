@@ -2,7 +2,6 @@
 #include "Misc/EngineVersionComparison.h"
 #include "Misc/ScopeExit.h"
 #include "VaCuusTestCompat.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
 
 /*
  * M4 Task 6 -- the document seam: captured <head> scripts run host-ordered at
@@ -24,10 +23,7 @@
 
 #include "VaCuusJsDocumentTestHost.h"
 
-#include "VaCuusContentPaths.h"
-
-#include "HAL/FileManager.h"
-#include "Misc/FileHelper.h"
+#include "VaCuusJsTestFixture.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusJsDocHeadScriptsTest, "VaCuus.Js.Documents.HeadScripts",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -290,30 +286,20 @@ bool FVaCuusJsDocExternalScriptTest::RunTest(const FString& /*Parameters*/)
 {
 	using namespace VaCuusJsDocumentTest;
 
-	// The temp-file pattern from the live-reload tests
-	// (VaCuusLiveReloadTest.cpp): plant the file in the FIRST DevUI root -- the
-	// plugin's own Content/DevUI, the same root <script src> resolves through
-	// -- and delete it whatever happens. Since Task 7, .js IS a watched
-	// extension, so an editor session's watcher may note this plant -- harmless:
-	// its debounced flush reloads only subsystem-registered views
-	// (ClearAssetCachesAndReloadAllViews), and these tests drive raw UI-thread
-	// views the subsystem never learns about.
-	const TArray<FString>& Roots = VaCuusContentPaths::GetDocumentRoots();
-	if (Roots.Num() == 0 || !IFileManager::Get().DirectoryExists(*Roots[0]))
+	FJsTestFixture Fixture;
+	if (!Fixture.HasDocumentRoot())
 	{
-		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant a script in"));
+		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant test inputs"));
 		return true;
 	}
-	const FString ScriptPath = Roots[0] / TEXT("vacuus_js_doc_test_external.js");
-	if (!TestTrue(TEXT("planted the external script"),
-			FFileHelper::SaveStringToFile(TEXT("globalThis.externalRan = 42;\n"), *ScriptPath)))
+	if (!Fixture.Create(*this))
 	{
 		return false;
 	}
-	ON_SCOPE_EXIT
+	if (!Fixture.Plant(*this, TEXT("external.js"), TEXT("globalThis.externalRan = 42;\n")))
 	{
-		IFileManager::Get().Delete(*ScriptPath, /*bRequireExists=*/false);
-	};
+		return false;
+	}
 
 	FDomTestRig Rig;
 	if (const FDomTestRig::EBoot Boot = Rig.Boot(*this); Boot != FDomTestRig::EBoot::Ok)
@@ -324,9 +310,9 @@ bool FVaCuusJsDocExternalScriptTest::RunTest(const FString& /*Parameters*/)
 	// External-then-inline: the inline script's read of the external's global
 	// pins DOCUMENT ORDER across the two kinds (one vector, one walk --
 	// ElementDocument.cpp:217-228).
-	const FString ExternalDoc(TEXT(
+	const FString ExternalDoc = Fixture.Expand(TEXT(
 		"<rml><head>"
-		"<script src=\"vacuus_js_doc_test_external.js\"></script>"
+		"<script src=\"@fixture@/external.js\"></script>"
 		"<script>globalThis.afterExternal = (globalThis.externalRan === 42) ? 'yes' : 'no';</script>"
 		"</head><body id=\"ext\"/></rml>"));
 
@@ -343,10 +329,10 @@ bool FVaCuusJsDocExternalScriptTest::RunTest(const FString& /*Parameters*/)
 
 	// A missing src is ONE Error naming document and path, and the LATER script
 	// still runs (spec 3.4).
-	VaCuusExpectMessage(*this, TEXT("<script src=\"vacuus_js_doc_missing_xyz.js\"> in vacuus://js_doc_test.rml did not resolve"), ELogVerbosity::Error, 1);
-	const FString MissingDoc(TEXT(
+	VaCuusExpectMessage(*this, *Fixture.Expand(TEXT("<script src=\"@fixture@/missing.js\"> in vacuus://js_doc_test.rml did not resolve")), ELogVerbosity::Error, 1);
+	const FString MissingDoc = Fixture.Expand(TEXT(
 		"<rml><head>"
-		"<script src=\"vacuus_js_doc_missing_xyz.js\"></script>"
+		"<script src=\"@fixture@/missing.js\"></script>"
 		"<script>globalThis.laterRan = 1;</script>"
 		"</head><body id=\"miss\"/></rml>"));
 	Rig.Thread->EnqueueLoadDocumentFromMemory(ViewId, MissingDoc, /*LoadSerial=*/2);

@@ -334,7 +334,7 @@ struct FVaCuusUICommand
 	TSharedPtr<const FVaCuusStyleSnapshot> StyleSnapshot;
 
 	/** SetTranslationSnapshot only: the immutable translation table, same replacement rule as StyleSnapshot above. */
-	TSharedPtr<const FVaCuusTranslationSnapshot> TranslationSnapshot;
+	TSharedPtr<const FVaCuusTranslationSnapshot, ESPMode::ThreadSafe> TranslationSnapshot;
 
 	/** SetTextureSnapshot only: the immutable engine-texture table, same replacement rule as StyleSnapshot above. */
 	TSharedPtr<const FVaCuusTextureSnapshot> TextureSnapshot;

@@ -1,7 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
 #include "VaCuusTestCompat.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
 
 /*
  * M4 Task 7 -- ES modules over the VFS (spec 3.7): the `.mjs` entry convention,
@@ -22,10 +21,7 @@
 
 #include "VaCuusJsDocumentTestHost.h"
 
-#include "VaCuusContentPaths.h"
-
-#include "HAL/FileManager.h"
-#include "Misc/FileHelper.h"
+#include "VaCuusJsTestFixture.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusJsModuleChainTest, "VaCuus.Js.Modules.ImportChain",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -53,58 +49,6 @@ namespace VaCuusJsModuleTest
 using namespace VaCuusJsDomTest;
 using namespace VaCuusJsDocumentTest;
 
-/** The first DevUI root, or empty (= skip: nowhere to plant). The Task 6 pattern's precondition. */
-inline FString GetPlantRoot()
-{
-	const TArray<FString>& Roots = VaCuusContentPaths::GetDocumentRoots();
-	if (Roots.Num() == 0 || !IFileManager::Get().DirectoryExists(*Roots[0]))
-	{
-		return FString();
-	}
-	return Roots[0];
-}
-
-/** Plants module files, deletes them (and any created subdirs) whatever happens. */
-struct FPlanter
-{
-	TArray<FString> Files;
-	TArray<FString> Dirs;
-
-	bool Plant(FAutomationTestBase& Test, const FString& Path, const TCHAR* Content)
-	{
-		Files.Add(Path);
-		if (!FFileHelper::SaveStringToFile(Content, *Path))
-		{
-			Test.AddError(FString::Printf(TEXT("could not plant '%s'"), *Path));
-			return false;
-		}
-		return true;
-	}
-
-	bool MakeDir(FAutomationTestBase& Test, const FString& Path)
-	{
-		Dirs.Add(Path);
-		if (!IFileManager::Get().MakeDirectory(*Path, /*Tree=*/true))
-		{
-			Test.AddError(FString::Printf(TEXT("could not create '%s'"), *Path));
-			return false;
-		}
-		return true;
-	}
-
-	~FPlanter()
-	{
-		for (const FString& File : Files)
-		{
-			IFileManager::Get().Delete(*File, /*bRequireExists=*/false);
-		}
-		for (const FString& Dir : Dirs)
-		{
-			IFileManager::Get().DeleteDirectory(*Dir, /*bRequireExists=*/false, /*Tree=*/false);
-		}
-	}
-};
-
 /** The runtime's total-error counter, via a UI-thread closure (the Task 6 counter-read shape). */
 inline uint64 ReadErrorCount(FDomTestRig& Rig)
 {
@@ -130,29 +74,32 @@ bool FVaCuusJsModuleChainTest::RunTest(const FString& /*Parameters*/)
 {
 	using namespace VaCuusJsModuleTest;
 
-	const FString Root = GetPlantRoot();
-	if (Root.IsEmpty())
+	FJsTestFixture Fixture;
+	if (!Fixture.HasDocumentRoot())
 	{
-		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant modules in"));
+		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant test inputs"));
 		return true;
 	}
+	if (!Fixture.Create(*this))
+	{
+		return false;
+	}
 
-	FPlanter Planter;
-	if (!Planter.Plant(*this, Root / TEXT("vacuus_js_mod_c.js"),
+	if (!Fixture.Plant(*this, TEXT("vacuus_js_mod_c.js"),
 			TEXT("globalThis.modOrder = (globalThis.modOrder || '') + 'c';\n")
 			TEXT("globalThis.metaC = import.meta.url;\n")
 			TEXT("export const cval = 3;\n")) ||
-		!Planter.Plant(*this, Root / TEXT("vacuus_js_mod_b.js"),
+		!Fixture.Plant(*this, TEXT("vacuus_js_mod_b.js"),
 			TEXT("import { cval } from './vacuus_js_mod_c.js';\n")
 			TEXT("globalThis.modOrder = (globalThis.modOrder || '') + 'b';\n")
 			TEXT("globalThis.metaB = import.meta.url;\n")
 			TEXT("export const bval = cval + 1;\n")) ||
-		!Planter.Plant(*this, Root / TEXT("vacuus_js_mod_a.mjs"),
-			TEXT("import { bval } from './vacuus_js_mod_b.js';\n")
-			TEXT("import { cval } from 'vfs://vacuus_js_mod_c.js';\n")
+		!Fixture.Plant(*this, TEXT("vacuus_js_mod_a.mjs"),
+			*Fixture.Expand(TEXT("import { bval } from './vacuus_js_mod_b.js';\n")
+			TEXT("import { cval } from 'vfs://@fixture@/vacuus_js_mod_c.js';\n")
 			TEXT("globalThis.modOrder = (globalThis.modOrder || '') + 'a';\n")
 			TEXT("globalThis.metaA = import.meta.url;\n")
-			TEXT("globalThis.chainVal = '' + bval + cval;\n")))
+			TEXT("globalThis.chainVal = '' + bval + cval;\n"))))
 	{
 		return false;
 	}
@@ -165,7 +112,7 @@ bool FVaCuusJsModuleChainTest::RunTest(const FString& /*Parameters*/)
 
 	FJsDocProbeHost* Probe = nullptr;
 	const uint32 ViewId = AddSeamViewWithDocument(Rig, Probe, TEXT("JsModChain"),
-		TEXT("<rml><head><script src=\"vacuus_js_mod_a.mjs\"></script></head><body id=\"m\"/></rml>"));
+		*Fixture.Expand(TEXT("<rml><head><script src=\"@fixture@/vacuus_js_mod_a.mjs\"></script></head><body id=\"m\"/></rml>")));
 	if (!TestTrue(TEXT("UI frames ran"), PumpRealFrames(*Rig.Thread, 2)))
 	{
 		return false;
@@ -176,10 +123,10 @@ bool FVaCuusJsModuleChainTest::RunTest(const FString& /*Parameters*/)
 	TestEqual(TEXT("values flowed through the chain (and both c imports see one instance)"),
 		Rig.Eval(ViewId, "globalThis.chainVal"), FString(TEXT("43")));
 	TestEqual(TEXT("the entry's import.meta.url is its canonical vfs name"), Rig.Eval(ViewId, "globalThis.metaA"),
-		FString(TEXT("vfs://vacuus_js_mod_a.mjs")));
+		Fixture.Expand(TEXT("vfs://@fixture@/vacuus_js_mod_a.mjs")));
 	TestEqual(TEXT("an imported module's import.meta.url likewise"), Rig.Eval(ViewId, "globalThis.metaB"),
-		FString(TEXT("vfs://vacuus_js_mod_b.js")));
-	TestEqual(TEXT("...at every depth"), Rig.Eval(ViewId, "globalThis.metaC"), FString(TEXT("vfs://vacuus_js_mod_c.js")));
+		Fixture.Expand(TEXT("vfs://@fixture@/vacuus_js_mod_b.js")));
+	TestEqual(TEXT("...at every depth"), Rig.Eval(ViewId, "globalThis.metaC"), Fixture.Expand(TEXT("vfs://@fixture@/vacuus_js_mod_c.js")));
 	TestEqual(TEXT("a clean chain surfaces zero errors"), ReadErrorCount(Rig), uint64(0));
 
 	return true;
@@ -187,32 +134,32 @@ bool FVaCuusJsModuleChainTest::RunTest(const FString& /*Parameters*/)
 
 /**
  * Relative specifiers resolve against the IMPORTING module's directory, not the
- * VFS root -- proven with a decoy: a same-named sibling at the root exporting a
- * different value. Root-based resolution would import the decoy (a hit, not a
- * miss), so the assertion distinguishes the two resolutions, it does not just
- * detect failure.
+ * VFS root. A sibling at the fixture root exports a different value from the
+ * file next to the importing module.
  */
 bool FVaCuusJsModuleSubdirTest::RunTest(const FString& /*Parameters*/)
 {
 	using namespace VaCuusJsModuleTest;
 
-	const FString Root = GetPlantRoot();
-	if (Root.IsEmpty())
+	FJsTestFixture Fixture;
+	if (!Fixture.HasDocumentRoot())
 	{
-		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant modules in"));
+		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant test inputs"));
 		return true;
 	}
+	if (!Fixture.Create(*this))
+	{
+		return false;
+	}
 
-	const FString Subdir = Root / TEXT("vacuus_js_mod_sub");
-	FPlanter Planter;
-	if (!Planter.MakeDir(*this, Subdir) ||
-		!Planter.Plant(*this, Root / TEXT("vacuus_js_mod_sibling.js"),
+	if (!Fixture.MakeSubdirectory(*this, TEXT("vacuus_js_mod_sub")) ||
+		!Fixture.Plant(*this, TEXT("vacuus_js_mod_sibling.js"),
 			TEXT("globalThis.decoyRan = 1;\n")
 			TEXT("export const sib = 'root-decoy';\n")) ||
-		!Planter.Plant(*this, Subdir / TEXT("vacuus_js_mod_sibling.js"),
+		!Fixture.Plant(*this, TEXT("vacuus_js_mod_sub/vacuus_js_mod_sibling.js"),
 			TEXT("globalThis.sibMeta = import.meta.url;\n")
 			TEXT("export const sib = 'subdir-sibling';\n")) ||
-		!Planter.Plant(*this, Subdir / TEXT("vacuus_js_mod_entry.mjs"),
+		!Fixture.Plant(*this, TEXT("vacuus_js_mod_sub/vacuus_js_mod_entry.mjs"),
 			TEXT("import { sib } from './vacuus_js_mod_sibling.js';\n")
 			TEXT("globalThis.subMeta = import.meta.url;\n")
 			TEXT("globalThis.sibSeen = sib;\n")))
@@ -228,8 +175,8 @@ bool FVaCuusJsModuleSubdirTest::RunTest(const FString& /*Parameters*/)
 
 	FJsDocProbeHost* Probe = nullptr;
 	const uint32 ViewId = AddSeamViewWithDocument(Rig, Probe, TEXT("JsModSub"),
-		TEXT("<rml><head><script src=\"vacuus_js_mod_sub/vacuus_js_mod_entry.mjs\"></script></head>")
-		TEXT("<body id=\"s\"/></rml>"));
+		*Fixture.Expand(TEXT("<rml><head><script src=\"@fixture@/vacuus_js_mod_sub/vacuus_js_mod_entry.mjs\"></script></head>")
+		TEXT("<body id=\"s\"/></rml>")));
 	if (!TestTrue(TEXT("UI frames ran"), PumpRealFrames(*Rig.Thread, 2)))
 	{
 		return false;
@@ -240,9 +187,9 @@ bool FVaCuusJsModuleSubdirTest::RunTest(const FString& /*Parameters*/)
 	TestEqual(TEXT("the root decoy never executed"), Rig.Eval(ViewId, "typeof globalThis.decoyRan"),
 		FString(TEXT("undefined")));
 	TestEqual(TEXT("the subdir entry's import.meta.url carries the subdir"), Rig.Eval(ViewId, "globalThis.subMeta"),
-		FString(TEXT("vfs://vacuus_js_mod_sub/vacuus_js_mod_entry.mjs")));
+		Fixture.Expand(TEXT("vfs://@fixture@/vacuus_js_mod_sub/vacuus_js_mod_entry.mjs")));
 	TestEqual(TEXT("and so does the sibling's"), Rig.Eval(ViewId, "globalThis.sibMeta"),
-		FString(TEXT("vfs://vacuus_js_mod_sub/vacuus_js_mod_sibling.js")));
+		Fixture.Expand(TEXT("vfs://@fixture@/vacuus_js_mod_sub/vacuus_js_mod_sibling.js")));
 	TestEqual(TEXT("zero errors"), ReadErrorCount(Rig), uint64(0));
 
 	return true;
@@ -259,19 +206,22 @@ bool FVaCuusJsModuleTlaTest::RunTest(const FString& /*Parameters*/)
 {
 	using namespace VaCuusJsModuleTest;
 
-	const FString Root = GetPlantRoot();
-	if (Root.IsEmpty())
+	FJsTestFixture Fixture;
+	if (!Fixture.HasDocumentRoot())
 	{
-		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant modules in"));
+		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant test inputs"));
 		return true;
 	}
+	if (!Fixture.Create(*this))
+	{
+		return false;
+	}
 
-	FPlanter Planter;
-	if (!Planter.Plant(*this, Root / TEXT("vacuus_js_mod_tla.mjs"),
+	if (!Fixture.Plant(*this, TEXT("vacuus_js_mod_tla.mjs"),
 			TEXT("globalThis.tlaReached = 1;\n")
 			TEXT("await new Promise(function() {});\n")
 			TEXT("globalThis.tlaAfter = 1;\n")) ||
-		!Planter.Plant(*this, Root / TEXT("vacuus_js_mod_free.mjs"),
+		!Fixture.Plant(*this, TEXT("vacuus_js_mod_free.mjs"),
 			TEXT("globalThis.freeBefore = 1;\n")
 			TEXT("await Promise.resolve();\n")
 			TEXT("globalThis.freeAfter = 1;\n")))
@@ -285,14 +235,14 @@ bool FVaCuusJsModuleTlaTest::RunTest(const FString& /*Parameters*/)
 		return Boot == FDomTestRig::EBoot::Skip;
 	}
 
-	VaCuusExpectMessage(*this, TEXT("module 'vfs://vacuus_js_mod_tla.mjs' is still pending after the job drain"), ELogVerbosity::Error, 1);
+	VaCuusExpectMessage(*this, *Fixture.Expand(TEXT("module 'vfs://@fixture@/vacuus_js_mod_tla.mjs' is still pending after the job drain")), ELogVerbosity::Error, 1);
 
 	FJsDocProbeHost* Probe = nullptr;
 	const uint32 ViewId = AddSeamViewWithDocument(Rig, Probe, TEXT("JsModTla"),
-		TEXT("<rml><head>")
-		TEXT("<script src=\"vacuus_js_mod_tla.mjs\"></script>")
-		TEXT("<script src=\"vacuus_js_mod_free.mjs\"></script>")
-		TEXT("</head><body id=\"t\"/></rml>"));
+		*Fixture.Expand(TEXT("<rml><head>")
+		TEXT("<script src=\"@fixture@/vacuus_js_mod_tla.mjs\"></script>")
+		TEXT("<script src=\"@fixture@/vacuus_js_mod_free.mjs\"></script>")
+		TEXT("</head><body id=\"t\"/></rml>")));
 	if (!TestTrue(TEXT("UI frames ran"), PumpRealFrames(*Rig.Thread, 2)))
 	{
 		return false;
@@ -325,18 +275,21 @@ bool FVaCuusJsModuleThrowTest::RunTest(const FString& /*Parameters*/)
 {
 	using namespace VaCuusJsModuleTest;
 
-	const FString Root = GetPlantRoot();
-	if (Root.IsEmpty())
+	FJsTestFixture Fixture;
+	if (!Fixture.HasDocumentRoot())
 	{
-		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant modules in"));
+		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant test inputs"));
 		return true;
 	}
+	if (!Fixture.Create(*this))
+	{
+		return false;
+	}
 
-	FPlanter Planter;
-	if (!Planter.Plant(*this, Root / TEXT("vacuus_js_mod_boom.mjs"),
+	if (!Fixture.Plant(*this, TEXT("vacuus_js_mod_boom.mjs"),
 			TEXT("globalThis.boomBefore = 1;\n")
 			TEXT("throw new Error('sync boom');\n")) ||
-		!Planter.Plant(*this, Root / TEXT("vacuus_js_mod_boom2.mjs"),
+		!Fixture.Plant(*this, TEXT("vacuus_js_mod_boom2.mjs"),
 			TEXT("globalThis.boom2Before = 1;\n")
 			TEXT("await Promise.resolve();\n")
 			TEXT("throw new Error('async boom');\n")))
@@ -357,7 +310,7 @@ bool FVaCuusJsModuleThrowTest::RunTest(const FString& /*Parameters*/)
 
 	FJsDocProbeHost* Probe = nullptr;
 	const uint32 ViewId = AddSeamViewWithDocument(Rig, Probe, TEXT("JsModBoom"),
-		TEXT("<rml><head><script src=\"vacuus_js_mod_boom.mjs\"></script></head><body id=\"b\"/></rml>"));
+		*Fixture.Expand(TEXT("<rml><head><script src=\"@fixture@/vacuus_js_mod_boom.mjs\"></script></head><body id=\"b\"/></rml>")));
 	if (!TestTrue(TEXT("UI frames ran"), PumpRealFrames(*Rig.Thread, 2)))
 	{
 		return false;
@@ -371,7 +324,7 @@ bool FVaCuusJsModuleThrowTest::RunTest(const FString& /*Parameters*/)
 	// rejection lands during EvalModule's drain, and the async path's body
 	// promise is handled -- exactly one new fire.
 	Rig.Thread->EnqueueLoadDocumentFromMemory(ViewId,
-		TEXT("<rml><head><script src=\"vacuus_js_mod_boom2.mjs\"></script></head><body id=\"b2\"/></rml>"),
+		*Fixture.Expand(TEXT("<rml><head><script src=\"@fixture@/vacuus_js_mod_boom2.mjs\"></script></head><body id=\"b2\"/></rml>")),
 		/*LoadSerial=*/2);
 	if (!TestTrue(TEXT("UI frames ran"), PumpRealFrames(*Rig.Thread, 2)))
 	{
@@ -395,15 +348,18 @@ bool FVaCuusJsModuleMissingTest::RunTest(const FString& /*Parameters*/)
 {
 	using namespace VaCuusJsModuleTest;
 
-	const FString Root = GetPlantRoot();
-	if (Root.IsEmpty())
+	FJsTestFixture Fixture;
+	if (!Fixture.HasDocumentRoot())
 	{
-		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant modules in"));
+		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant test inputs"));
 		return true;
 	}
+	if (!Fixture.Create(*this))
+	{
+		return false;
+	}
 
-	FPlanter Planter;
-	if (!Planter.Plant(*this, Root / TEXT("vacuus_js_mod_miss.mjs"),
+	if (!Fixture.Plant(*this, TEXT("vacuus_js_mod_miss.mjs"),
 			TEXT("import './vacuus_js_mod_nope.js';\n")
 			TEXT("globalThis.never = 1;\n")))
 	{
@@ -416,15 +372,15 @@ bool FVaCuusJsModuleMissingTest::RunTest(const FString& /*Parameters*/)
 		return Boot == FDomTestRig::EBoot::Skip;
 	}
 
-	VaCuusExpectMessage(*this, TEXT("module 'vfs://vacuus_js_mod_nope.js' did not resolve to a readable file under the DevUI roots"), ELogVerbosity::Error, 1);
-	VaCuusExpectMessage(*this, TEXT("could not load module 'vfs://vacuus_js_mod_nope.js'"), ELogVerbosity::Error, 1);
+	VaCuusExpectMessage(*this, *Fixture.Expand(TEXT("module 'vfs://@fixture@/vacuus_js_mod_nope.js' did not resolve to a readable file under the DevUI roots")), ELogVerbosity::Error, 1);
+	VaCuusExpectMessage(*this, *Fixture.Expand(TEXT("could not load module 'vfs://@fixture@/vacuus_js_mod_nope.js'")), ELogVerbosity::Error, 1);
 
 	FJsDocProbeHost* Probe = nullptr;
 	const uint32 ViewId = AddSeamViewWithDocument(Rig, Probe, TEXT("JsModMiss"),
-		TEXT("<rml><head>")
-		TEXT("<script src=\"vacuus_js_mod_miss.mjs\"></script>")
+		*Fixture.Expand(TEXT("<rml><head>")
+		TEXT("<script src=\"@fixture@/vacuus_js_mod_miss.mjs\"></script>")
 		TEXT("<script>globalThis.afterMiss = 1;</script>")
-		TEXT("</head><body id=\"x\"/></rml>"));
+		TEXT("</head><body id=\"x\"/></rml>")));
 	if (!TestTrue(TEXT("UI frames ran"), PumpRealFrames(*Rig.Thread, 2)))
 	{
 		return false;
@@ -454,21 +410,24 @@ bool FVaCuusJsModuleCacheTest::RunTest(const FString& /*Parameters*/)
 	FVaCuusExpectedLog ExpectedLog(*this);
 	using namespace VaCuusJsModuleTest;
 
-	const FString Root = GetPlantRoot();
-	if (Root.IsEmpty())
+	FJsTestFixture Fixture;
+	if (!Fixture.HasDocumentRoot())
 	{
-		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant modules in"));
+		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant test inputs"));
 		return true;
 	}
+	if (!Fixture.Create(*this))
+	{
+		return false;
+	}
 
-	FPlanter Planter;
-	if (!Planter.Plant(*this, Root / TEXT("vacuus_js_mod_counter.js"),
+	if (!Fixture.Plant(*this, TEXT("vacuus_js_mod_counter.js"),
 			TEXT("console.log('VaCuusJsModCounter executed');\n")
 			TEXT("export const tick = 1;\n")) ||
-		!Planter.Plant(*this, Root / TEXT("vacuus_js_mod_c2.js"),
+		!Fixture.Plant(*this, TEXT("vacuus_js_mod_c2.js"),
 			TEXT("import { tick } from './vacuus_js_mod_counter.js';\n")
 			TEXT("export const c2 = tick;\n")) ||
-		!Planter.Plant(*this, Root / TEXT("vacuus_js_mod_cache_entry.mjs"),
+		!Fixture.Plant(*this, TEXT("vacuus_js_mod_cache_entry.mjs"),
 			TEXT("import { tick } from './vacuus_js_mod_counter.js';\n")
 			TEXT("import { c2 } from './vacuus_js_mod_c2.js';\n")
 			TEXT("globalThis.cacheTicks = tick + c2;\n")))
@@ -484,11 +443,11 @@ bool FVaCuusJsModuleCacheTest::RunTest(const FString& /*Parameters*/)
 
 	ExpectedLog.Expect(TEXT("VaCuusJsModCounter executed"), ELogVerbosity::Display, 2);
 
-	const TCHAR* CacheDoc =
-		TEXT("<rml><head><script src=\"vacuus_js_mod_cache_entry.mjs\"></script></head><body id=\"c\"/></rml>");
+	const FString CacheDoc =
+		Fixture.Expand(TEXT("<rml><head><script src=\"@fixture@/vacuus_js_mod_cache_entry.mjs\"></script></head><body id=\"c\"/></rml>"));
 
 	FJsDocProbeHost* Probe = nullptr;
-	const uint32 ViewId = AddSeamViewWithDocument(Rig, Probe, TEXT("JsModCache"), CacheDoc);
+	const uint32 ViewId = AddSeamViewWithDocument(Rig, Probe, TEXT("JsModCache"), *CacheDoc);
 	if (!TestTrue(TEXT("UI frames ran"), PumpRealFrames(*Rig.Thread, 2)))
 	{
 		return false;
@@ -524,16 +483,19 @@ bool FVaCuusJsModuleEscapeTest::RunTest(const FString& /*Parameters*/)
 {
 	using namespace VaCuusJsModuleTest;
 
-	const FString Root = GetPlantRoot();
-	if (Root.IsEmpty())
+	FJsTestFixture Fixture;
+	if (!Fixture.HasDocumentRoot())
 	{
-		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant modules in"));
+		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant test inputs"));
 		return true;
 	}
+	if (!Fixture.Create(*this))
+	{
+		return false;
+	}
 
-	FPlanter Planter;
-	if (!Planter.Plant(*this, Root / TEXT("vacuus_js_mod_escape.mjs"),
-			TEXT("import '../../etc/passwd.js';\n")
+	if (!Fixture.Plant(*this, TEXT("vacuus_js_mod_escape.mjs"),
+			TEXT("import '../../../outside.js';\n")
 			TEXT("globalThis.escaped = 1;\n")))
 	{
 		return false;
@@ -549,15 +511,15 @@ bool FVaCuusJsModuleEscapeTest::RunTest(const FString& /*Parameters*/)
 	// normalize thunk's UE_LOG), and the surfaced compile exception -- resolution runs
 	// INSIDE the entry's COMPILE_ONLY eval (quickjs.c:37395-37404), so the throw lands
 	// on the eval error path, which logs the same wording through ReportException.
-	VaCuusExpectMessage(*this, TEXT("module specifier '../../etc/passwd.js' (from 'vfs://vacuus_js_mod_escape.mjs') escapes the document roots; refused"), ELogVerbosity::Error, 1);
-	VaCuusExpectMessage(*this, TEXT("module specifier '../../etc/passwd.js' escapes the document roots"), ELogVerbosity::Error, 1);
+	VaCuusExpectMessage(*this, *Fixture.Expand(TEXT("module specifier '../../../outside.js' (from 'vfs://@fixture@/vacuus_js_mod_escape.mjs') escapes the document roots; refused")), ELogVerbosity::Error, 1);
+	VaCuusExpectMessage(*this, TEXT("module specifier '../../../outside.js' escapes the document roots"), ELogVerbosity::Error, 1);
 
 	FJsDocProbeHost* Probe = nullptr;
 	const uint32 ViewId = AddSeamViewWithDocument(Rig, Probe, TEXT("JsModEscape"),
-		TEXT("<rml><head>")
-		TEXT("<script src=\"vacuus_js_mod_escape.mjs\"></script>")
+		*Fixture.Expand(TEXT("<rml><head>")
+		TEXT("<script src=\"@fixture@/vacuus_js_mod_escape.mjs\"></script>")
 		TEXT("<script>globalThis.afterEscape = 1;</script>")
-		TEXT("</head><body id=\"x\"/></rml>"));
+		TEXT("</head><body id=\"x\"/></rml>")));
 	if (!TestTrue(TEXT("UI frames ran"), PumpRealFrames(*Rig.Thread, 2)))
 	{
 		return false;
@@ -571,5 +533,70 @@ bool FVaCuusJsModuleEscapeTest::RunTest(const FString& /*Parameters*/)
 
 	return true;
 }
+
+#if PLATFORM_WINDOWS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusJsModuleRootedTest, "VaCuus.Js.Modules.WindowsRootedRefused",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVaCuusJsModuleRootedTest::RunTest(const FString& /*Parameters*/)
+{
+	using namespace VaCuusJsModuleTest;
+
+	FJsTestFixture Fixture;
+	if (!Fixture.HasDocumentRoot())
+	{
+		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant test inputs"));
+		return true;
+	}
+	if (!Fixture.Create(*this) || !Fixture.Plant(*this, TEXT("dependency.js"), TEXT("globalThis.rootedRan = true;")))
+	{
+		return false;
+	}
+	const FString AbsolutePath = Fixture.AbsolutePath(TEXT("dependency.js"));
+	const FString Specifiers[] = {
+		AbsolutePath,
+		TEXT("vfs://") + AbsolutePath,
+		TEXT("unused/../") + AbsolutePath,
+		AbsolutePath.Left(2) + TEXT("dependency.js"),
+		TEXT("/fixture/dependency.js"),
+		TEXT("//fixture.invalid/share/dependency.js")
+	};
+
+	FString Markup(TEXT("<rml><head>"));
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Specifiers); ++Index)
+	{
+		const FString Entry = FString::Printf(TEXT("rooted%d.mjs"), Index);
+		const FString Source = FString::Printf(TEXT("import '%s'; globalThis.rootedEntryRan = true;"), *Specifiers[Index]);
+		if (!Fixture.Plant(*this, *Entry, *Source))
+		{
+			return false;
+		}
+		Markup += FString::Printf(TEXT("<script src=\"%s\"></script>"), *Fixture.VfsPath(*Entry));
+	}
+	Markup += TEXT("<script>globalThis.afterRooted = 1;</script></head><body/></rml>");
+
+	FDomTestRig Rig;
+	if (const FDomTestRig::EBoot Boot = Rig.Boot(*this); Boot != FDomTestRig::EBoot::Ok)
+	{
+		return Boot == FDomTestRig::EBoot::Skip;
+	}
+	VaCuusExpectMessage(*this, TEXT("escapes the document roots; refused"), ELogVerbosity::Error, UE_ARRAY_COUNT(Specifiers));
+	VaCuusExpectMessage(*this, TEXT("ReferenceError: module specifier"), ELogVerbosity::Error, UE_ARRAY_COUNT(Specifiers));
+
+	FJsDocProbeHost* Probe = nullptr;
+	const uint32 ViewId = AddSeamViewWithDocument(Rig, Probe, TEXT("JsModRooted"), *Markup);
+	if (!TestTrue(TEXT("UI frames ran"), PumpRealFrames(*Rig.Thread, 2)))
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("No rooted import ran"), Rig.Eval(ViewId, "typeof globalThis.rootedRan"), FString(TEXT("undefined")));
+	TestEqual(TEXT("No entry using a rooted import ran"),
+		Rig.Eval(ViewId, "typeof globalThis.rootedEntryRan"), FString(TEXT("undefined")));
+	TestEqual(TEXT("A later classic script ran"), Rig.Eval(ViewId, "globalThis.afterRooted"), FString(TEXT("1")));
+	TestEqual(TEXT("Each refusal surfaced once"), ReadErrorCount(Rig), uint64(UE_ARRAY_COUNT(Specifiers)));
+	return true;
+}
+#endif // PLATFORM_WINDOWS
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS

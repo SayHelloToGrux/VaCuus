@@ -1,7 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
 #include "VaCuusTestCompat.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
 
 #include "Misc/AutomationTest.h"
 
@@ -455,6 +454,60 @@ bool FVaCuusJsMallocDeltaTest::RunTest(const FString& Parameters)
 		Runtime.GetLiveBytes() <= LiveHeld - BufferBytes);
 	TestEqual(TEXT("no collection was involved anywhere here"), Runtime.GetNumCollections(), uint64(0));
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusJsDiagnosticWatchdogTest, "VaCuus.Js.Runtime.DiagnosticWatchdog",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVaCuusJsDiagnosticWatchdogTest::RunTest(const FString& Parameters)
+{
+	using namespace VaCuusJsRuntimeTest;
+
+	FVaCuusJsRuntime::FParams Params;
+	Params.WatchdogMs = 0;
+	FVaCuusJsRuntime Runtime(Params);
+	FScopedContext Scoped(Runtime);
+	if (!TestNotNull(TEXT("The script context initialized"), Scoped.Ctx))
+	{
+		return false;
+	}
+	JSContext* Ctx = Scoped.Ctx;
+
+	JSValue Setup = Eval(Ctx, "function spin() { const stop = Date.now() + 500; while (Date.now() < stop) {} }");
+	JS_FreeValue(Ctx, Setup);
+
+	VaCuusExpectMessage(*this, TEXT("JS watchdog: 'JS error formatting'"), ELogVerbosity::Error, 3);
+	VaCuusExpectMessage(*this, TEXT("JS exception in 'diagnostic-string': <unstringifiable>"), ELogVerbosity::Error, 1);
+	VaCuusExpectMessage(*this, TEXT("JS exception in 'diagnostic-stack': Error: original"), ELogVerbosity::Error, 1);
+	VaCuusExpectMessage(*this, TEXT("JS exception in 'diagnostic-stack-string': Error: original"), ELogVerbosity::Error, 1);
+
+	const JSValue SlowString = Eval(Ctx, "throw { toString() { spin(); return 'unreachable'; } };");
+	TestTrue(TEXT("The custom toString exception is pending"), JS_IsException(SlowString));
+	Runtime.ReportException(Ctx, TEXT("diagnostic-string"));
+	TestFalse(TEXT("A diagnostic conversion failure leaves no pending exception"), JS_HasException(Ctx));
+
+	const JSValue SlowStack = Eval(Ctx,
+		"var ex = new Error('original');"
+		"Object.defineProperty(ex, 'stack', {get() { spin(); return 'unreachable'; }}); throw ex;");
+	TestTrue(TEXT("The custom stack accessor exception is pending"), JS_IsException(SlowStack));
+	Runtime.ReportException(Ctx, TEXT("diagnostic-stack"));
+	TestFalse(TEXT("A timed-out stack getter leaves no pending exception"), JS_HasException(Ctx));
+
+	const JSValue ThrowingStack = Eval(Ctx,
+		"var ex = new Error('original');"
+		"Object.defineProperty(ex, 'stack', {value: { toString() { throw new Error('stack conversion failed'); } }});"
+		"throw ex;");
+	TestTrue(TEXT("The custom stack value exception is pending"), JS_IsException(ThrowingStack));
+	Runtime.ReportException(Ctx, TEXT("diagnostic-stack-string"));
+	TestFalse(TEXT("A throwing stack conversion leaves no pending exception"), JS_HasException(Ctx));
+	VaCuusExpectMessage(*this, TEXT("Unhandled JS promise rejection: <unstringifiable>"), ELogVerbosity::Error, 1);
+	const JSValue Rejected = Eval(Ctx, "Promise.reject({ toString() { spin(); return 'unreachable'; } });");
+	TestTrue(TEXT("The tracker returns the rejected promise"), JS_IsPromise(Rejected));
+	JS_FreeValue(Ctx, Rejected);
+	TestFalse(TEXT("The tracker leaves no pending exception"), JS_HasException(Ctx));
+	TestEqual(TEXT("Diagnostic formatting stays bounded with the regular watchdog disabled"),
+		Runtime.GetNumWatchdogTrips(), uint64(3));
 	return true;
 }
 

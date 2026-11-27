@@ -108,7 +108,7 @@ public:
 	static uint64 GetVersion_GameThread();
 
 	/** GAME THREAD. The current immutable snapshot; null before the first SetTable. */
-	static TSharedPtr<const FVaCuusTranslationSnapshot> GetSnapshot_GameThread();
+	static TSharedPtr<const FVaCuusTranslationSnapshot, ESPMode::ThreadSafe> GetSnapshot_GameThread();
 
 	/**
 	 * GAME THREAD. Re-enqueues the current snapshot to a (re)started UI thread — the
@@ -126,10 +126,13 @@ public:
 	 * version monotonic — non-decreasing, because a re-publish of the same snapshot to
 	 * a restarted UI thread is idempotent and a REGRESSION is the immutability bug.
 	 */
-	static void InstallSnapshot(const TSharedPtr<const FVaCuusTranslationSnapshot>& Snapshot);
+	static void InstallSnapshot(const TSharedPtr<const FVaCuusTranslationSnapshot, ESPMode::ThreadSafe>& Snapshot);
 
 	/** The installed snapshot, same thread contract as InstallSnapshot. Null = none yet. */
-	static TSharedPtr<const FVaCuusTranslationSnapshot> GetInstalledSnapshot();
+	static TSharedPtr<const FVaCuusTranslationSnapshot, ESPMode::ThreadSafe> GetInstalledSnapshot();
+
+	/** UI-frame-thread presence check without retaining the installed snapshot. */
+	static bool HasInstalledSnapshot();
 
 	/**
 	 * UI-frame thread: Key through the installed snapshot. True = translated (Out

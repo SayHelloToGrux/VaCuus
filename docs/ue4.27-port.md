@@ -40,10 +40,14 @@ UE 4.27 and on an Oculus 4.27 fork.
 - JavaScript through `VaCuusJs`, including document scripts and modules, the DOM bridge, host events,
   timers, and the JS watchdog. The 4.27 C++ bridge builds as C++17. QuickJS itself builds from the
   vendored sources as C on Android. The Win64 module links a static library compiled with MSVC C11
-  because the legacy UBT cannot select that dialect for C files. To regenerate the library from an
-  x64 Visual Studio 2022 Developer PowerShell, run `Tools/ue427_build_quickjs.ps1` with
-  `-IntermediateDirectory` pointing to a scratch directory. The archive targets Unreal's default
-  dynamic release CRT.
+  because legacy UBT cannot select that dialect for C files. The archive uses the v142
+  14.29.30133 toolset, Windows SDK 10.0.19041.0, and Unreal's dynamic release CRT. Open an
+  x64 developer prompt with `vcvarsall.bat x64 10.0.19041.0 -vcvars_ver=14.29.30133`,
+  then run `Tools/ue427_build_quickjs.ps1` with `-IntermediateDirectory` set to a scratch
+  directory. The Android QuickJS bridge and C relays retain a private native ABI.
+- On 4.27, Shipping without a configured `BundleAssetPath` stages the supported loose
+  DevUI formats, including external JavaScript and modules, and excludes `Tests` directories.
+  A configured bundle supplies the assets when present. UE5 Shipping uses bundles.
 - Cooking and mounting `UVaCuusBundle` assets. The 4.27 cook uses the legacy `PreSave` target
   platform argument and releases the staging data through `ClearAllCachedCookedPlatformData`.
   The portable unkeyed BLAKE3 implementation produces the same 32-byte index hash as UE5.
@@ -181,6 +185,22 @@ accept instead (for example a raw object pointer instead of `TObjectPtr`).
 
 ## Verification on 4.27
 
+- JavaScript review. All 122 selected Win64 editor cases passed. The suite exercises
+  the callable and diagnostic watchdogs, Windows rooted-module rejection, transient
+  bundle and loose reads, and exact console level, category and log scope. The watchdog,
+  module-root restrictions, and shared ownership and test-lifetime fixes apply to both
+  engines. The two v142 archive builds produced SHA-256
+  `fe5b78586f076521b1dc2647db240af1a6c33d9686abc7bbf16a5fa2970c38f9`.
+  A v142-linked smoke program evaluated JavaScript. The Win64 editor and the Quest arm64
+  game linked with zero errors and no new VaCuus warnings. The game ELF has zero
+  exported `JS_*` symbols, down from 253. The QuickJS runtime and evaluator are local
+  hidden symbols. In a Win64 Shipping package with no configured bundle, the pak
+  contained the proof document, its external `.mjs` entry and its imported `.js`
+  dependency. The pak index contained no DevUI test files or proof bundle.
+  The inspected `.work/evidence/rv05-shipping.png` shows the caption written by
+  the imported module on a teal bar over a dark background. Quest device
+  execution remains unverified.
+
 - Screen-host review. Win64 editor and Quest arm64 built with zero errors and no new
   VaCuus warnings. The 63-case screen, world, and input run and nine additional
   loading-thread, document, and lifetime cases passed. One Slate capture subcheck
@@ -243,7 +263,7 @@ accept instead (for example a raw object pointer instead of `TObjectPtr`).
 - Full-port JavaScript stage. All 80 focused Win64 editor tests passed. The Win64 editor and
   Quest arm64 game target built with zero errors and no new VaCuus warnings. The tests cover
   the DOM, script lifecycle, timers, imports, routing, errors, and the reference HUD. The
-  bundle-backed script test follows bundle packing. Quest runtime remains unverified.
+  transient bundle script test exercises bundle and loose reads independently of cooking. Quest runtime remains unverified.
 
 - Full-port screen host stage. A Win64 game run showed a `UVaCuusWidget` document over moving
   colored scene tiles. The inspected `.work/evidence/04-screen.png` and

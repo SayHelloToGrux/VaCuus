@@ -1,7 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
 #include "VaCuusTestCompat.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
 
 #include "Misc/AutomationTest.h"
 
@@ -88,16 +87,11 @@ public:
 	{
 	}
 
-	/**
-	 * RESERVED ONCE, NEVER REALLOCATED (the FArrayCostHost rule): the test thread reads settled
-	 * records while a coalesced trigger may still append one more, and Reserve keeps those
-	 * earlier-record reads valid. The longest soak here is ~7000 frames; hitting the capacity
-	 * would start reallocating under the reader, so the soak length is capped well below it
-	 * (MaxSoakFrames).
-	 */
+	// Allocate all records before publishing any. The game thread can read
+	// settled slots while the UI thread writes the next slot without changing array metadata.
 	virtual bool OnInitialized() override
 	{
-		FrameLog.Reserve(16384);
+		FrameLog.SetNum(16384);
 		return true;
 	}
 
@@ -132,7 +126,12 @@ public:
 
 		// Outside the bracket, like every M3b cost host's own observations: the perf-slot
 		// and counter reads are the instrument, not the cost under measurement.
-		FJsCostFrameRecord& Frame = FrameLog.AddDefaulted_GetRef();
+		const uint64 RecordIndex = Status->FramesRecorded.load(std::memory_order_relaxed);
+		if (RecordIndex >= uint64(FrameLog.Num()))
+		{
+			return;
+		}
+		FJsCostFrameRecord& Frame = FrameLog[int32(RecordIndex)];
 		Frame.UpdateMs = (AfterUpdate - BeforeUpdate) * 1000.0;
 		Frame.PumpMs = FVaCuusPerfLog::GetLastSampleMs(FVaCuusPerfLog::JsPump);
 		Frame.PrevGcMs = FVaCuusPerfLog::GetLastSampleMs(FVaCuusPerfLog::JsGC);

@@ -255,94 +255,74 @@ void FVaCuusJsViewContext::Eval(const FString& Source, const FString& SourceName
 
 void FVaCuusJsViewContext::DispatchUnload()
 {
-	if (Ctx == nullptr)
+	if (DispatchHostHook("onUnload", TEXT("vacuus.onUnload"), nullptr))
 	{
-		return;
+		Runtime.NoteUnloadCallbackRun();
 	}
-
-	// Read through the property chain at DISPATCH time, not registration time:
-	// whatever function `vacuus.onUnload` holds right now is the callback, so a
-	// script can re-assign or clear it up to the last moment -- the on*
-	// attribute's read-at-fire semantics, one level up. A script that clobbered
-	// the `vacuus` global with a non-object simply has no callback; property
-	// reads on a plain object cannot throw here.
-	JSValue Global = JS_GetGlobalObject(Ctx);
-	JSValue Vacuus = JS_GetPropertyStr(Ctx, Global, "vacuus");
-	JS_FreeValue(Ctx, Global);
-	if (!JS_IsObject(Vacuus))
-	{
-		JS_FreeValue(Ctx, Vacuus);
-		return;
-	}
-
-	JSValue Fn = JS_GetPropertyStr(Ctx, Vacuus, "onUnload");
-	JS_FreeValue(Ctx, Vacuus);
-	if (!JS_IsFunction(Ctx, Fn))
-	{
-		JS_FreeValue(Ctx, Fn);
-		return;
-	}
-
-	// The house entry shape (Eval's): guard wraps the call only, the exception
-	// is consumed after it closes, a throw is the callback's own problem and
-	// never escapes into the close path that asked.
-	JSValue Ret;
-	{
-		FVaCuusJsEntryGuard Guard(Runtime, Ctx, TEXT("vacuus.onUnload"));
-		Ret = JS_Call(Ctx, Fn, JS_UNDEFINED, 0, nullptr);
-	}
-	Runtime.NoteUnloadCallbackRun();
-	if (JS_IsException(Ret))
-	{
-		Runtime.ReportException(Ctx, TEXT("vacuus.onUnload"));
-	}
-	JS_FreeValue(Ctx, Ret);
-	JS_FreeValue(Ctx, Fn);
 }
 
 void FVaCuusJsViewContext::DispatchLanguageChanged(const FString& Tag)
 {
+	if (DispatchHostHook("onLanguageChanged", TEXT("vacuus.onLanguageChanged"), &Tag))
+	{
+		Runtime.NoteLanguageCallbackRun();
+	}
+}
+
+JSValue FVaCuusJsViewContext::GetHostHook(const char* Name)
+{
+	const JSValue Global = JS_GetGlobalObject(Ctx);
+	const JSValue Vacuus = JS_GetPropertyStr(Ctx, Global, "vacuus");
+	JS_FreeValue(Ctx, Global);
+	if (JS_IsException(Vacuus))
+	{
+		return JS_EXCEPTION;
+	}
+
+	const JSValue Hook = JS_IsObject(Vacuus) ? JS_GetPropertyStr(Ctx, Vacuus, Name) : JS_UNDEFINED;
+	JS_FreeValue(Ctx, Vacuus);
+	return Hook;
+}
+
+bool FVaCuusJsViewContext::DispatchHostHook(const char* Name, const TCHAR* SourceName, const FString* Argument)
+{
 	if (Ctx == nullptr)
 	{
-		return;
+		return false;
 	}
 
-	// Read through the property chain at DISPATCH time, exactly as DispatchUnload argues: the
-	// callback is whatever `vacuus.onLanguageChanged` holds right now, so a script may re-assign
-	// or clear it up to the last moment.
-	JSValue Global = JS_GetGlobalObject(Ctx);
-	JSValue Vacuus = JS_GetPropertyStr(Ctx, Global, "vacuus");
-	JS_FreeValue(Ctx, Global);
-	if (!JS_IsObject(Vacuus))
+	bool bInvoked = false;
+	JSValue Result = JS_UNDEFINED;
 	{
-		JS_FreeValue(Ctx, Vacuus);
-		return;
+		// Both the global and the hook can be replaced with scripted accessors.
+		FVaCuusJsEntryGuard Guard(Runtime, Ctx, SourceName);
+		const JSValue Hook = GetHostHook(Name);
+		if (JS_IsException(Hook))
+		{
+			Result = JS_EXCEPTION;
+		}
+		else if (JS_IsFunction(Ctx, Hook))
+		{
+			JSValue Arg = Argument != nullptr ? JS_NewString(Ctx, TCHAR_TO_UTF8(**Argument)) : JS_UNDEFINED;
+			if (JS_IsException(Arg))
+			{
+				Result = JS_EXCEPTION;
+			}
+			else
+			{
+				bInvoked = true;
+				Result = JS_Call(Ctx, Hook, JS_UNDEFINED, Argument != nullptr ? 1 : 0, &Arg);
+			}
+			JS_FreeValue(Ctx, Arg);
+		}
+		JS_FreeValue(Ctx, Hook);
 	}
-
-	JSValue Fn = JS_GetPropertyStr(Ctx, Vacuus, "onLanguageChanged");
-	JS_FreeValue(Ctx, Vacuus);
-	if (!JS_IsFunction(Ctx, Fn))
+	if (JS_IsException(Result))
 	{
-		JS_FreeValue(Ctx, Fn);
-		return;
+		Runtime.ReportException(Ctx, SourceName);
 	}
-
-	// The house entry shape: guard wraps the call only, a throw is the callback's own problem
-	// and never escapes into the drain that asked.
-	JSValue Arg = JS_NewString(Ctx, TCHAR_TO_UTF8(*Tag));
-	JSValue Ret;
-	{
-		FVaCuusJsEntryGuard Guard(Runtime, Ctx, TEXT("vacuus.onLanguageChanged"));
-		Ret = JS_Call(Ctx, Fn, JS_UNDEFINED, 1, &Arg);
-	}
-	Runtime.NoteLanguageCallbackRun();
-	if (JS_IsException(Ret))
-	{
-		Runtime.ReportException(Ctx, TEXT("vacuus.onLanguageChanged"));
-	}
-	JS_FreeValue(Ctx, Ret);
-	JS_FreeValue(Ctx, Arg);
-	JS_FreeValue(Ctx, Fn);
+	JS_FreeValue(Ctx, Result);
+	return bInvoked;
 }
 
 void FVaCuusJsViewContext::PumpCallbacks(double NowSeconds)

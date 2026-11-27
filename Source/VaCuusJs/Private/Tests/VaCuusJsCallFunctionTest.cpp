@@ -1,7 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
 #include "VaCuusTestCompat.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
 
 #include "Misc/AutomationTest.h"
 
@@ -191,6 +190,55 @@ bool FVaCuusJsCallFunctionRefusalTest::RunTest(const FString& Parameters)
 	Host.CallFunction(TestViewId + 999, TEXT("vacuus.onThing"), {});
 
 	Host.Shutdown();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusJsAccessorWatchdogTest, "VaCuus.Js.CallFunction.AccessorWatchdog",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVaCuusJsAccessorWatchdogTest::RunTest(const FString& Parameters)
+{
+	FVaCuusJsRuntime::FParams Params;
+	Params.WatchdogMs = 50;
+	FVaCuusJsRuntime Runtime(Params);
+	FVaCuusJsViewContext View(Runtime, 41, 0.0, false, 0);
+	if (!TestTrue(TEXT("The script context initialized"), View.IsValid()))
+	{
+		return false;
+	}
+
+	// The time-based escape bounds the test even if the watchdog is removed.
+	View.Eval(TEXT(
+		"globalThis.canary = false;"
+		"function spin() { const stop = Date.now() + 500; while (Date.now() < stop) {} }"
+		"globalThis.owner = { get nested() { spin(); return { fn() { canary = true; } }; } };"
+		"Object.defineProperty(vacuus, 'onUnload', {get() { spin(); return () => { canary = true; }; }});"),
+		TEXT("accessor-watchdog-setup"));
+
+	VaCuusExpectMessage(*this, TEXT("JS watchdog: 'owner.nested.fn'"), ELogVerbosity::Error, 1);
+	VaCuusExpectMessage(*this, TEXT("JS exception in 'owner.nested.fn': InternalError: interrupted"), ELogVerbosity::Error, 1);
+	View.CallFunction(TEXT("owner.nested.fn"), {});
+
+	VaCuusExpectMessage(*this, TEXT("JS watchdog: 'vacuus.onUnload'"), ELogVerbosity::Error, 1);
+	VaCuusExpectMessage(*this, TEXT("JS exception in 'vacuus.onUnload': InternalError: interrupted"), ELogVerbosity::Error, 1);
+	View.DispatchUnload();
+
+	View.Eval(TEXT("Object.defineProperty(globalThis, 'vacuus', {get() { throw new Error('hook lookup failed'); }});"),
+		TEXT("accessor-language-setup"));
+	VaCuusExpectMessage(*this, TEXT("JS exception in 'vacuus.onLanguageChanged': Error: hook lookup failed"),
+		ELogVerbosity::Error, 1);
+	View.DispatchLanguageChanged(TEXT("fr"));
+
+	JSContext* Ctx = View.GetContext();
+	TestFalse(TEXT("Each lookup exception was consumed"), JS_HasException(Ctx));
+	TestEqual(TEXT("Both slow getters tripped the watchdog"), Runtime.GetNumWatchdogTrips(), uint64(2));
+	TestEqual(TEXT("No unload body was invoked"), Runtime.GetNumUnloadCallbacksRun(), uint64(0));
+	TestEqual(TEXT("No language callback was invoked"), Runtime.GetNumLanguageCallbacksRun(), uint64(0));
+	const JSValue Global = JS_GetGlobalObject(Ctx);
+	const JSValue Canary = JS_GetPropertyStr(Ctx, Global, "canary");
+	JS_FreeValue(Ctx, Global);
+	TestFalse(TEXT("No callback was reached through a timed-out getter"), JS_ToBool(Ctx, Canary) != 0);
+	JS_FreeValue(Ctx, Canary);
 	return true;
 }
 

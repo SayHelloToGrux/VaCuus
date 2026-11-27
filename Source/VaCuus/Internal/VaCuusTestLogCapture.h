@@ -57,6 +57,14 @@ public:
 		return Entries;
 	}
 
+	/** Index of the first entry logged after an expectation is registered. */
+	int32 GetEntryCount()
+	{
+		GLog->FlushThreadedLogs();
+		FScopeLock Lock(&Mutex);
+		return Entries.Num();
+	}
+
 	/** Entries containing Fragment (case-sensitive), at any verbosity. */
 	int32 Count(const TCHAR* Fragment)
 	{

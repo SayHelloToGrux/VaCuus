@@ -73,6 +73,32 @@ FString MakeModuleName(const FString& InRootRelativePath)
 
 namespace VaCuusJsModulesInternal
 {
+static bool IsRootRelative(const FString& Path)
+{
+	// A drive prefix can appear even after collapsing "directory/..". Reject
+	// colon anywhere so neither drive-qualified names nor device streams pass.
+	return !Path.IsEmpty() && FPaths::IsRelative(Path) &&
+		!Path.StartsWith(TEXT("\\")) && !Path.Contains(TEXT(":"));
+}
+
+static bool CanonicalizeImport(const FString& Path, FString& OutCanonical)
+{
+	if (!IsRootRelative(Path) || !VaCuusJsModules::CanonicalizeVfsRelativePath(Path, OutCanonical) ||
+		!IsRootRelative(OutCanonical))
+	{
+		return false;
+	}
+#if PLATFORM_WINDOWS
+	// Win32 can strip trailing dots and spaces from path components.
+	if (OutCanonical.EndsWith(TEXT(".")) || OutCanonical.EndsWith(TEXT(" ")) ||
+		OutCanonical.Contains(TEXT("./")) || OutCanonical.Contains(TEXT(" /")))
+	{
+		return false;
+	}
+#endif
+	return true;
+}
+
 /**
  * import.meta.url = the module's canonical vfs name -- the same string the
  * per-context cache keys on, so a module can hand its own url back to import()
@@ -124,8 +150,7 @@ char* FVaCuusJsViewContext::ModuleNormalizeThunk(
 		// the VFS root; an INLINE script's name ("vacuus://x.rml:3") contains
 		// slashes, so GetPath answers "vacuus:/" -- StripVfsScheme strips only
 		// vfs:// -- and the combined name canonicalizes to "vacuus:/<spec>",
-		// which resolves under no root and fails LOUDLY at the loader, naming
-		// the probe. So: relative dynamic imports work from named classic
+		// which is refused as a non-relative import. So: relative dynamic imports work from named classic
 		// sources, and from inline documents they are a diagnosed miss -- use a
 		// root-relative or vfs:// specifier there. Documented, not fought.
 		const FString BaseDir = FPaths::GetPath(StripVfsScheme(FString(UTF8_TO_TCHAR(BaseName))));
@@ -140,7 +165,7 @@ char* FVaCuusJsViewContext::ModuleNormalizeThunk(
 	}
 
 	FString Canonical;
-	if (!CanonicalizeVfsRelativePath(StripVfsScheme(Combined), Canonical))
+	if (!VaCuusJsModulesInternal::CanonicalizeImport(StripVfsScheme(Combined), Canonical))
 	{
 		UE_LOG(LogVaCuusJS, Error,
 			TEXT("View %u: module specifier '%hs' (from '%hs') escapes the document roots; refused"),
@@ -176,17 +201,12 @@ JSModuleDef* FVaCuusJsViewContext::ModuleLoaderThunk(JSContext* Ctx, const char*
 		return nullptr;
 	}
 
-	// ModuleName is normalize's output: "vfs://<canonical>". Strip the scheme
-	// BEFORE resolution -- FPaths::IsRelative calls "vfs://x" relative, so the
-	// unstripped name would probe "<Root>/vfs://x" and miss (the
-	// plugin-integration.md section 3 trap) -- then let the ordered roots (or an
-	// absolute passthrough) answer, and read through the pak-transparent
-	// IPlatformFile path, same as <script src> (VaCuusJsScriptSource).
+	// Only a canonical root-relative name from the normalize callback may be loaded.
 	const FString VfsPath = StripVfsScheme(FString(UTF8_TO_TCHAR(ModuleName)));
-	// ReadScriptByVfsPath (M6): bundle-first, then the ordered roots -- see
-	// VaCuusJsScriptSource.h; a bundle-only Shipping build has no loose file here.
+	FString Canonical;
 	FString Source;
-	if (!VaCuusJsScriptSource::ReadScriptByVfsPath(VfsPath, Source))
+	if (!VaCuusJsModulesInternal::CanonicalizeImport(VfsPath, Canonical) || !Canonical.Equals(VfsPath, ESearchCase::CaseSensitive) ||
+		!VaCuusJsScriptSource::ReadModuleByVfsPath(Canonical, Source))
 	{
 		// Both diagnostics (spec 3.7): OUR Error names what was probed and where;
 		// the thrown ReferenceError -- the engine's own no-loader wording
