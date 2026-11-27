@@ -88,6 +88,10 @@ inline const TCHAR* VirtualKeyboardOverrideName()
 
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 bool RequiresVirtualKeyboard();
+
+/** See SVaCuusWidget::DeferredVirtualKeyboardGeneration. Longer than Java's 200 ms field-switch delay. */
+constexpr double VirtualKeyboardSwitchDrainSeconds = 0.25;
+bool DefersVirtualKeyboardFieldSwitch();
 #else
 inline bool RequiresVirtualKeyboard()
 {

@@ -772,6 +772,19 @@ private:
 
 	/** Field the shown keyboard belongs to; 0 means "no keyboard is up for this view". */
 	uint64 ShownVirtualKeyboardFieldGeneration = 0;
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	/**
+	 * UE 4.27 Android hands text and selection to the PROCESS-WIDE keyboard target after a
+	 * delay (GameActivity.java: 100 ms for text, 200 ms for a field switch), and the native side
+	 * resolves the target when the game thread runs the task, not when Java produced it. A
+	 * direct field-to-field switch therefore dismisses first and shows the next field's entry
+	 * only after this drain window, so an edit made in the old field cannot be stamped with the
+	 * new field's generation. 0 = nothing deferred.
+	 */
+	uint64 DeferredVirtualKeyboardGeneration = 0;
+	double DeferredVirtualKeyboardShowTime = 0.0;
+#endif
 	int32 VirtualKeyboardFocusUser = 0;
 
 	//~ Left-stick navigation state (D13). Latched from OnAnalogValueChanged, consumed by

@@ -8,6 +8,11 @@
 #include "VaCuusTextOffsets.h"
 #include "VaCuusView.h"
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+// Java posts the text 100 ms after the selection it belongs to; allow scheduling slack.
+static constexpr double SelectionPairingSeconds = 0.25;
+#endif
+
 TSharedRef<FVaCuusVirtualKeyboardEntry> FVaCuusVirtualKeyboardEntry::Create(UVaCuusView& InView)
 {
 	return MakeShareable(new FVaCuusVirtualKeyboardEntry(InView));
@@ -82,10 +87,32 @@ void FVaCuusVirtualKeyboardEntry::SetTextFromVirtualKeyboard(const FText& InNewT
 	// field that has since been blurred would not corrupt an offset, it would overwrite a
 	// different field's entire contents. VaCuusTextInput::ApplyMutation drops it on mismatch.
 	ViewPtr->SendInput(FVaCuusInputEvent::VirtualKeyboardValue(State.Generation, NewValue));
+#if WITH_DEV_AUTOMATION_TESTS
+	++StampedPushes;
+#endif
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// A selection that arrived just before this value was converted against the older value;
+	// the whole-value push also leaves the caret at the end. Re-apply it against this value.
+	if (PendingSelStart != INDEX_NONE && FPlatformTime::Seconds() - PendingSelTime < SelectionPairingSeconds)
+	{
+		SendSelection(*ViewPtr, NewValue, PendingSelStart, PendingSelEnd);
+	}
+	PendingSelStart = PendingSelEnd = INDEX_NONE;
+#endif
 
 	UE_LOG(LogVaCuus, Verbose, TEXT("Virtual keyboard: pushed %d characters into field generation %llu (entry type %d)"),
 		NewValue.Len(), State.Generation, int32(TextEntryType));
 }
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+void FVaCuusVirtualKeyboardEntry::SendSelection(UVaCuusView& ViewRef, const FString& Value, int32 SelStart, int32 SelEnd) const
+{
+	const bool bCaretAtBeginning = SelEnd < SelStart;
+	const int32 Begin = VaCuusTextInput::Utf16IndexToCharacterOffset(Value, FMath::Min(SelStart, SelEnd));
+	const int32 End = VaCuusTextInput::Utf16IndexToCharacterOffset(Value, FMath::Max(SelStart, SelEnd));
+	ViewRef.SendInput(FVaCuusInputEvent::ImeSetSelectionRange(State.Generation, Begin, End, bCaretAtBeginning));
+}
+#endif
 
 void FVaCuusVirtualKeyboardEntry::SetSelectionFromVirtualKeyboard(int InSelStart, int InSelEnd)
 {
@@ -100,10 +127,10 @@ void FVaCuusVirtualKeyboardEntry::SetSelectionFromVirtualKeyboard(int InSelStart
 		return;
 	}
 	const FString& Value = bHasPushedValue ? PushedValue : State.Value;
-	const bool bCaretAtBeginning = InSelEnd < InSelStart;
-	const int32 Begin = VaCuusTextInput::Utf16IndexToCharacterOffset(Value, FMath::Min(InSelStart, InSelEnd));
-	const int32 End = VaCuusTextInput::Utf16IndexToCharacterOffset(Value, FMath::Max(InSelStart, InSelEnd));
-	ViewPtr->SendInput(FVaCuusInputEvent::ImeSetSelectionRange(State.Generation, Begin, End, bCaretAtBeginning));
+	SendSelection(*ViewPtr, Value, InSelStart, InSelEnd);
+	PendingSelStart = InSelStart;
+	PendingSelEnd = InSelEnd;
+	PendingSelTime = FPlatformTime::Seconds();
 #else
 	// DECLINED, WITH THE SAME ANSWER SLATE'S OWN REFERENCE IMPLEMENTATION GIVES:
 	// SVirtualKeyboardEntry::SetSelectionFromVirtualKeyboard has an empty body and says

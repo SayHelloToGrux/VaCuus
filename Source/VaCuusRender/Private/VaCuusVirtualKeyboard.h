@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/EngineVersionComparison.h"
 
 #include "VaCuusInteractiveSnapshot.h"
 
@@ -100,8 +101,18 @@ public:
 	virtual bool IsMultilineEntry() const override;
 	//~ End IVirtualKeyboardEntry
 
+#if WITH_DEV_AUTOMATION_TESTS
+	/** Value pushes that reached the view stamped with a field generation (tests only). */
+	int32 GetStampedPushCount_Debug() const { return StampedPushes; }
+#endif
+
 private:
 	explicit FVaCuusVirtualKeyboardEntry(UVaCuusView& InView);
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	/** Converts Java UTF-16 indices against Value and sends them stamped with this field. */
+	void SendSelection(UVaCuusView& ViewRef, const FString& Value, int32 SelStart, int32 SelEnd) const;
+#endif
 
 	/**
 	 * The view, or null after Shutdown().
@@ -128,4 +139,18 @@ private:
 	 */
 	FString PushedValue;
 	bool bHasPushedValue = false;
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	/**
+	 * UE 4.27 Android sends a selection change at once and the text that produced it 100 ms
+	 * later (GameActivity.java), so the indices can belong to a value VaCuus has not seen yet.
+	 * The raw UTF-16 indices are kept and re-applied against the value the next push carries.
+	 */
+	int32 PendingSelStart = INDEX_NONE;
+	int32 PendingSelEnd = INDEX_NONE;
+	double PendingSelTime = 0.0;
+#endif
+#if WITH_DEV_AUTOMATION_TESTS
+	int32 StampedPushes = 0;
+#endif
 };

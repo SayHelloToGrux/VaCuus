@@ -16,6 +16,7 @@
 #include "VaCuusTestDocumentHost.h"
 #include "VaCuusUIThread.h"
 #include "VaCuusView.h"
+#include "VaCuusVirtualKeyboard.h"
 #include "VaCuusViewStatus.h"
 
 #include "Engine/GameInstance.h"
@@ -72,25 +73,32 @@ public:
 
 		// READ OFF THE ELEMENT, ON THE UI THREAD. The published shadow is our own bookkeeping;
 		// the element's value is RmlUi's, and it is the only thing that proves a push landed.
-		FieldValue.Reset();
-		if (RmlDocument)
-		{
-			if (Rml::Element* Field = RmlDocument->GetElementById("field"))
-			{
-				if (Rml::ElementFormControl* Control = VaCuusCastFormControl(*Field))
-				{
-					FieldValue = UTF8_TO_TCHAR(Control->GetValue().c_str());
-				}
-			}
-		}
+		FieldValue = ReadValue("field");
+		AreaValue = ReadValue("area");
 
 		Status->FramesRecorded.fetch_add(1, std::memory_order_release);
 	}
 
 	FString FocusId;
 	FString FieldValue;
+	FString AreaValue;
 
 private:
+	FString ReadValue(const char* Id) const
+	{
+		if (RmlDocument)
+		{
+			if (Rml::Element* Element = RmlDocument->GetElementById(Id))
+			{
+				if (Rml::ElementFormControl* Control = VaCuusCastFormControl(*Element))
+				{
+					return UTF8_TO_TCHAR(Control->GetValue().c_str());
+				}
+			}
+		}
+		return FString();
+	}
+
 	uint64 SnapshotGeneration = 0;
 };
 
@@ -440,6 +448,18 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The caret moves to the start without collapsing the range"),
 		ForwardSelection.bCaretValid && ReverseSelection.bCaretValid &&
 		ReverseSelection.CaretPosition.X < ForwardSelection.CaretPosition.X);
+	// SELECTION BEFORE TEXT, the order 4.27 Android uses for a mid-string insert: Java posts the
+	// caret at once and the text 100 ms later, so the indices belong to the value still to come.
+	Entry->SetSelectionFromVirtualKeyboard(4, 4);
+	Entry->SetTextFromVirtualKeyboard(FText::FromString(TEXT("A😀xB")), ETextEntryType::TextEntryUpdated);
+	TestTrue(TEXT("The selection-before-text queue drained"), RunFrames(*UIThread, 2));
+	View->PollStatus();
+	TestEqual(TEXT("A selection that preceded its text lands in the new value"),
+		View->GetSnapshot().TextField.SelectionBegin, 4);
+	TestEqual(TEXT("...as a caret, not as the end-of-value default"), View->GetSnapshot().TextField.SelectionEnd, 4);
+
+	// A selection older than the pairing window is not re-applied to an unrelated later value.
+	FPlatformProcess::Sleep(0.3f);
 	Entry->SetTextFromVirtualKeyboard(FText::FromString(TEXT("Neo")), ETextEntryType::TextEntryUpdated);
 	TestTrue(TEXT("The original probe value was restored"), RunFrames(*UIThread, 2));
 	View->PollStatus();
@@ -489,6 +509,8 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 			int64(Widget->GetShownVirtualKeyboardFieldGeneration_Debug()), int64(FieldGeneration));
 	}
 
+	TSharedPtr<IVirtualKeyboardEntry> AreaEntry;
+
 	// 6. <textarea> IS THE MULTI-LINE ENTRY. Android turns this into TYPE_TEXT_FLAG_MULTI_LINE,
 	// i.e. a newline key instead of a "done" key (AndroidPlatformTextField.cpp:98-99).
 	{
@@ -501,7 +523,7 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 			return false;
 		}
 
-		TSharedPtr<IVirtualKeyboardEntry> AreaEntry = Widget->GetShownVirtualKeyboardEntry_Debug();
+		AreaEntry = Widget->GetShownVirtualKeyboardEntry_Debug();
 		if (!TestValid(TEXT("A keyboard is shown for the textarea"), AreaEntry))
 		{
 			return false;
@@ -530,14 +552,71 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 		// dismiss animation outlives the dismiss call on both backends, and Android pushes the
 		// buffer one final time as it goes (AndroidJNI.cpp:1267-1269); the generation stamp is
 		// what makes that harmless.
-		Entry->SetTextFromVirtualKeyboard(FText::FromString(TEXT("late")), ETextEntryType::TextEntryCanceled);
+		// The push comes from the entry that was ACTIVE when the keyboard was dismissed (the
+		// textarea's): it survives the dismiss, so the push really is stamped and enqueued, and it
+		// is the UI thread's generation check that drops it.
+		const FVaCuusVirtualKeyboardEntry& AreaVaCuusEntry = static_cast<const FVaCuusVirtualKeyboardEntry&>(*AreaEntry);
+		const int32 StampedBefore = AreaVaCuusEntry.GetStampedPushCount_Debug();
+		const FString AreaValueBefore = Host->AreaValue;
+		AreaEntry->SetTextFromVirtualKeyboard(FText::FromString(TEXT("late")), ETextEntryType::TextEntryCanceled);
+		TestEqual(TEXT("The late push from the dismissed entry was stamped and sent"),
+			AreaVaCuusEntry.GetStampedPushCount_Debug(), StampedBefore + 1);
 		if (!TestTrue(TEXT("UI frame ran after the late push"), RunFrames(*UIThread, 1)))
 		{
 			return false;
 		}
 		TestEqual(TEXT("A push stamped for a field that lost focus changes nothing"), Host->FieldValue,
 			FString(TEXT("Neo")));
+		TestEqual(TEXT("...not even the field it was stamped for"), Host->AreaValue, AreaValueBefore);
+
+		// An entry retired by an earlier field switch is shut down: its push never leaves it.
+		const int32 RetiredBefore = static_cast<const FVaCuusVirtualKeyboardEntry&>(*Entry).GetStampedPushCount_Debug();
+		Entry->SetTextFromVirtualKeyboard(FText::FromString(TEXT("retired")), ETextEntryType::TextEntryCanceled);
+		TestEqual(TEXT("A retired entry sends nothing"),
+			static_cast<const FVaCuusVirtualKeyboardEntry&>(*Entry).GetStampedPushCount_Debug(), RetiredBefore);
 	}
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 7b. A DIRECT FIELD SWITCH WAITS OUT THE PLATFORM'S DRAIN (4.27 Android's default; forced on
+	// here). Java delivers the old field's last text up to 200 ms after the switch and the native
+	// side resolves the CURRENT keyboard target then, so the new field's entry is not installed
+	// until that window has passed.
+	{
+		IConsoleVariable* const Defer = IConsoleManager::Get().FindConsoleVariable(TEXT("vacuus.DeferVirtualKeyboardSwitch"));
+		if (!TestNotNull(TEXT("The deferral switch exists"), Defer))
+		{
+			return false;
+		}
+		Defer->Set(TEXT("1"), ECVF_SetByCode);
+		ON_SCOPE_EXIT { Defer->Set(TEXT("-1"), ECVF_SetByCode); };
+
+		if (!TestTrue(TEXT("UI frame ran after clicking the field (deferral)"), ClickAndSettle(GFieldPoint)))
+		{
+			return false;
+		}
+		const TSharedPtr<IVirtualKeyboardEntry> FieldEntry = Widget->GetShownVirtualKeyboardEntry_Debug();
+		TestValid(TEXT("A field focused from no keyboard shows at once"), FieldEntry);
+		if (!TestTrue(TEXT("UI frame ran after switching to the password field (deferral)"), ClickAndSettle(GSecretPoint)))
+		{
+			return false;
+		}
+		TestFalse(TEXT("A direct switch first retracts the old field's keyboard"),
+			Widget->GetShownVirtualKeyboardEntry_Debug().IsValid());
+		Widget->Tick(Geometry, 0.0, 0.0f);
+		TestFalse(TEXT("...and keeps it retracted inside the drain window"),
+			Widget->GetShownVirtualKeyboardEntry_Debug().IsValid());
+		FPlatformProcess::Sleep(float(VaCuusCompat::VirtualKeyboardSwitchDrainSeconds) + 0.05f);
+		Widget->Tick(Geometry, 0.0, 0.0f);
+		const TSharedPtr<IVirtualKeyboardEntry> SwitchedEntry = Widget->GetShownVirtualKeyboardEntry_Debug();
+		TestTrue(TEXT("After the drain the next field gets its own entry"),
+			SwitchedEntry.IsValid() && SwitchedEntry != FieldEntry &&
+			SwitchedEntry->GetVirtualKeyboardType() == EKeyboardType::Keyboard_Password);
+		if (!TestTrue(TEXT("UI frame ran after leaving the fields (deferral)"), ClickAndSettle(GButtonPoint)))
+		{
+			return false;
+		}
+	}
+#endif
 
 	// 8. THE ARBITRATION, DRIVEN BACKWARDS. With the platform predicate false again -- which is
 	// every desktop's steady state -- focusing a field registers no entry at all, and the

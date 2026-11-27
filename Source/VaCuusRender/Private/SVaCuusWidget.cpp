@@ -36,6 +36,17 @@ bool VaCuusCompat::RequiresVirtualKeyboard()
 {
 	return FPlatformApplicationMisc::RequiresVirtualKeyboard() || CVarVaCuusAllowVirtualKeyboard.GetValueOnGameThread() != 0;
 }
+
+static TAutoConsoleVariable<int32> CVarVaCuusDeferVirtualKeyboardSwitch(
+	TEXT("vacuus.DeferVirtualKeyboardSwitch"), -1,
+	TEXT("Dismiss, then show the next field's keyboard after a drain window, when focus moves directly between ")
+	TEXT("text fields. -1 = platform default (on for Android), 0 = off, 1 = on."));
+
+bool VaCuusCompat::DefersVirtualKeyboardFieldSwitch()
+{
+	const int32 Value = CVarVaCuusDeferVirtualKeyboardSwitch.GetValueOnGameThread();
+	return Value < 0 ? bool(PLATFORM_ANDROID) : Value != 0;
+}
 #endif
 
 // Debug helper for headless verification: request a UI-inclusive screenshot
@@ -731,6 +742,9 @@ void SVaCuusWidget::TickVirtualKeyboard()
 		// keyed on OUR bookkeeping, not on the platform predicate, so flipping the answer while a
 		// keyboard is up retracts it instead of stranding it.
 		DismissVirtualKeyboard(TEXT("no writable text field holds focus"));
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		DeferredVirtualKeyboardGeneration = 0;
+#endif
 		return;
 	}
 
@@ -739,6 +753,29 @@ void SVaCuusWidget::TickVirtualKeyboard()
 		VirtualKeyboardEntry->SetShadowState(Snapshot.TextField);
 		return;
 	}
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	if (VaCuusCompat::DefersVirtualKeyboardFieldSwitch())
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (ShownVirtualKeyboardFieldGeneration != 0)
+		{
+			// Field to field: retract the old keyboard now, show the new one after the drain.
+			DismissVirtualKeyboard(TEXT("switching fields; the next field shows after the platform drains"));
+			DeferredVirtualKeyboardGeneration = Snapshot.TextField.Generation;
+			DeferredVirtualKeyboardShowTime = Now + VaCuusCompat::VirtualKeyboardSwitchDrainSeconds;
+			return;
+		}
+		if (DeferredVirtualKeyboardGeneration != 0)
+		{
+			if (DeferredVirtualKeyboardGeneration == Snapshot.TextField.Generation && Now < DeferredVirtualKeyboardShowTime)
+			{
+				return;
+			}
+			DeferredVirtualKeyboardGeneration = 0;
+		}
+	}
+#endif
 
 	// Android treats showing the same entry as a hide. A new show gets a new entry,
 	// and late callbacks retained by the platform cannot address the replacement field.
