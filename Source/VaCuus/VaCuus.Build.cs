@@ -3,6 +3,7 @@
 using UnrealBuildTool;
 #if !UE_5_0_OR_LATER
 using System;
+using System.IO;
 using Tools.DotNETCommon;
 #endif
 
@@ -203,6 +204,26 @@ public class VaCuus : ModuleRules
 		if (Target.Configuration == UnrealTargetConfiguration.Shipping)
 		{
 #if !UE_5_0_OR_LATER
+			// A plain config read is not a makefile input: without this, clearing or setting
+			// BundleAssetPath reuses a receipt that staged (or omitted) the loose UI under the old
+			// value. Every existing project Game ini that can carry the key invalidates the
+			// makefile when edited (UEBuildTarget.cs:2003, TargetMakefile.cs:509-521). Only
+			// existing files are listed: a missing dependency would invalidate every build, so a
+			// platform Game ini created later needs a touch of DefaultGame.ini or -Rebuild.
+			if (Target.ProjectFile != null)
+			{
+				string ConfigDir = Path.Combine(Target.ProjectFile.Directory.FullName, "Config");
+				string IniPlatform = ConfigHierarchy.GetIniPlatformName(Target.Platform);
+				foreach (string Ini in new string[] {
+					Path.Combine(ConfigDir, "DefaultGame.ini"),
+					Path.Combine(ConfigDir, IniPlatform, IniPlatform + "Game.ini") })
+				{
+					if (File.Exists(Ini))
+					{
+						Rules.ExternalDependencies.Add(Ini);
+					}
+				}
+			}
 			ConfigHierarchy GameConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game,
 				Target.ProjectFile != null ? Target.ProjectFile.Directory : null, Target.Platform);
 			string BundleAssetPath;
