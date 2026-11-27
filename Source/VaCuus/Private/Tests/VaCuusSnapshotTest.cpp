@@ -754,18 +754,18 @@ bool FVaCuusElementBoundsTest::RunTest(const FString& Parameters)
 	// One query per case, all in flight at once: each carries its own result.
 	auto Ask = [UIThread, ViewId](const TCHAR* Id)
 	{
-		TSharedRef<FVaCuusElementBoundsQuery> Query = MakeShared<FVaCuusElementBoundsQuery>();
+		TSharedRef<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe> Query = MakeShared<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe>();
 		Query->ElementId = Id;
 		UIThread->EnqueueQueryElementBounds(ViewId, Query);
 		return Query;
 	};
 	auto Answered = [](const FVaCuusElementBoundsQuery& Query)
 	{ return Query.State.load(std::memory_order_acquire) != FVaCuusElementBoundsQuery::EState::Pending; };
-	auto WaitFor = [UIThread, &Answered](const TArray<TSharedRef<FVaCuusElementBoundsQuery>>& Queries)
+	auto WaitFor = [UIThread, &Answered](const TArray<TSharedRef<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe>>& Queries)
 	{
 		for (int32 Frame = 0; Frame < 10; ++Frame)
 		{
-			if (Queries.FindByPredicate([&Answered](const TSharedRef<FVaCuusElementBoundsQuery>& Query)
+			if (Queries.FindByPredicate([&Answered](const TSharedRef<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe>& Query)
 					{ return !Answered(*Query); }) == nullptr)
 			{
 				return;
@@ -778,12 +778,12 @@ bool FVaCuusElementBoundsTest::RunTest(const FString& Parameters)
 	// frame that drained the query, so a hide drained in that same frame is already in it. The
 	// first run of this test enqueued the hide beside the first queries and was green alone and
 	// red in the full suite -- whether the UI thread woke between the enqueues decided it.
-	const TSharedRef<FVaCuusElementBoundsQuery> Button = Ask(TEXT("btn"));
-	const TSharedRef<FVaCuusElementBoundsQuery> Missing = Ask(TEXT("nope"));
+	const TSharedRef<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe> Button = Ask(TEXT("btn"));
+	const TSharedRef<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe> Missing = Ask(TEXT("nope"));
 	WaitFor({Button, Missing});
 
 	UIThread->EnqueueSetVisible(ViewId, /*bVisible=*/false);
-	const TSharedRef<FVaCuusElementBoundsQuery> Hidden = Ask(TEXT("btn"));
+	const TSharedRef<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe> Hidden = Ask(TEXT("btn"));
 	WaitFor({Hidden});
 
 	if (TestTrue(TEXT("the button query was answered"), Answered(*Button))

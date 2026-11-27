@@ -659,7 +659,7 @@ void UVaCuusView::DumpNodeCount()
 	}
 }
 
-void UVaCuusView::QueryElementBounds(const TSharedRef<FVaCuusElementBoundsQuery>& Query)
+void UVaCuusView::QueryElementBounds(const TSharedRef<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe>& Query)
 {
 	check(IsInGameThread());
 

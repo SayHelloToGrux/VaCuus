@@ -266,7 +266,7 @@ public:
 	void EnqueueDumpNodeCount(uint32 ViewId);
 
 	/** See FVaCuusElementBoundsQuery. A query for a view that is gone is answered Missing. */
-	void EnqueueQueryElementBounds(uint32 ViewId, const TSharedRef<FVaCuusElementBoundsQuery>& Query);
+	void EnqueueQueryElementBounds(uint32 ViewId, const TSharedRef<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe>& Query);
 
 	/**
 	 * Drops RmlUi's parsed stylesheet and template caches on the UI thread. Live
@@ -560,7 +560,7 @@ private:
 	TMap<uint32, TArray<TSharedRef<FVaCuusBoundModel>>> Models;
 
 	/** Element-bounds queries drained this frame, answered after the record loop. UI thread only. */
-	TArray<TPair<uint32, TSharedRef<FVaCuusElementBoundsQuery>>> PendingBoundsQueries;
+	TArray<TPair<uint32, TSharedRef<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe>>> PendingBoundsQueries;
 
 	/** Answers every pending query against the tree this frame just laid out, then empties the list. */
 	void AnswerBoundsQueries(bool bShuttingDown);

@@ -472,7 +472,7 @@ public:
 	 * vacuus.Click's aim. Answered after the next UI frame's layout, through the shared query
 	 * (FVaCuusElementBoundsQuery); a view with no UI thread answers Missing at once. Game thread.
 	 */
-	void QueryElementBounds(const TSharedRef<FVaCuusElementBoundsQuery>& Query);
+	void QueryElementBounds(const TSharedRef<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe>& Query);
 
 	/**
 	 * Publishes every bound model's outstanding fields to the UI thread. Once per frame, from

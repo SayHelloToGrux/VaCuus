@@ -786,7 +786,7 @@ void FVaCuusUIThread::EnqueueDumpNodeCount(uint32 ViewId)
 	Enqueue(MoveTemp(Command));
 }
 
-void FVaCuusUIThread::EnqueueQueryElementBounds(uint32 ViewId, const TSharedRef<FVaCuusElementBoundsQuery>& Query)
+void FVaCuusUIThread::EnqueueQueryElementBounds(uint32 ViewId, const TSharedRef<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe>& Query)
 {
 	FVaCuusUICommand Command;
 	Command.Kind = EVaCuusCommandKind::QueryElementBounds;
@@ -799,7 +799,7 @@ void FVaCuusUIThread::AnswerBoundsQueries(bool bShuttingDown)
 {
 	check(IsInUIThread());
 
-	for (const TPair<uint32, TSharedRef<FVaCuusElementBoundsQuery>>& Pending : PendingBoundsQueries)
+	for (const TPair<uint32, TSharedRef<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe>>& Pending : PendingBoundsQueries)
 	{
 		FVaCuusElementBoundsQuery& Query = *Pending.Value;
 

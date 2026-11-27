@@ -293,7 +293,7 @@ struct FVaCuusUICommand
 	float DpRatio = 0.0f;
 
 	/** QueryElementBounds only: the shared result the game thread is polling. */
-	TSharedPtr<FVaCuusElementBoundsQuery> BoundsQuery;
+	TSharedPtr<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe> BoundsQuery;
 
 	/** SetVisible only. */
 	bool bVisible = true;

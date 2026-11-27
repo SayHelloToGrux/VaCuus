@@ -3184,7 +3184,7 @@ static void Drag(const TArray<FString>& Args)
  * is enough; with several, name the view (ids are printed when it is ambiguous).
  */
 static void ClickWhenAnswered(
-	const TSharedRef<FVaCuusElementBoundsQuery>& Query, const TWeakPtr<SVaCuusWidget>& WeakWidget, double Deadline)
+	const TSharedRef<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe>& Query, const TWeakPtr<SVaCuusWidget>& WeakWidget, double Deadline)
 {
 	const FVaCuusElementBoundsQuery::EState State = Query->State.load(std::memory_order_acquire);
 	if (State == FVaCuusElementBoundsQuery::EState::Pending)
@@ -3256,7 +3256,7 @@ static void ClickElement(const FString& ElementId, uint32 WantedViewId)
 		return;
 	}
 
-	TSharedRef<FVaCuusElementBoundsQuery> Query = MakeShared<FVaCuusElementBoundsQuery>();
+	TSharedRef<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe> Query = MakeShared<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe>();
 	Query->ElementId = ElementId;
 	Candidates[0]->GetView_Debug()->QueryElementBounds(Query);
 	ClickWhenAnswered(Query, Candidates[0], FPlatformTime::Seconds() + 5.0);
