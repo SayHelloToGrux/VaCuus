@@ -389,3 +389,7 @@ What changed after the second independent review, and what is still not verified
   (4.27 observed; UE5.8 AutomationTest.cpp:294-321). Tests check the category on the re-logged line.
 - **macOS IME fixtures** show their window when windowed and expect one or more activation errors
   under `-RenderOffscreen`. **Not run** (no macOS host).
+- **Open: the recorder suite's engine teardown is unstable on 4.27.** Run as a whole,
+  `VaCuus.Render.Recorder` hangs after `Publish` at 1b0288b and crashes in `LoadTexture`'s
+  `FVaCuusEngine::Shutdown` (`Rml::ShutdownComputeProperty`, a static string already corrupted) at
+  ecc29fb; every case passes alone and in pairs. It predates review round 2 and is not fixed yet.
