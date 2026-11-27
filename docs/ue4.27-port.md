@@ -389,7 +389,10 @@ What changed after the second independent review, and what is still not verified
   (4.27 observed; UE5.8 AutomationTest.cpp:294-321). Tests check the category on the re-logged line.
 - **macOS IME fixtures** show their window when windowed and expect one or more activation errors
   under `-RenderOffscreen`. **Not run** (no macOS host).
-- **Open: the recorder suite's engine teardown is unstable on 4.27.** Run as a whole,
-  `VaCuus.Render.Recorder` hangs after `Publish` at 1b0288b and crashes in `LoadTexture`'s
-  `FVaCuusEngine::Shutdown` (`Rml::ShutdownComputeProperty`, a static string already corrupted) at
-  ecc29fb; every case passes alone and in pairs. It predates review round 2 and is not fixed yet.
+- **4.27 engine bug: small JPEG encodes overrun their buffer.** `FJpegImageWrapper::CompressTurbo`
+  allocates `RawData.Num()` bytes but passes `TJFLAG_NOREALLOC`, so TurboJPEG writes up to
+  `tjBufSize()` bytes (UE5 allocates `tjBufSize`). The recorder test's 8x8 probe JPEG overwrote
+  the next heap block (RmlUi's default computed values), which crashed `Rml::Shutdown` or hung the
+  editor's exit depending on test order. The 4.27 probe is 64x64 and the helper refuses smaller
+  sizes. VaCuus encodes no JPEG at runtime; game code on 4.27 should not compress images smaller
+  than about 45x45 through `IImageWrapper` JPEG.

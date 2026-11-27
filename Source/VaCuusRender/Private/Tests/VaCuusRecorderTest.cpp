@@ -45,8 +45,31 @@ struct FVaCuusRecorderTriangle
  * Writes an opaque baseline JPEG. Lossy, so the caller cannot predict the decoded colour
  * bytes — the point is the ALPHA byte, which the JPEG path has to supply itself.
  */
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+/**
+ * 4.27's FJpegImageWrapper::CompressTurbo (JpegImageWrapper.cpp:283-291) allocates its output
+ * with RawData.Num() bytes but passes TJFLAG_NOREALLOC, under which TurboJPEG treats the buffer
+ * as tjBufSize() bytes (turbojpeg.h:712-716; PAD16(w) * PAD16(h) * 3 + 2048 for 4:2:0) and writes
+ * the stream past a smaller one. UE5 sizes it with tjBufSize (5.8 JpegImageWrapper.cpp:389). An
+ * 8x8 RGBA probe is 256 bytes, so the headers overran into the next heap block: caught with a
+ * data breakpoint in jsimd_huff_encode_one_block_sse2 writing over RmlUi's default computed
+ * values, which crashed Rml::Shutdown (or the crash handler deadlocked) depending on test order.
+ * 64x64 is 16384 raw bytes against a 14336-byte worst case.
+ */
+const FIntPoint GVaCuusProbeJpegSize(64, 64);
+#else
+const FIntPoint GVaCuusProbeJpegSize(8, 8);
+#endif
+
 bool SaveVaCuusProbeJpeg(const FString& Path, FIntPoint Size)
 {
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	const auto Pad16 = [](int64 Value) { return (Value + 15) & ~int64(15); };
+	if (int64(Size.X) * Size.Y * 4 < Pad16(Size.X) * Pad16(Size.Y) * 3 + 2048)
+	{
+		return false; // the 4.27 encoder would write past its buffer; see GVaCuusProbeJpegSize
+	}
+#endif
 	TArray<uint8> Pixels;
 	Pixels.SetNumUninitialized(Size.X * Size.Y * 4);
 	for (int32 Index = 0; Index < Pixels.Num(); ++Index)
@@ -320,7 +343,7 @@ bool FVaCuusRecorderLoadTextureTest::RunTest(const FString& Parameters)
 	if (!TestTrue(TEXT("Opaque probe PNG saved"), SaveVaCuusProbePng(PngPath, ProbeSize, 255, OpaquePixels)) ||
 		!TestTrue(TEXT("Translucent probe PNG saved"), SaveVaCuusProbePng(AlphaPngPath, ProbeSize, 128, AlphaPixels)) ||
 		!TestTrue(TEXT("Released-probe PNG saved"), SaveVaCuusProbePng(ReleasedPngPath, ProbeSize, 255, ReleasedPixels)) ||
-		!TestTrue(TEXT("Probe JPEG saved"), SaveVaCuusProbeJpeg(JpegPath, FIntPoint(8, 8))))
+		!TestTrue(TEXT("Probe JPEG saved"), SaveVaCuusProbeJpeg(JpegPath, GVaCuusProbeJpegSize)))
 	{
 		return false;
 	}
@@ -345,7 +368,8 @@ bool FVaCuusRecorderLoadTextureTest::RunTest(const FString& Parameters)
 	Rml::Vector2i JpegDimensions(0, 0);
 	const Rml::TextureHandle JpegHandle = Recorder.LoadTexture(JpegDimensions, Rml::String(TCHAR_TO_UTF8(*JpegPath)));
 	TestTrue(TEXT("JPEG load returns non-zero handle"), JpegHandle != Rml::TextureHandle(0));
-	TestTrue(TEXT("JPEG dimensions are probed synchronously (8x8)"), JpegDimensions.x == 8 && JpegDimensions.y == 8);
+	TestTrue(TEXT("JPEG dimensions are probed synchronously"),
+		JpegDimensions.x == GVaCuusProbeJpegSize.X && JpegDimensions.y == GVaCuusProbeJpegSize.Y);
 
 	// Release-before-arrival: retired in the very frame that started its decode,
 	// so the completion below must be dropped rather than resurrecting a texture
@@ -520,9 +544,10 @@ bool FVaCuusRecorderLoadTextureTest::RunTest(const FString& Parameters)
 	const FVaCuusTextureData* Jpeg = Second->NewTextures.Find(FVaCuusTextureHandle(JpegHandle));
 	if (TestNotNull(TEXT("JPEG payload lands under the same handle"), Jpeg))
 	{
-		TestTrue(TEXT("JPEG payload size is 8x8"), Jpeg->Size == FIntPoint(8, 8));
-		TestEqual(TEXT("JPEG payload is 256 bytes"), Jpeg->RGBA.Num(), 8 * 8 * 4);
-		if (Jpeg->RGBA.Num() == 8 * 8 * 4)
+		const int32 JpegTexels = GVaCuusProbeJpegSize.X * GVaCuusProbeJpegSize.Y;
+		TestTrue(TEXT("JPEG payload has the probe's size"), Jpeg->Size == GVaCuusProbeJpegSize);
+		TestEqual(TEXT("JPEG payload is 4 bytes per texel"), Jpeg->RGBA.Num(), JpegTexels * 4);
+		if (Jpeg->RGBA.Num() == JpegTexels * 4)
 		{
 			int32 OpaqueTexels = 0;
 			int32 NonBlackChannels = 0;
@@ -531,8 +556,8 @@ bool FVaCuusRecorderLoadTextureTest::RunTest(const FString& Parameters)
 				OpaqueTexels += (Jpeg->RGBA[Index + 3] == 255) ? 1 : 0;
 				NonBlackChannels += (Jpeg->RGBA[Index] != 0 || Jpeg->RGBA[Index + 1] != 0 || Jpeg->RGBA[Index + 2] != 0) ? 1 : 0;
 			}
-			TestEqual(TEXT("Every JPEG texel is opaque (A=255), so premultiply is a no-op"), OpaqueTexels, 64);
-			TestEqual(TEXT("The JPEG actually decoded (no texel left black)"), NonBlackChannels, 64);
+			TestEqual(TEXT("Every JPEG texel is opaque (A=255), so premultiply is a no-op"), OpaqueTexels, JpegTexels);
+			TestEqual(TEXT("The JPEG actually decoded (no texel left black)"), NonBlackChannels, JpegTexels);
 		}
 	}
 
