@@ -106,7 +106,7 @@ class FVaCuusRmlDocumentHost final : public IVaCuusDocumentHost
 {
 public:
 	/** Built on the owner's thread and handed to UVaCuusSubsystem::CreateView(). */
-	explicit FVaCuusRmlDocumentHost(const TSharedRef<IVaCuusFrameSink>& InSink);
+	explicit FVaCuusRmlDocumentHost(const TSharedRef<IVaCuusFrameSink, ESPMode::ThreadSafe>& InSink);
 
 	/** Safety net only; normal teardown runs Shutdown() from the UI thread. */
 	virtual ~FVaCuusRmlDocumentHost() override;
@@ -176,7 +176,7 @@ private:
 	void PublishEmptyInteractiveSnapshot();
 
 	/** Frame sink the published buffers are enqueued to (thread-safe SP). Dropped by Shutdown(). */
-	TSharedPtr<IVaCuusFrameSink> Sink;
+	TSharedPtr<IVaCuusFrameSink, ESPMode::ThreadSafe> Sink;
 
 	/**
 	 * This view's Rml::RenderInterface, handed to Rml::CreateContext().

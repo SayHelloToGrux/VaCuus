@@ -11,7 +11,7 @@
 // declaration: the DestinationPooled member below is a TRefCountPtr, whose destructor
 // calls Reference->Release() (RefCounting.h:341) and so needs the full type at every
 // point this class is destroyed -- including TUs that only construct it, e.g.
-// MakeShared<FVaCuusWorldSink>() in Tests/VaCuusWorldComponentTest.cpp. Unity and the
+// MakeShared<FVaCuusWorldSink, ESPMode::ThreadSafe>() in Tests/VaCuusWorldComponentTest.cpp. Unity and the
 // shared PCH had been supplying the definition by accident; `BuildPlugin
 // -StrictIncludes` (= -NoPCH -NoSharedPCH -DisableUnity) is where that stopped
 // compiling.

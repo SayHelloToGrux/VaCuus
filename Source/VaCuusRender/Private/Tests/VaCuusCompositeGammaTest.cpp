@@ -11,9 +11,7 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-#include "ScreenPass.h"
-#endif
+#include "VaCuusScreenPassCompat.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -54,7 +52,6 @@ bool FVaCuusCompositeLinearSelectionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 namespace VaCuusCompositeGammaGPU
 {
 /**
@@ -209,5 +206,4 @@ bool FVaCuusCompositeLinearGPUTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-#endif // Screen composite GPU test
 #endif // WITH_DEV_AUTOMATION_TESTS

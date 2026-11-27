@@ -192,7 +192,7 @@ static void TearDown()
 				View->OnJsEvent.RemoveDynamic(State->Listener.Get(), &UVaCuusDemoWriteListener::HandleJsEvent);
 			}
 		}
-		if (TSharedPtr<FVaCuusWorldSink> Sink = Component->GetWorldSink())
+		if (TSharedPtr<FVaCuusWorldSink, ESPMode::ThreadSafe> Sink = Component->GetWorldSink())
 		{
 			UE_LOG(LogVaCuus, Log, TEXT("World demo sink totals: %llu buffer(s) arrived, %llu copie(s), %llu extent skip(s)"),
 				Sink->GetNumArrivals(), Sink->GetNumCopies(), Sink->GetNumExtentSkips());
@@ -1045,7 +1045,7 @@ static void Stats(const TArray<FString>& Args)
 		[]
 		{
 			UVaCuusWorldComponent* Component = GState ? GState->Component.Get() : nullptr;
-			TSharedPtr<FVaCuusWorldSink> Sink = Component ? Component->GetWorldSink() : nullptr;
+			TSharedPtr<FVaCuusWorldSink, ESPMode::ThreadSafe> Sink = Component ? Component->GetWorldSink() : nullptr;
 			if (!Sink)
 			{
 				// Error, like .Decode's and .Mips' identical refusal above (:994, :1016): "the

@@ -7,9 +7,7 @@
 #include "VaCuusEngine.h"
 #include "VaCuusRecordingRenderInterface.h"
 #include "VaCuusRmlDocumentHost.h"
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "VaCuusSlateElement.h"
-#endif
 #include "VaCuusUIThread.h"
 #include "VaCuusViewStatus.h"
 
@@ -58,7 +56,6 @@ static const TCHAR* GDocument =
 
 static const FIntPoint GViewSize(320, 240);
 
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 /**
  * Runs exactly NumFrames UI frames, one trigger at a time. Triggering N times does NOT
  * give N frames: the wake event is an auto-reset binary latch, so triggers landing while
@@ -78,10 +75,8 @@ static bool RunFrames(FVaCuusUIThread& UIThread, int32 NumFrames)
 
 	return true;
 }
-#endif
 }	 // namespace VaCuusCloseDocumentTest
 
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 /**
  * The production path: a real FVaCuusRmlDocumentHost on the real UI thread, closed the way
  * UVaCuusView::Close() closes it, observed through the same FVaCuusViewStatus counters the
@@ -130,7 +125,7 @@ bool FVaCuusCloseClearingFrameTest::RunTest(const FString& Parameters)
 	// simply queue up on it (SetPendingBuffer_RenderThread) and its Draw_RenderThread never
 	// runs -- which is fine, and deliberate: what this test is about happens entirely on
 	// the UI thread, and the element is here because the production host requires one.
-	const TSharedRef<FVaCuusSlateElement> Element = MakeShared<FVaCuusSlateElement>();
+	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
 
 	const uint32 ViewId = UIThread->AllocateViewId();
@@ -193,8 +188,6 @@ bool FVaCuusCloseClearingFrameTest::RunTest(const FString& Parameters)
 
 	return true;
 }
-
-#endif // Slate screen host
 
 /**
  * What is actually in the frame a close owes, driven against a real Rml::Context and the

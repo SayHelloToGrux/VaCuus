@@ -203,7 +203,7 @@ bool FVaCuusLayerCaptureRefusalTest::RunTest(const FString& Parameters)
 		Module.StopUIThread();
 	};
 
-	const TSharedRef<FCaptureSink> Sink = MakeShared<FCaptureSink>();
+	const TSharedRef<FCaptureSink, ESPMode::ThreadSafe> Sink = MakeShared<FCaptureSink, ESPMode::ThreadSafe>();
 	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
 
 	TUniquePtr<FVaCuusRmlDocumentHost> OwnedHost = MakeUnique<FVaCuusRmlDocumentHost>(Sink);
@@ -436,7 +436,7 @@ div { display: block; width: 120px; height: 40px; background-color: #3C7896; bor
 <body><div id="s1"/></body>
 </rml>)");
 
-	const TSharedRef<FCaptureSink> Sink = MakeShared<FCaptureSink>();
+	const TSharedRef<FCaptureSink, ESPMode::ThreadSafe> Sink = MakeShared<FCaptureSink, ESPMode::ThreadSafe>();
 	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
 
 	TUniquePtr<FVaCuusRmlDocumentHost> OwnedHost = MakeUnique<FVaCuusRmlDocumentHost>(Sink);
@@ -565,7 +565,7 @@ div { display: block; width: 120px; height: 40px; margin: 8px; background-color:
 </body>
 </rml>)");
 
-	const TSharedRef<FCaptureSink> Sink = MakeShared<FCaptureSink>();
+	const TSharedRef<FCaptureSink, ESPMode::ThreadSafe> Sink = MakeShared<FCaptureSink, ESPMode::ThreadSafe>();
 	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
 
 	TUniquePtr<FVaCuusRmlDocumentHost> OwnedHost = MakeUnique<FVaCuusRmlDocumentHost>(Sink);

@@ -1,9 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "VaCuusTestCompat.h"
 
 #include "SVaCuusWidget.h"
 #include "VaCuus.h"
@@ -134,7 +132,7 @@ public:
 				for (const FVaCuusCommand& Command : Frame->Commands)
 				{
 					const FVaCuusGeometryData* Mesh = Geometry.Find(Command.Geometry);
-					if (Command.Type != EVaCuusCommandType::DrawGeometry || !Mesh || Mesh->Vertices.IsEmpty())
+					if (Command.Type != EVaCuusCommandType::DrawGeometry || !Mesh || (Mesh->Vertices.Num() == 0))
 					{
 						continue;
 					}
@@ -392,7 +390,7 @@ static bool BringUp(FAutomationTestBase& Test, FRig& Rig, bool bTakesKeyboardFoc
 	Rig.View = TStrongObjectPtr<UVaCuusView>(NewObject<UVaCuusView>(Rig.Subsystem.Get()));
 	Rig.View->InitializeView(Rig.Subsystem.Get(), ViewId, Status, GViewSize);
 
-	const TSharedRef<FVaCuusSlateElement> Element = MakeShared<FVaCuusSlateElement>();
+	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	Rig.Widget = SNew(SVaCuusWidget, Rig.View.Get(), Element, bTakesKeyboardFocus);
 
 	Rig.Geometry = FGeometry::MakeRoot(FVector2f(GViewSize.X, GViewSize.Y), FSlateLayoutTransform());
@@ -442,20 +440,17 @@ static TArray<FColor> ReplayPixels(const FVaCuusCommandBuffer& Frame)
 			RHICmdList.Transition(FRHITransitionInfo(Target, ERHIAccess::SRVMask, ERHIAccess::CopySrc));
 			FRHIGPUTextureReadback Readback(TEXT("VaCuusTouchClones"));
 			Readback.EnqueueCopy(RHICmdList, Target);
-			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			VaCuusRHI::WaitForGPU(RHICmdList);
 			int32 Pitch = 0;
-			if (Readback.IsReady())
+			if (const void* Data = VaCuusRHI::LockTextureReadback(RHICmdList, Readback, Pitch))
 			{
-				if (const void* Data = Readback.Lock(Pitch))
+				Pixels.SetNumUninitialized(Frame.ViewSize.X * Frame.ViewSize.Y);
+				for (int32 Y = 0; Y < Frame.ViewSize.Y; ++Y)
 				{
-					Pixels.SetNumUninitialized(Frame.ViewSize.X * Frame.ViewSize.Y);
-					for (int32 Y = 0; Y < Frame.ViewSize.Y; ++Y)
-					{
-						FMemory::Memcpy(Pixels.GetData() + Y * Frame.ViewSize.X,
-							static_cast<const FColor*>(Data) + int64(Y) * Pitch, Frame.ViewSize.X * sizeof(FColor));
-					}
-					Readback.Unlock();
+					FMemory::Memcpy(Pixels.GetData() + Y * Frame.ViewSize.X,
+						static_cast<const FColor*>(Data) + int64(Y) * Pitch, Frame.ViewSize.X * sizeof(FColor));
 				}
+				Readback.Unlock();
 			}
 		}
 		Replayer.ReleaseResources();
@@ -501,11 +496,11 @@ bool FVaCuusMultiTouchTwoFingersTest::RunTest(const FString& Parameters)
 
 	const FReply First = Widget->OnTouchStarted(Rig.Geometry, MakeTouchEvent(GButtonPoint, GButtonPoint, /*FingerIndex=*/0));
 	TestTrue(TEXT("finger 0 on a button is handled"), First.IsEventHandled());
-	TestSamePtr(TEXT("...and asks Slate to capture it"), First.GetMouseCaptor().Get(), static_cast<SWidget*>(Widget));
+	VaCuusTestSamePtr(*this, TEXT("...and asks Slate to capture it"), First.GetMouseCaptor().Get(), static_cast<SWidget*>(Widget));
 
 	const FReply Second = Widget->OnTouchStarted(Rig.Geometry, MakeTouchEvent(GButton2Point, GButton2Point, /*FingerIndex=*/1));
 	TestTrue(TEXT("finger 1 on the other button is handled"), Second.IsEventHandled());
-	TestSamePtr(TEXT("...and asks Slate to capture it for its own pointer"), Second.GetMouseCaptor().Get(), static_cast<SWidget*>(Widget));
+	VaCuusTestSamePtr(*this, TEXT("...and asks Slate to capture it for its own pointer"), Second.GetMouseCaptor().Get(), static_cast<SWidget*>(Widget));
 
 	TestEqual(TEXT("both fingers are outstanding"), Widget->GetNumActiveTouches_Debug(), 2);
 	TestFalse(TEXT("fingers never take the mouse flag: this widget is not its holder"),
@@ -684,7 +679,7 @@ bool FVaCuusMultiTouchFirstEndTest::RunTest(const FString& Parameters)
 		TArray<FWidgetAndPointer> WidgetsAndPointers;
 		for (int32 Index = 0; Index < FoundPath.Widgets.Num(); ++Index)
 		{
-			WidgetsAndPointers.Emplace(FoundPath.Widgets[Index]);
+			WidgetsAndPointers.Add(FWidgetAndPointer(FoundPath.Widgets[Index], {}));
 		}
 		const FWidgetPath WidgetPath(WidgetsAndPointers);
 		const FGeometry WidgetGeometry = WidgetPath.Widgets.Last().Geometry;
@@ -1035,7 +1030,7 @@ bool FVaCuusMultiTouchNoFocusTest::RunTest(const FString& Parameters)
 	TArray<FWidgetAndPointer> WidgetsAndPointers;
 	for (int32 Index = 0; Index < FoundPath.Widgets.Num(); ++Index)
 	{
-		WidgetsAndPointers.Emplace(FoundPath.Widgets[Index]);
+		WidgetsAndPointers.Add(FWidgetAndPointer(FoundPath.Widgets[Index], {}));
 	}
 	const FWidgetPath WidgetPath(WidgetsAndPointers);
 	const FGeometry WidgetGeometry = WidgetPath.Widgets.Last().Geometry;
@@ -1137,7 +1132,7 @@ bool FVaCuusMultiTouchCoexistTest::RunTest(const FString& Parameters)
 	TArray<FWidgetAndPointer> WidgetsAndPointers;
 	for (int32 Index = 0; Index < FoundPath.Widgets.Num(); ++Index)
 	{
-		WidgetsAndPointers.Emplace(FoundPath.Widgets[Index]);
+		WidgetsAndPointers.Add(FWidgetAndPointer(FoundPath.Widgets[Index], {}));
 	}
 	const FWidgetPath WidgetPath(WidgetsAndPointers);
 	const FGeometry WidgetGeometry = WidgetPath.Widgets.Last().Geometry;
@@ -1317,7 +1312,7 @@ bool FVaCuusMultiTouchSurvivesClickTest::RunTest(const FString& Parameters)
 	TArray<FWidgetAndPointer> WidgetsAndPointers;
 	for (int32 Index = 0; Index < FoundPath.Widgets.Num(); ++Index)
 	{
-		WidgetsAndPointers.Emplace(FoundPath.Widgets[Index]);
+		WidgetsAndPointers.Add(FWidgetAndPointer(FoundPath.Widgets[Index], {}));
 	}
 	const FWidgetPath WidgetPath(WidgetsAndPointers);
 	const FGeometry WidgetGeometry = WidgetPath.Widgets.Last().Geometry;
@@ -1581,4 +1576,3 @@ bool FVaCuusCloneRelativeImagesTest::RunTest(const FString& Parameters)
 }
 
 #endif	// WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

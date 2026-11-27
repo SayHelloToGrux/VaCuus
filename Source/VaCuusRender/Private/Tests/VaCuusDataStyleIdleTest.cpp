@@ -1,8 +1,5 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
 #include "Misc/AutomationTest.h"
 
 #include "VaCuus.h"
@@ -125,13 +122,13 @@ struct FFixture
 {
 	TStrongObjectPtr<UGameInstance> GameInstance;
 	TStrongObjectPtr<UVaCuusSubsystem> Subsystem;
-	TSharedPtr<FVaCuusSlateElement> Element;
+	TSharedPtr<FVaCuusSlateElement, ESPMode::ThreadSafe> Element;
 	UVaCuusView* View = nullptr;
 
 	FFixture()
 		: GameInstance(NewObject<UGameInstance>(GetTransientPackage()))
 		, Subsystem(NewObject<UVaCuusSubsystem>(GameInstance.Get()))
-		, Element(MakeShared<FVaCuusSlateElement>())
+		, Element(MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>())
 	{
 		// A real Slate element, never painted: published buffers simply queue up on it and
 		// Draw_RenderThread never runs. The production host requires one.
@@ -324,4 +321,3 @@ bool FVaCuusDataStyleIdleTest::RunTest(const FString& Parameters)
 }
 
 #endif	// WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

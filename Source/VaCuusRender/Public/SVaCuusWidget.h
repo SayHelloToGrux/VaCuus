@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 
 #include "InputCoreTypes.h"
+#include "VaCuusLegacyEngineCompat.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Widgets/SLeafWidget.h"
 
@@ -194,7 +195,7 @@ public:
 	 */
 	void Construct(const FArguments& InArgs,
 		UVaCuusView* InView,
-		const TSharedRef<FVaCuusSlateElement>& InElement,
+		const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe>& InElement,
 		bool bInTakesKeyboardFocus = true);
 
 	/** Restores Slate's navigation config if this widget is destroyed while still focused. */
@@ -673,7 +674,7 @@ private:
 	/** Nulled by DetachView() so a late Tick is a no-op. */
 	TWeakObjectPtr<UVaCuusView> View;
 
-	TSharedPtr<FVaCuusSlateElement> Element;
+	TSharedPtr<FVaCuusSlateElement, ESPMode::ThreadSafe> Element;
 
 	/**
 	 * The geometry Slate last handed us, cached because two handlers need one and are

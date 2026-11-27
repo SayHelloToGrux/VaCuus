@@ -27,21 +27,21 @@ UE 4.27 and on an Oculus 4.27 fork.
 - Development automation tests for the core, world-panel renderer, and editor live reload.
   The 4.27 harness matches quoted warning and error text through `AddExpectedError`. Its GPU
   probes use 4.27's texture-staging API and respect the mapped row pitch.
+- Screen documents through `UVaCuusWidget` (UMG), `SVaCuusWidget`, and `VaCuusSlateView`.
+  The legacy custom Slate callback replays and composites into the window backbuffer.
+  The frame sinks use explicit thread-safe shared pointers on both engines.
 
 ## What is not built on 4.27
 
 Each of these is compiled out whole on 4.x; UE5 builds them as before.
 
-- **The screen host**: `SVaCuusWidget`, the Slate custom element and `VaCuusSlateView`. They are built on
-  UE5's RDG `ICustomSlateElement` pass. `UVaCuusWidget` (UMG) still exists on 4.27, so Blueprints see one
-  type, but it shows a notice instead of a document. Use a world panel.
 - **JavaScript**. The `VaCuusJs` module stays in the descriptor but is empty (`VACUUS_WITH_JS=0` from its
   Build.cs). Model events from `data-event-*` attributes do not need it.
 - **Cook-time bundle packing** (BLAKE3, cook dependencies, `PreSave`/`OnCookEvent`). Documents are served
   as loose files; `UVaCuusBundle` and the mount table exist but nothing mounts on 4.27.
 - **The demos and their console commands** (`VaCuusRender.cpp` keeps only the module, plus `VaCuusWorldDemo.cpp`).
-- **Deferred automation cases** stay guarded with the corresponding material, glass, Slate,
-  QuickJS, and bundle implementations. Cases that require parallel RHI upload, world-panel mip
+- **Deferred automation cases** stay guarded with the corresponding QuickJS, demo,
+  and bundle implementations. Cases that require parallel RHI upload, world-panel mip
   generation, or the UE5 automation log category filter also remain guarded.
 
 ## Behaviour differences on 4.27
@@ -50,6 +50,9 @@ Each of these is compiled out whole on 4.x; UE5 builds them as before.
   the same as upstream's `vacuus.AsyncTextureUploadBytes 0`.
 - **Input pre-processor registration**: there is no PreGame bucket on 4.27, so the world input processor
   is appended to Slate's single pre-processor list.
+- **Virtual keyboard**: VaCuus uses the platform's native predicate by default. On 4.27,
+  `vacuus.AllowVirtualKeyboard 1` also enables VaCuus's keyboard route for desktop testing.
+  Win64's generic platform text field does not display an OS keyboard.
 - **`FUtf8String` / `FAnsiString` properties** (UE5 types) are not bound.
 - **The world subsystem's begin-play hook** subscribes to `UWorld::OnWorldBeginPlay` (4.27's
   `UWorldSubsystem` has no `OnWorldBeginPlay`).
@@ -147,6 +150,15 @@ accept instead (for example a raw object pointer instead of `TObjectPtr`).
   - the `FontGlyph` member-count guard in `FontFaceHandleDefault.cpp` is C++20-only.
 
 ## Verification on 4.27
+
+- Full-port screen host stage. A Win64 game run showed a `UVaCuusWidget` document over moving
+  colored scene tiles. The inspected `.work/evidence/04-screen.png` and
+  `.work/evidence/04-screen-later.png` show sharp tiles in the left pane and blur in the right,
+  with the colors changing under both panes between captures. The focused editor tests cover
+  the Slate loading thread, UMG lifecycle, input, text and virtual keyboard routing, model and
+  document lifetime, and GPU composite. All 43 passed. The editor build had zero errors and
+  no new VaCuus warnings. The tests simulate keyboard interaction on Win64. A native
+  Quest keyboard and teardown during an in-flight Slate draw remain unverified.
 
 - Full-port glass stage. All 23 glass tests passed on Win64 D3D11 with direct sampling
   and with the bounded-copy path forced. The editor GPU capture

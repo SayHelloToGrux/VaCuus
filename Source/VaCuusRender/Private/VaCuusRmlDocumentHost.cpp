@@ -31,7 +31,7 @@ static const char* GMemorySourceName = "vacuus://memory.rml";
 static constexpr uint64 GSnapshotLogInterval = 600;
 }	 // namespace VaCuusRmlDocumentHost
 
-FVaCuusRmlDocumentHost::FVaCuusRmlDocumentHost(const TSharedRef<IVaCuusFrameSink>& InSink)
+FVaCuusRmlDocumentHost::FVaCuusRmlDocumentHost(const TSharedRef<IVaCuusFrameSink, ESPMode::ThreadSafe>& InSink)
 	: Sink(InSink)
 {
 	// Runs on the owner's thread (the UI thread may not even exist yet). Nothing

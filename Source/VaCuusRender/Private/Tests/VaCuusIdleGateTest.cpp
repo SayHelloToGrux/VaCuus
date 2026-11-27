@@ -7,9 +7,7 @@
 #include "VaCuusEngine.h"
 #include "VaCuusRecordingRenderInterface.h"
 #include "VaCuusRmlDocumentHost.h"
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "VaCuusSlateElement.h"
-#endif
 #include "VaCuusUIThread.h"
 #include "VaCuusViewStatus.h"
 
@@ -1090,7 +1088,6 @@ bool FVaCuusIdleGateAsyncDecodeWakeTest::RunTest(const FString& Parameters)
  * exactly where the idle gate left it. From the game thread that is indistinguishable from a
  * reload whose frame was withheld, which is precisely why the counter is the right observable.
  */
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusIdleGateLiveReloadTest, "VaCuus.Render.IdleGate.LiveReload",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1124,7 +1121,7 @@ bool FVaCuusIdleGateLiveReloadTest::RunTest(const FString& Parameters)
 
 	// A real Slate element, never painted: the published buffers simply queue up on it. The
 	// production host requires one, and everything under test happens on the UI thread.
-	const TSharedRef<FVaCuusSlateElement> Element = MakeShared<FVaCuusSlateElement>();
+	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
 
 	const uint32 ViewId = UIThread->AllocateViewId();
@@ -1205,5 +1202,4 @@ bool FVaCuusIdleGateLiveReloadTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-#endif // Slate screen host
 #endif	// WITH_DEV_AUTOMATION_TESTS

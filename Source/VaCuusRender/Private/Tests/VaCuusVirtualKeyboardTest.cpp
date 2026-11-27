@@ -1,14 +1,13 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "VaCuusTestCompat.h"
 
 #include "SVaCuusWidget.h"
 #include "VaCuus.h"
 #include "VaCuusDocumentHost.h"
 #include "VaCuusEngine.h"
+#include "VaCuusEngineCompat.h"
 #include "VaCuusInputEvent.h"
 #include "VaCuusInteractiveSnapshot.h"
 #include "VaCuusRmlCasts.h"
@@ -196,8 +195,8 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 	// NSWindow for FMacTextInputMethodSystem::ActivateContext to find, and the Error it logs
 	// would fail this test even though nothing here is about the IME. Negative count == silently
 	// ignored (AutomationTest.h:1792-1794).
-	AddExpectedMessagePlain(TEXT("Activating a context failed when its window"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/-1);
+	VaCuusExpectMessage(*this, TEXT("Activating a context failed when its window"), ELogVerbosity::Error,
+		/*Occurrences=*/-1);
 
 	if (!TestFalse(TEXT("RmlUi is down before the test"), FVaCuusEngine::Get().IsInitialized()))
 	{
@@ -220,14 +219,14 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 	// for Win64/Mac/Linux in one line: the predicate every site in this feature is gated on is
 	// false here, so none of it runs and the ITextInputMethodSystem path is untouched.
 	if (!TestFalse(TEXT("A desktop does not use a virtual keyboard as its input method"),
-			FPlatformApplicationMisc::RequiresVirtualKeyboard()))
+			VaCuusCompat::RequiresVirtualKeyboard()))
 	{
 		return false;
 	}
 
 	IConsoleVariable* const AllowVirtualKeyboard =
-		IConsoleManager::Get().FindConsoleVariable(TEXT("AllowVirtualKeyboard"));
-	if (!TestNotNull(TEXT("The engine's AllowVirtualKeyboard cvar exists"), AllowVirtualKeyboard))
+		IConsoleManager::Get().FindConsoleVariable(VaCuusCompat::VirtualKeyboardOverrideName());
+	if (!TestNotNull(TEXT("The virtual keyboard override cvar exists"), AllowVirtualKeyboard))
 	{
 		return false;
 	}
@@ -240,15 +239,13 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 		AllowVirtualKeyboard->Set(TEXT("0"), ECVF_SetByCode);
 	};
 
-	if (!TestTrue(TEXT("...and setting AllowVirtualKeyboard makes the platform report one"),
-			FPlatformApplicationMisc::RequiresVirtualKeyboard()))
+	if (!TestTrue(TEXT("The override enables the virtual keyboard route"), VaCuusCompat::RequiresVirtualKeyboard()))
 	{
 		return false;
 	}
 
-	AddInfo(TEXT("FPlatformApplicationMisc::RequiresVirtualKeyboard() forced true via the engine's AllowVirtualKeyboard ")
-			TEXT("cvar. The platform text field on this host is FGenericPlatformTextField, whose ShowVirtualKeyboard is ")
-			TEXT("an empty body -- no OS keyboard appears, and none is asserted."));
+	AddInfo(TEXT("The virtual keyboard route is enabled by the override. This desktop uses FGenericPlatformTextField, ")
+			TEXT("whose ShowVirtualKeyboard is an empty body."));
 
 	const FIntPoint ViewSize(400, 300);
 	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
@@ -265,7 +262,7 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 	TStrongObjectPtr<UVaCuusView> View(NewObject<UVaCuusView>(Subsystem.Get()));
 	View->InitializeView(Subsystem.Get(), ViewId, Status, ViewSize);
 
-	const TSharedRef<FVaCuusSlateElement> Element = MakeShared<FVaCuusSlateElement>();
+	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	TSharedRef<SVaCuusWidget> Widget = SNew(SVaCuusWidget, View.Get(), Element);
 
 	ON_SCOPE_EXIT
@@ -481,7 +478,7 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 	{
 		AllowVirtualKeyboard->Set(TEXT("0"), ECVF_SetByCode);
 		if (!TestFalse(TEXT("The platform stops asking for a virtual keyboard"),
-				FPlatformApplicationMisc::RequiresVirtualKeyboard()))
+				VaCuusCompat::RequiresVirtualKeyboard()))
 		{
 			return false;
 		}
@@ -511,4 +508,3 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 }
 
 #endif	// WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

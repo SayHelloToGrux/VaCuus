@@ -117,7 +117,7 @@ bool FVaCuusJsDocHostSeamTest::RunTest(const FString& /*Parameters*/)
 	AddExpectedMessagePlain(TEXT("VaCuusJsDocHost unload fired"), ELogVerbosity::Display,
 		EAutomationExpectedMessageFlags::Contains, 2);
 
-	const TSharedRef<FVaCuusSlateElement> Element = MakeShared<FVaCuusSlateElement>();
+	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
 	const uint32 ViewId = UIThread->AllocateViewId();
 	UIThread->EnqueueAddView(ViewId, MakeUnique<FVaCuusRmlDocumentHost>(Element), GViewSize, Status);

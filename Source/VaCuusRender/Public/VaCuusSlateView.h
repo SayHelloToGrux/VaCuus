@@ -30,7 +30,7 @@ class IVaCuusDocumentHost;
  *
  * THE WHOLE RECIPE, in the order it has to happen:
  *
- *   TSharedRef<FVaCuusSlateElement> Element = VaCuusSlateView::MakeElement();
+ *   TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = VaCuusSlateView::MakeElement();
  *   UVaCuusView* View = Subsystem->CreateView(Size, VaCuusSlateView::MakeDocumentHost(Element));
  *   TSharedRef<SVaCuusWidget> Widget = SNew(SVaCuusWidget, View, Element);
  *   Viewport->AddViewportWidgetContent(Widget, ZOrder);
@@ -50,7 +50,7 @@ namespace VaCuusSlateView
  * One per view, never shared -- it owns that view's persistent render target, its replay
  * renderer's resource maps and its glass list, all of which are per-view state.
  */
-VACUUSRENDER_API TSharedRef<FVaCuusSlateElement> MakeElement();
+VACUUSRENDER_API TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> MakeElement();
 
 /**
  * The stock RmlUi document host over that element -- what UVaCuusSubsystem::CreateView()
@@ -62,5 +62,5 @@ VACUUSRENDER_API TSharedRef<FVaCuusSlateElement> MakeElement();
  * host runs on the VaCuus UI thread, called by the subsystem. A decorator must not touch
  * game-thread state from inside them.
  */
-VACUUSRENDER_API TUniquePtr<IVaCuusDocumentHost> MakeDocumentHost(const TSharedRef<FVaCuusSlateElement>& Element);
+VACUUSRENDER_API TUniquePtr<IVaCuusDocumentHost> MakeDocumentHost(const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe>& Element);
 }	 // namespace VaCuusSlateView

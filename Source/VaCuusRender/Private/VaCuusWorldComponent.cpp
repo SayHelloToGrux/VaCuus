@@ -282,7 +282,7 @@ void UVaCuusWorldComponent::CreateView()
 		return;
 	}
 
-	const TSharedRef<FVaCuusWorldSink> NewSink = MakeShared<FVaCuusWorldSink>();
+	const TSharedRef<FVaCuusWorldSink, ESPMode::ThreadSafe> NewSink = MakeShared<FVaCuusWorldSink, ESPMode::ThreadSafe>();
 
 	// DrawSize UP FRONT, unlike the UMG widget's deliberate zero (its size is a layout
 	// fact it does not have yet, VaCuusUMGWidget.cpp:69-76); ours is a property. The

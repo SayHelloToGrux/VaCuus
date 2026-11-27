@@ -1,8 +1,5 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
 #include "Misc/AutomationTest.h"
 
 #include "SVaCuusWidget.h"
@@ -132,7 +129,16 @@ struct FLoadingPaintResult
 
 static int32 CountCustomElements(const FSlateWindowElementList& Elements)
 {
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	int32 CustomElements = 0;
+	for (const FSlateDrawElement& Element : Elements.GetUncachedDrawElements())
+	{
+		CustomElements += Element.GetElementType() == EElementType::ET_Custom ? 1 : 0;
+	}
+	return CustomElements;
+#else
 	return Elements.GetUncachedDrawElements().Get<(uint8)EElementType::ET_Custom>().Num();
+#endif
 }
 } // namespace VaCuusSlateLoadingThreadTest
 
@@ -193,7 +199,7 @@ bool FVaCuusSlateLoadingThreadTest::RunTest(const FString& Parameters)
 	TStrongObjectPtr<UVaCuusView> View(NewObject<UVaCuusView>(Subsystem.Get()));
 	View->InitializeView(Subsystem.Get(), ViewId, Status, InitialSize);
 
-	const TSharedRef<FVaCuusSlateElement> Element = MakeShared<FVaCuusSlateElement>();
+	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	const TSharedRef<SVaCuusWidget> Widget = SNew(SVaCuusWidget, View.Get(), Element);
 
 	if (!TestTrue(TEXT("UI frames ran"), RunFrames(*UIThread, 2)))
@@ -237,7 +243,9 @@ bool FVaCuusSlateLoadingThreadTest::RunTest(const FString& Parameters)
 				Result.bClaimedThreadId = true;
 
 				{
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 					FTaskTagScope Scope(ETaskTag::ESlateThread);
+#endif
 					Result.bWasSlateThread = IsInSlateThread();
 					Result.bWasGameThread = IsInGameThread();
 
@@ -298,4 +306,3 @@ bool FVaCuusSlateLoadingThreadTest::RunTest(const FString& Parameters)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

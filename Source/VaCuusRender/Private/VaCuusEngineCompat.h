@@ -7,6 +7,8 @@
 #include "VaCuusLegacyEngineCompat.h"
 
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/NavigationConfig.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "MaterialShader.h"
 #include "RHICommandList.h"
 #include "Rendering/DrawElements.h"
@@ -48,6 +50,33 @@ using FVaCuusDrawPassInputs = ICustomSlateElement::FDrawPassInputs;
 
 namespace VaCuusCompat
 {
+inline const TCHAR* VirtualKeyboardOverrideName()
+{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	return TEXT("vacuus.AllowVirtualKeyboard");
+#else
+	return TEXT("AllowVirtualKeyboard");
+#endif
+}
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+bool RequiresVirtualKeyboard();
+#else
+inline bool RequiresVirtualKeyboard()
+{
+	return FPlatformApplicationMisc::RequiresVirtualKeyboard();
+}
+#endif
+
+inline FString DescribeNavigationConfig(const FNavigationConfig& Config)
+{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	return FString::Printf(TEXT("Tab=%d Key=%d Analog=%d"), Config.bTabNavigation, Config.bKeyNavigation, Config.bAnalogNavigation);
+#else
+	return Config.ToString();
+#endif
+}
+
 // ---------------------------------------------------------------------------
 // HOTSPOT 1 — ICustomSlateElement's RDG draw pass.
 //
@@ -164,6 +193,7 @@ inline void SetMaterialShaderParameters_NullScene(FMaterialShader& Shader, FRHIB
 {
 	Shader.SetParameters(BatchedParameters, MaterialRenderProxy, Material, static_cast<const FSceneInterface*>(nullptr));
 }
+#endif
 
 // ---------------------------------------------------------------------------
 // HOTSPOT 4 — handing a custom drawer to Slate.
@@ -180,11 +210,10 @@ inline void SetMaterialShaderParameters_NullScene(FMaterialShader& Shader, FRHIB
 // wrapper turns any drift into a one-line fix here.
 // ---------------------------------------------------------------------------
 
-/** Adds the custom element to the window's draw list; Slate keeps the ref alive across the frame's render commands. */
+/** Adds the custom element to the window's draw list. The caller owns the drawer for the frame. */
 inline void MakeCustomDrawElement(FSlateWindowElementList& ElementList, uint32 InLayer,
 	const TSharedPtr<ICustomSlateElement, ESPMode::ThreadSafe>& CustomDrawer)
 {
 	FSlateDrawElement::MakeCustom(ElementList, InLayer, CustomDrawer);
 }
-#endif
 } // namespace VaCuusCompat

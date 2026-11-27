@@ -1,9 +1,9 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "VaCuusTestCompat.h"
+#include "VaCuusTestLogCapture.h"
+#include "VaCuusEngineCompat.h"
 
 #include "SVaCuusWidget.h"
 #include "VaCuus.h"
@@ -406,8 +406,8 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 	// should have been there -- is now invisible to this test. What still guards that is the
 	// windowed venue: in a real session the harness's precondition (no NSWindow) does not hold, and
 	// the matrix's row 4 is where a broken activation would show.
-	AddExpectedMessagePlain(TEXT("Activating a context failed when its window"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/-1);
+	VaCuusExpectMessage(*this, TEXT("Activating a context failed when its window"), ELogVerbosity::Error,
+		/*Occurrences=*/-1);
 
 	if (!TestFalse(TEXT("RmlUi is down before the test"), FVaCuusEngine::Get().IsInitialized()))
 	{
@@ -448,7 +448,7 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 	TStrongObjectPtr<UVaCuusView> View(NewObject<UVaCuusView>(Subsystem.Get()));
 	View->InitializeView(Subsystem.Get(), ViewId, Status, ViewSize);
 
-	const TSharedRef<FVaCuusSlateElement> Element = MakeShared<FVaCuusSlateElement>();
+	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	TSharedRef<SVaCuusWidget> Widget = SNew(SVaCuusWidget, View.Get(), Element);
 
 	// Absolute origin (0,0) and scale 1, so screen-space positions ARE view pixels and
@@ -522,7 +522,7 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 		const TSharedPtr<SWidget> Recipient = PanelReply.GetUserFocusRecepient();
 		TestTrue(TEXT("...and the recipient it names is never this widget"),
 			Recipient.Get() != static_cast<const SWidget*>(&Widget.Get()));
-		TestSamePtr(TEXT("...it is whoever already holds the pressing user's focus"), Recipient.Get(),
+		VaCuusTestSamePtr(*this, TEXT("...it is whoever already holds the pressing user's focus"), Recipient.Get(),
 			FSlateApplication::Get()
 				.GetUserFocusedWidget(MakePointerEvent(GPanelPoint, LeftOnly, EKeys::LeftMouseButton).GetUserIndex())
 				.Get());
@@ -561,7 +561,7 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("The press captures the mouse to this widget"),
 			LeftDown.GetMouseCaptor().Get(), static_cast<SWidget*>(&Widget.Get()));
 		TestTrue(TEXT("The widget is tracking capture"), Widget->IsTrackingMouseCapture_Debug());
-		TestSamePtr(TEXT("...and the process-wide holder names THIS widget"), CaptureHolder(), ThisWidget);
+		VaCuusTestSamePtr(*this, TEXT("...and the process-wide holder names THIS widget"), CaptureHolder(), ThisWidget);
 
 		// Second button while the first is held: already captured, so no new request.
 		const FReply RightDown = Widget->OnMouseButtonDown(
@@ -569,7 +569,7 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("A second press is Handled"), RightDown.IsEventHandled());
 		TestFalse(TEXT("A second press does not re-request capture"), RightDown.GetMouseCaptor().IsValid());
 		TestTrue(TEXT("The widget still tracks capture"), Widget->IsTrackingMouseCapture_Debug());
-		TestSamePtr(TEXT("...and the holder still names it"), CaptureHolder(), ThisWidget);
+		VaCuusTestSamePtr(*this, TEXT("...and the holder still names it"), CaptureHolder(), ThisWidget);
 
 		// Releasing Left leaves {Right} in the POST-release set, which is what
 		// FSlateApplication::OnMouseUp hands us (SlateApplication.cpp:6098-6106). Capture
@@ -580,7 +580,7 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Releasing one of two buttons does NOT release capture"), LeftUp.ShouldReleaseMouse());
 		TestTrue(TEXT("The widget still tracks capture with a button still down"),
 			Widget->IsTrackingMouseCapture_Debug());
-		TestSamePtr(TEXT("...and so does the holder, or a two-button drag would be blamed on the game"),
+		VaCuusTestSamePtr(*this, TEXT("...and so does the holder, or a two-button drag would be blamed on the game"),
 			CaptureHolder(), ThisWidget);
 
 		// The last button up: now capture goes back.
@@ -650,7 +650,7 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 	{
 		Widget->OnMouseButtonDown(Geometry, MakePointerEvent(GButtonPoint, LeftOnly, EKeys::LeftMouseButton));
 		TestTrue(TEXT("Tracking capture again"), Widget->IsTrackingMouseCapture_Debug());
-		TestSamePtr(TEXT("...and the holder names it again"), CaptureHolder(), ThisWidget);
+		VaCuusTestSamePtr(*this, TEXT("...and the holder names it again"), CaptureHolder(), ThisWidget);
 
 		Widget->OnMouseCaptureLost(FCaptureLostEvent(0, FSlateApplicationBase::CursorPointerIndex));
 		TestFalse(TEXT("Losing capture clears the tracking flag"), Widget->IsTrackingMouseCapture_Debug());
@@ -700,7 +700,7 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The EXACT config that was there before is restored, not a fresh default"),
 			&Slate.GetNavigationConfig().Get() == &ConfigBefore.Get());
 
-		AddInfo(FString::Printf(TEXT("Navigation config restored to '%s'"), *ConfigBefore->ToString()));
+		AddInfo(FString::Printf(TEXT("Navigation config restored to '%s'"), *VaCuusCompat::DescribeNavigationConfig(*ConfigBefore)));
 	}
 	else
 	{
@@ -757,7 +757,9 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 		// real navigation key on the real path, and RmlUi's focus moved from #btn down to
 		// #btn2 exactly as the document's `nav: auto` says it should. Doing this now (and
 		// not after the repeats below) is what keeps the assertion about ONE press.
-		if (!TestTrue(TEXT("UI frame ran after the first analog press"), RunFrames(*UIThread, 1)))
+		// A viewport-metrics command from Tick can wake the worker before the input is queued.
+		// Allow that in-flight frame to complete, then drive another drain with no second press.
+		if (!TestTrue(TEXT("UI frames drained the first analog press"), RunFrames(*UIThread, 2)))
 		{
 			return false;
 		}
@@ -940,8 +942,11 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("The view has recorded a frame for AutoShot to fire on"),
 				View->GetFramesRecorded() >= 1);
 
-			AddExpectedMessagePlain(TEXT("VaCuus auto-screenshot: view "), ELogVerbosity::Display,
-				EAutomationExpectedMessageFlags::Contains, 1);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+			FVaCuusTestLogCapture ScreenShotLog;
+#else
+			VaCuusExpectMessage(*this, TEXT("VaCuus auto-screenshot: view "), ELogVerbosity::Display, 1);
+#endif
 
 			// ONE Tick is all it takes and all it may take: the threshold is one recorded
 			// frame, and bAutoShotDone makes the whole thing one-shot, which is what keeps the
@@ -949,6 +954,10 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 			// FScreenshotRequest::RequestScreenshot -- inert with no viewport to service it
 			// under -nullrhi, but not free, which is why the cvar goes straight back.
 			Widget->Tick(Geometry, 9000.0, 0.016f);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+			TestEqual(TEXT("The auto-screenshot identifies its view once"),
+				ScreenShotLog.Count(TEXT("VaCuus auto-screenshot: view ")), 1);
+#endif
 
 			AutoShotVar->Set(RestoreAutoShot, ECVF_SetByCode);
 		}
@@ -1033,7 +1042,7 @@ bool FVaCuusAnalogNavGateTest::RunTest(const FString& Parameters)
 	TStrongObjectPtr<UVaCuusView> View(NewObject<UVaCuusView>(Subsystem.Get()));
 	View->InitializeView(Subsystem.Get(), ViewId, Status, ViewSize);
 
-	const TSharedRef<FVaCuusSlateElement> Element = MakeShared<FVaCuusSlateElement>();
+	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	TSharedRef<SVaCuusWidget> Widget = SNew(SVaCuusWidget, View.Get(), Element);
 	const FGeometry Geometry = FGeometry::MakeRoot(FVector2f(ViewSize.X, ViewSize.Y), FSlateLayoutTransform());
 
@@ -1222,7 +1231,7 @@ bool FVaCuusNavEntryTest::RunTest(const FString& Parameters)
 	TStrongObjectPtr<UVaCuusView> View(NewObject<UVaCuusView>(Subsystem.Get()));
 	View->InitializeView(Subsystem.Get(), ViewId, Status, ViewSize);
 
-	const TSharedRef<FVaCuusSlateElement> Element = MakeShared<FVaCuusSlateElement>();
+	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	TSharedRef<SVaCuusWidget> Widget = SNew(SVaCuusWidget, View.Get(), Element);
 	const FGeometry Geometry = FGeometry::MakeRoot(FVector2f(ViewSize.X, ViewSize.Y), FSlateLayoutTransform());
 
@@ -1578,7 +1587,7 @@ bool FVaCuusCaptureReconcileTest::RunTest(const FString& Parameters)
 	TStrongObjectPtr<UVaCuusView> View(NewObject<UVaCuusView>(Subsystem.Get()));
 	View->InitializeView(Subsystem.Get(), /*ViewId=*/1, Status, ViewSize);
 
-	const TSharedRef<FVaCuusSlateElement> Element = MakeShared<FVaCuusSlateElement>();
+	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	TSharedRef<SVaCuusWidget> Widget = SNew(SVaCuusWidget, View.Get(), Element);
 
 	const FGeometry Geometry = FGeometry::MakeRoot(FVector2f(ViewSize.X, ViewSize.Y), FSlateLayoutTransform());
@@ -1643,7 +1652,7 @@ bool FVaCuusCaptureReconcileTest::RunTest(const FString& Parameters)
 	// click commands attribute a press with (see CaptureHolder above).
 	TestTrue(TEXT("...and the widget has adopted the capture it found"),
 		Widget->IsTrackingMouseCapture_Debug());
-	TestSamePtr(TEXT("...including the process-wide holder"), CaptureHolder(), &Widget.Get());
+	VaCuusTestSamePtr(*this, TEXT("...including the process-wide holder"), CaptureHolder(), &Widget.Get());
 
 	// THE OTHER DIRECTION, which must NOT be symmetric: with Slate's capture gone the move is
 	// Unhandled again. The flag is left alone here by design -- HoldsPointerCapture() explains
@@ -1755,7 +1764,7 @@ bool FVaCuusPressFocusTest::RunTest(const FString& Parameters)
 	TStrongObjectPtr<UVaCuusView> View(NewObject<UVaCuusView>(Subsystem.Get()));
 	View->InitializeView(Subsystem.Get(), ViewId, Status, ViewSize);
 
-	const TSharedRef<FVaCuusSlateElement> Element = MakeShared<FVaCuusSlateElement>();
+	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	TSharedRef<SVaCuusWidget> Widget = SNew(SVaCuusWidget, View.Get(), Element);
 
 	if (!TestTrue(TEXT("UI frames ran"), RunFrames(*UIThread, 2)))
@@ -1853,7 +1862,7 @@ bool FVaCuusPressFocusTest::RunTest(const FString& Parameters)
 	TArray<FWidgetAndPointer> WidgetsAndPointers;
 	for (int32 Index = 0; Index < FoundPath.Widgets.Num(); ++Index)
 	{
-		WidgetsAndPointers.Emplace(FoundPath.Widgets[Index]);
+		WidgetsAndPointers.Add(FWidgetAndPointer(FoundPath.Widgets[Index], {}));
 	}
 	const FWidgetPath WidgetPath(WidgetsAndPointers);
 
@@ -1883,12 +1892,12 @@ bool FVaCuusPressFocusTest::RunTest(const FString& Parameters)
 	// 1. THE BUG. The game holds the keyboard, and a press on a rect that takes no RmlUi focus must not
 	// move it: the viewport would get OnFocusLost and flush the keys the player is holding.
 	Slate.SetUserFocus(UserIndex, GameViewport, EFocusCause::SetDirectly);
-	if (!TestSamePtr(TEXT("The viewport holds focus before the press"), FocusedWidget(), ViewportWidget))
+	if (!VaCuusTestSamePtr(*this, TEXT("The viewport holds focus before the press"), FocusedWidget(), ViewportWidget))
 	{
 		return false;
 	}
 	TestTrue(TEXT("A press on the panel is Handled"), Click(GPanelPoint).IsEventHandled());
-	TestSamePtr(TEXT("...and focus stays on the viewport"), FocusedWidget(), ViewportWidget);
+	VaCuusTestSamePtr(*this, TEXT("...and focus stays on the viewport"), FocusedWidget(), ViewportWidget);
 
 	// 2. A holder off the widget's path keeps focus too. It is named as the recipient exactly like the
 	// viewport in block 1 -- the rule is "whoever has it", not "whoever has it and is an ancestor".
@@ -1897,20 +1906,20 @@ bool FVaCuusPressFocusTest::RunTest(const FString& Parameters)
 	// what that cost: any recipient other than the current holder is a real focus change, and the game
 	// viewport answers a real focus change by taking the mouse capture off this press.
 	Slate.SetUserFocus(UserIndex, OtherHolder, EFocusCause::SetDirectly);
-	if (!TestSamePtr(TEXT("The button beside the viewport holds focus before the press"), FocusedWidget(), OtherWidget))
+	if (!VaCuusTestSamePtr(*this, TEXT("The button beside the viewport holds focus before the press"), FocusedWidget(), OtherWidget))
 	{
 		return false;
 	}
 	Click(GPanelPoint);
-	TestSamePtr(TEXT("A press on the panel leaves focus on the button"), FocusedWidget(), OtherWidget);
+	VaCuusTestSamePtr(*this, TEXT("A press on the panel leaves focus on the button"), FocusedWidget(), OtherWidget);
 
 	// 3. Controller decision D11 through the real routing: a focusable rect still takes focus.
 	Click(GButtonPoint);
-	TestSamePtr(TEXT("A press on the focusable button focuses the widget"), FocusedWidget(), ThisWidget);
+	VaCuusTestSamePtr(*this, TEXT("A press on the focusable button focuses the widget"), FocusedWidget(), ThisWidget);
 
 	// 4. The widget holding focus keeps it; whether the button keeps RmlUi focus is RmlUi's call.
 	Click(GPanelPoint);
-	TestSamePtr(TEXT("A press on the panel leaves focus on the widget"), FocusedWidget(), ThisWidget);
+	VaCuusTestSamePtr(*this, TEXT("A press on the panel leaves focus on the widget"), FocusedWidget(), ThisWidget);
 
 	// 5. THE FINGER. OnTouchStarted reaches the same AnswerPointerDown, so blocks 2 and 3 are the finger's
 	// rules too -- but nothing had ever driven a touch press through real routing, so the shared path was
@@ -1925,7 +1934,7 @@ bool FVaCuusPressFocusTest::RunTest(const FString& Parameters)
 	// would pass this block. Said out loud because the user index is exactly what this branch added here.
 	{
 		Slate.SetUserFocus(UserIndex, OtherHolder, EFocusCause::SetDirectly);
-		if (!TestSamePtr(TEXT("The button off the path holds focus before the tap"), FocusedWidget(), OtherWidget))
+		if (!VaCuusTestSamePtr(*this, TEXT("The button off the path holds focus before the tap"), FocusedWidget(), OtherWidget))
 		{
 			return false;
 		}
@@ -1939,11 +1948,11 @@ bool FVaCuusPressFocusTest::RunTest(const FString& Parameters)
 		};
 
 		TestTrue(TEXT("A tap on the panel is Handled"), Tap(GPanelPoint).IsEventHandled());
-		TestSamePtr(TEXT("...and leaves focus on the button"), FocusedWidget(), OtherWidget);
+		VaCuusTestSamePtr(*this, TEXT("...and leaves focus on the button"), FocusedWidget(), OtherWidget);
 
 		// D11 through the finger: a focusable rect takes the keyboard for a tap as for a click.
 		Tap(GButtonPoint);
-		TestSamePtr(TEXT("A tap on the focusable button focuses the widget"), FocusedWidget(), ThisWidget);
+		VaCuusTestSamePtr(*this, TEXT("A tap on the focusable button focuses the widget"), FocusedWidget(), ThisWidget);
 	}
 
 	UIThread->EnqueueRemoveView(ViewId);
@@ -2037,7 +2046,7 @@ bool FVaCuusPressFocusCaptureTest::RunTest(const FString& Parameters)
 	TStrongObjectPtr<UVaCuusView> View(NewObject<UVaCuusView>(Subsystem.Get()));
 	View->InitializeView(Subsystem.Get(), ViewId, Status, ViewSize);
 
-	const TSharedRef<FVaCuusSlateElement> Element = MakeShared<FVaCuusSlateElement>();
+	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	TSharedRef<SVaCuusWidget> Widget = SNew(SVaCuusWidget, View.Get(), Element);
 
 	if (!TestTrue(TEXT("UI frames ran"), RunFrames(*UIThread, 2)))
@@ -2124,7 +2133,7 @@ bool FVaCuusPressFocusCaptureTest::RunTest(const FString& Parameters)
 	TArray<FWidgetAndPointer> WidgetsAndPointers;
 	for (int32 Index = 0; Index < FoundPath.Widgets.Num(); ++Index)
 	{
-		WidgetsAndPointers.Emplace(FoundPath.Widgets[Index]);
+		WidgetsAndPointers.Add(FWidgetAndPointer(FoundPath.Widgets[Index], {}));
 	}
 	const FWidgetPath WidgetPath(WidgetsAndPointers);
 	const FGeometry WidgetGeometry = WidgetPath.Widgets.Last().Geometry;
@@ -2132,7 +2141,7 @@ bool FVaCuusPressFocusCaptureTest::RunTest(const FString& Parameters)
 	// Focus OFF the widget's path: the one arrangement in which naming an ancestor would be a real
 	// focus change rather than a no-op.
 	Slate.SetUserFocus(UserIndex, OtherHolder, EFocusCause::SetDirectly);
-	if (!TestSamePtr(TEXT("The button off the path holds focus before the press"),
+	if (!VaCuusTestSamePtr(*this, TEXT("The button off the path holds focus before the press"),
 			Slate.GetUserFocusedWidget(UserIndex).Get(), static_cast<const SWidget*>(OtherHolder.Get())))
 	{
 		return false;
@@ -2150,12 +2159,12 @@ bool FVaCuusPressFocusCaptureTest::RunTest(const FString& Parameters)
 
 	const TSharedPtr<FSlateUser> User = Slate.GetUser(UserIndex);
 	const TSharedPtr<SWidget> Captor = User.IsValid() ? User->GetCursorCaptor() : TSharedPtr<SWidget>();
-	TestSamePtr(TEXT("Slate's captor after the press is still the VaCuus widget"), Captor.Get(),
+	VaCuusTestSamePtr(*this, TEXT("Slate's captor after the press is still the VaCuus widget"), Captor.Get(),
 		static_cast<const SWidget*>(&Widget.Get()));
 
 	// The mirror the headless click commands read is asserted beside it, as everywhere else in this file.
 	TestTrue(TEXT("...and the widget agrees that it holds the capture"), Widget->IsTrackingMouseCapture_Debug());
-	TestSamePtr(TEXT("...and so does the process-wide holder"), static_cast<const SWidget*>(CaptureHolder()),
+	VaCuusTestSamePtr(*this, TEXT("...and so does the process-wide holder"), static_cast<const SWidget*>(CaptureHolder()),
 		static_cast<const SWidget*>(&Widget.Get()));
 
 	Slate.RoutePointerUpEvent(WidgetPath, MakePointerEvent(ScreenPosition, NoButtons, EKeys::LeftMouseButton));
@@ -2192,8 +2201,8 @@ button { display: block; position: absolute; left: 20px; top: 20px;
          width: 100px; height: 40px; pointer-events: auto; }
 </style></head><body><button id="btn"/></body></rml>)");
 
-	AddExpectedMessagePlain(TEXT("Activating a context failed when its window"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/-1);
+	VaCuusExpectMessage(*this, TEXT("Activating a context failed when its window"), ELogVerbosity::Error,
+		/*Occurrences=*/-1);
 
 	FVaCuusModule& Module = FVaCuusModule::Get();
 	FVaCuusUIThread* UIThread = Module.GetOrStartUIThread();
@@ -2222,7 +2231,7 @@ button { display: block; position: absolute; left: 20px; top: 20px;
 	TStrongObjectPtr<UVaCuusView> View(NewObject<UVaCuusView>(Subsystem.Get()));
 	View->InitializeView(Subsystem.Get(), ViewId, Status, ViewSize);
 
-	const TSharedRef<FVaCuusSlateElement> Element = MakeShared<FVaCuusSlateElement>();
+	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	TSharedRef<SVaCuusWidget> Widget = SNew(SVaCuusWidget, View.Get(), Element);
 
 	const FGeometry Geometry = FGeometry::MakeRoot(FVector2f(ViewSize.X, ViewSize.Y), FSlateLayoutTransform());
@@ -2326,4 +2335,3 @@ button { display: block; position: absolute; left: 20px; top: 20px;
 }
 
 #endif	// WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

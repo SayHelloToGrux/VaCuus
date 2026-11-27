@@ -45,6 +45,14 @@ using FVector3f = FVector;
 using FVector4f = FVector4;
 using FMatrix44f = FMatrix;
 
+namespace UE
+{
+namespace Slate
+{
+using FDeprecateVector2DResult = FVector2D;
+}
+}
+
 template <typename T>
 class TObjectPtr
 {

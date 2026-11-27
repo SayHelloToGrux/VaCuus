@@ -171,7 +171,7 @@ bool FVaCuusUnsizedDecodeDrainTest::RunTest(const FString& Parameters)
 		Module.StopUIThread();
 	};
 
-	const TSharedRef<FCaptureSink> Sink = MakeShared<FCaptureSink>();
+	const TSharedRef<FCaptureSink, ESPMode::ThreadSafe> Sink = MakeShared<FCaptureSink, ESPMode::ThreadSafe>();
 	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
 
 	TUniquePtr<FVaCuusRmlDocumentHost> OwnedHost = MakeUnique<FVaCuusRmlDocumentHost>(Sink);

@@ -1,9 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "VaCuusTestCompat.h"
 
 #include "SVaCuusWidget.h"
 #include "VaCuus.h"
@@ -257,8 +255,8 @@ bool FVaCuusTextEntryTest::RunTest(const FString& Parameters)
 	// should have been there -- is now invisible to this test. What still guards that is the
 	// windowed venue: in a real session the harness's precondition (no NSWindow) does not hold, and
 	// the matrix's row 4 is where a broken activation would show.
-	AddExpectedMessagePlain(TEXT("Activating a context failed when its window"), ELogVerbosity::Error,
-		EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/-1);
+	VaCuusExpectMessage(*this, TEXT("Activating a context failed when its window"), ELogVerbosity::Error,
+		/*Occurrences=*/-1);
 
 	if (!TestFalse(TEXT("RmlUi is down before the test"), FVaCuusEngine::Get().IsInitialized()))
 	{
@@ -295,7 +293,7 @@ bool FVaCuusTextEntryTest::RunTest(const FString& Parameters)
 	TStrongObjectPtr<UVaCuusView> View(NewObject<UVaCuusView>(Subsystem.Get()));
 	View->InitializeView(Subsystem.Get(), ViewId, Status, ViewSize);
 
-	const TSharedRef<FVaCuusSlateElement> Element = MakeShared<FVaCuusSlateElement>();
+	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	TSharedRef<SVaCuusWidget> Widget = SNew(SVaCuusWidget, View.Get(), Element);
 
 	ON_SCOPE_EXIT
@@ -745,4 +743,3 @@ bool FVaCuusTextEntryTest::RunTest(const FString& Parameters)
 }
 
 #endif	// WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

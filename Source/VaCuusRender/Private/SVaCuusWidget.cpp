@@ -1,8 +1,5 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: not built there -- the screen Slate host, glass, UE materials in documents and the demos are UE5-only (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
 #include "SVaCuusWidget.h"
 
 #include "VaCuusDefines.h"
@@ -24,6 +21,17 @@
 #include "RenderingThread.h"
 #include "UnrealClient.h"
 #include "Widgets/SWindow.h"
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+static TAutoConsoleVariable<int32> CVarVaCuusAllowVirtualKeyboard(
+	VaCuusCompat::VirtualKeyboardOverrideName(), 0,
+	TEXT("Use VaCuus's virtual keyboard input path on platforms where it is not enabled by default."));
+
+bool VaCuusCompat::RequiresVirtualKeyboard()
+{
+	return FPlatformApplicationMisc::RequiresVirtualKeyboard() || CVarVaCuusAllowVirtualKeyboard.GetValueOnGameThread() != 0;
+}
+#endif
 
 // Debug helper for headless verification: request a UI-inclusive screenshot
 // once the view has recorded N frames (0 = off). Serves whatever view the widget
@@ -117,7 +125,7 @@ FVector2D SVaCuusWidget::ViewPixelsToScreen_Debug(const FVector2D& ViewPixels) c
 
 void SVaCuusWidget::Construct(const FArguments& InArgs,
 	UVaCuusView* InView,
-	const TSharedRef<FVaCuusSlateElement>& InElement,
+	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe>& InElement,
 	bool bInTakesKeyboardFocus /*= true*/)
 {
 	View = InView;
@@ -613,7 +621,7 @@ void SVaCuusWidget::TickVirtualKeyboard()
 	// false, and iOS has no ITextInputMethodSystem either, so neither bridge engages. What
 	// carries it is the third path -- OnKeyChar -> Rml::Context::ProcessTextInput -- which a
 	// hardware keyboard does feed. Composition (a CJK IME on an iPad) is genuinely unavailable.
-	const bool bVirtualKeyboardIsTheInputMethod = FPlatformApplicationMisc::RequiresVirtualKeyboard();
+	const bool bVirtualKeyboardIsTheInputMethod = VaCuusCompat::RequiresVirtualKeyboard();
 
 	const FVaCuusInteractiveSnapshot& Snapshot = GetSnapshot();
 
@@ -1050,7 +1058,7 @@ FReply SVaCuusWidget::AnswerPointerDown(FIntPoint Position, const FPointerEvent&
 
 		if (UVaCuusView* ViewPtr = View.Get())
 		{
-			if (!FPlatformApplicationMisc::RequiresVirtualKeyboard())
+			if (!VaCuusCompat::RequiresVirtualKeyboard())
 			{
 				ViewPtr->NotifyImeTextInputClicked();
 			}
@@ -1099,7 +1107,7 @@ FReply SVaCuusWidget::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointe
 	// answered Unhandled by the IsTouchEvent test above, before either capture branch runs. Its capture
 	// is released by OnTouchEnded, and then by the engine (SlateUser.cpp:1284-1290, the touch
 	// branch of NotifyPointerReleased).
-	if (bWasCapturing && MouseEvent.GetPressedButtons().IsEmpty())
+	if (bWasCapturing && MouseEvent.GetPressedButtons().Num() == 0)
 	{
 		// SetMouseCapture, not NoteCaptureLost: this is the ORDERLY end of a drag and RmlUi
 		// must not be told the pointer left -- it is still over the element, the button just
@@ -1906,7 +1914,7 @@ void SVaCuusWidget::TickKeyboardFocusRelease()
 			}
 		});
 
-	if (UsersToRelease.IsEmpty())
+	if ((UsersToRelease.Num() == 0))
 	{
 		// Focus already moved on by itself; nothing to hand back, and nothing to remember.
 		bSelfRequestedUserFocus = false;
@@ -1980,7 +1988,7 @@ void SVaCuusWidget::OverrideNavigationConfig(int32 UserIndex)
 	UE_LOG(LogVaCuus, Verbose,
 		TEXT("VaCuus widget installed FNullNavigationConfig while focused (previous config '%s'); ")
 		TEXT("RmlUi's nav-* graph now owns arrows, Tab and the stick"),
-		*SavedNavigationConfig->ToString());
+		*VaCuusCompat::DescribeNavigationConfig(*SavedNavigationConfig));
 
 	// KNOWN LIMITATION -- SetNavigationConfig() only replaces the GLOBAL config, while
 	// GetNavigationDirectionFromKey/FromAnalog resolve through
@@ -2047,13 +2055,13 @@ void SVaCuusWidget::RestoreNavigationConfig()
 		UE_LOG(LogVaCuus, Warning,
 			TEXT("VaCuus widget will not restore the navigation config: another config was installed after ours ")
 			TEXT("(now '%s'); leaving it in place"),
-			*Slate.GetNavigationConfig()->ToString());
+			*VaCuusCompat::DescribeNavigationConfig(*Slate.GetNavigationConfig()));
 		return;
 	}
 
 	Slate.SetNavigationConfig(Saved.ToSharedRef());
 	UE_LOG(LogVaCuus, Verbose, TEXT("VaCuus widget restored the previous navigation config ('%s')"),
-		*Saved->ToString());
+		*VaCuusCompat::DescribeNavigationConfig(*Saved));
 }
 
 FReply SVaCuusWidget::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
@@ -2118,4 +2126,3 @@ void SVaCuusWidget::OnFocusLost(const FFocusEvent& InFocusEvent)
 
 	UE_LOG(LogVaCuus, Verbose, TEXT("VaCuus widget lost Slate focus (cause %d)"), int32(InFocusEvent.GetCause()));
 }
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

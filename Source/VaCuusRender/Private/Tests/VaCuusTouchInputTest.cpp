@@ -1,8 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
+#include "Misc/ScopeExit.h"
 #include "Misc/AutomationTest.h"
 
 #include "SVaCuusWidget.h"
@@ -335,7 +333,7 @@ bool FVaCuusTouchInputTest::RunTest(const FString& Parameters)
 	TStrongObjectPtr<UVaCuusView> View(NewObject<UVaCuusView>(Subsystem.Get()));
 	View->InitializeView(Subsystem.Get(), ViewId, Status, ViewSize);
 
-	const TSharedRef<FVaCuusSlateElement> Element = MakeShared<FVaCuusSlateElement>();
+	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	TSharedRef<SVaCuusWidget> Widget = SNew(SVaCuusWidget, View.Get(), Element);
 
 	// Origin (0,0), scale 1: screen-space positions ARE view pixels, so the coordinates above
@@ -367,7 +365,7 @@ bool FVaCuusTouchInputTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("1: ...on a finger, not the cursor's pointer index"),
 			Probe.GetPointerIndex() != FSlateApplicationBase::CursorPointerIndex);
 		TestFalse(TEXT("1: ...whose pressed-button set is a constant, not a release signal"),
-			Probe.GetPressedButtons().IsEmpty());
+			Probe.GetPressedButtons().Num() == 0);
 
 		const FVaCuusInteractiveSnapshot Snapshot = Status->AcquireSnapshot();
 		TestTrue(TEXT("1: the list is published as interactive"),
@@ -553,4 +551,3 @@ bool FVaCuusTouchInputTest::RunTest(const FString& Parameters)
 }
 
 #endif	// WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

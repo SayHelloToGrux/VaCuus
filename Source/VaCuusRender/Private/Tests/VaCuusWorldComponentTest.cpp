@@ -220,7 +220,7 @@ bool FVaCuusWorldComponentLifecycleTest::RunTest(const FString& Parameters)
 
 	// 3. Copy-on-publish: a loaded document publishes, the sink replays on arrival
 	// and copies once per published frame.
-	TSharedPtr<FVaCuusWorldSink> Sink = Component->GetWorldSink();
+	TSharedPtr<FVaCuusWorldSink, ESPMode::ThreadSafe> Sink = Component->GetWorldSink();
 	if (!TestTrue(TEXT("The sink exists"), Sink.IsValid()))
 	{
 		return false;
@@ -317,7 +317,7 @@ bool FVaCuusWorldSinkDisciplineTest::RunTest(const FString& Parameters)
 		return true;
 	}
 
-	const TSharedRef<FVaCuusWorldSink> Sink = MakeShared<FVaCuusWorldSink>();
+	const TSharedRef<FVaCuusWorldSink, ESPMode::ThreadSafe> Sink = MakeShared<FVaCuusWorldSink, ESPMode::ThreadSafe>();
 
 	ENQUEUE_RENDER_COMMAND(VaCuusWorldSinkDiscipline)(
 		[Sink](FRHICommandListImmediate& RHICmdList)
@@ -416,7 +416,7 @@ bool FVaCuusWorldAsyncUploadTest::RunTest(const FString& Parameters)
 	Small.Size = FIntPoint(8, 8);
 	Small.RGBA.SetNumZeroed(int64(Small.Size.X) * int64(Small.Size.Y) * 4);
 
-	const TSharedRef<FVaCuusWorldSink> Sink = MakeShared<FVaCuusWorldSink>();
+	const TSharedRef<FVaCuusWorldSink, ESPMode::ThreadSafe> Sink = MakeShared<FVaCuusWorldSink, ESPMode::ThreadSafe>();
 	ENQUEUE_RENDER_COMMAND(VaCuusWorldAsyncUpload)(
 		[Sink, &Buffer](FRHICommandListImmediate& RHICmdList)
 		{
@@ -481,7 +481,7 @@ bool FVaCuusWorldResizeRaceTest::RunTest(const FString& Parameters)
 	Component->RegisterComponentWithWorld(World);
 
 	UVaCuusView* View = Component->GetView();
-	TSharedPtr<FVaCuusWorldSink> Sink = Component->GetWorldSink();
+	TSharedPtr<FVaCuusWorldSink, ESPMode::ThreadSafe> Sink = Component->GetWorldSink();
 	if (!TestNotNull(TEXT("View"), View) || !TestTrue(TEXT("Sink"), Sink.IsValid()))
 	{
 		return false;
@@ -639,7 +639,7 @@ bool FVaCuusWorldMipChainTest::RunTest(const FString& Parameters)
 	Component->RegisterComponentWithWorld(World);
 
 	UVaCuusView* View = Component->GetView();
-	TSharedPtr<FVaCuusWorldSink> Sink = Component->GetWorldSink();
+	TSharedPtr<FVaCuusWorldSink, ESPMode::ThreadSafe> Sink = Component->GetWorldSink();
 	UTextureRenderTarget2D* RenderTarget = Component->GetRenderTarget();
 	if (!TestNotNull(TEXT("View"), View) || !TestTrue(TEXT("Sink"), Sink.IsValid()) ||
 		!TestNotNull(TEXT("Render target"), RenderTarget))
@@ -879,7 +879,7 @@ bool FVaCuusWorldMipContentGPUTest::RunTest(const FString& Parameters)
 	Component->RegisterComponentWithWorld(World);
 
 	UVaCuusView* View = Component->GetView();
-	TSharedPtr<FVaCuusWorldSink> Sink = Component->GetWorldSink();
+	TSharedPtr<FVaCuusWorldSink, ESPMode::ThreadSafe> Sink = Component->GetWorldSink();
 	if (!TestNotNull(TEXT("View"), View) || !TestTrue(TEXT("Sink"), Sink.IsValid()))
 	{
 		return false;
@@ -1055,7 +1055,7 @@ bool FVaCuusWorldFirstPublishSurvivesClearTest::RunTest(const FString& Parameter
 		Component->RegisterComponentWithWorld(World);
 
 		UVaCuusView* View = Component->GetView();
-		TSharedPtr<FVaCuusWorldSink> Sink = Component->GetWorldSink();
+		TSharedPtr<FVaCuusWorldSink, ESPMode::ThreadSafe> Sink = Component->GetWorldSink();
 		if (!TestNotNull(*FString::Printf(TEXT("%s: view"), Leg), View) ||
 			!TestTrue(*FString::Printf(TEXT("%s: sink"), Leg), Sink.IsValid()))
 		{

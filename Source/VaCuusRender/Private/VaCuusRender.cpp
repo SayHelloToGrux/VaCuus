@@ -223,7 +223,7 @@ struct FState
 {
 	TWeakObjectPtr<UVaCuusSubsystem> Subsystem;
 	TWeakObjectPtr<UVaCuusView> View;
-	TSharedPtr<FVaCuusSlateElement> Element;
+	TSharedPtr<FVaCuusSlateElement, ESPMode::ThreadSafe> Element;
 	TSharedPtr<SVaCuusWidget> Widget;
 	TWeakObjectPtr<UGameViewportClient> Viewport;
 	FDelegateHandle WorldTearDownHandle;
@@ -1100,7 +1100,7 @@ static void Toggle(const TCHAR* DocumentVfsPath)
 		}
 	}
 
-	TSharedRef<FVaCuusSlateElement> Element = MakeShared<FVaCuusSlateElement>();
+	TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 
 	// The subsystem hands the host to the process-wide UI thread, which boots it
 	// (context creation and everything RmlUi-affine) on its own thread; the very

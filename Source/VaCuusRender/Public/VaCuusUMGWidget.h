@@ -208,5 +208,5 @@ private:
 	TSharedPtr<SVaCuusWidget> MyVaCuusWidget;
 
 	/** This view's render-thread composite target; shared with its document host. */
-	TSharedPtr<FVaCuusSlateElement> Element;
+	TSharedPtr<FVaCuusSlateElement, ESPMode::ThreadSafe> Element;
 };

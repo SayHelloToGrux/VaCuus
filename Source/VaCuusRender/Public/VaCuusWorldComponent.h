@@ -170,7 +170,7 @@ public:
 	 * usable would drag FVaCuusReplayRenderer's whole command-buffer contract into the
 	 * supported ABI for no buyer-facing gain (VaCuusRender.Build.cs carries that decision).
 	 */
-	TSharedPtr<FVaCuusWorldSink> GetWorldSink() const { return Sink; }
+	TSharedPtr<FVaCuusWorldSink, ESPMode::ThreadSafe> GetWorldSink() const { return Sink; }
 
 	//~ Begin UActorComponent
 	virtual void OnRegister() override;
@@ -244,7 +244,7 @@ private:
 	UMaterialInterface* PresetMaterial = nullptr;
 
 	/** The render-thread half; created with the view, released by the host's Shutdown. */
-	TSharedPtr<FVaCuusWorldSink> Sink;
+	TSharedPtr<FVaCuusWorldSink, ESPMode::ThreadSafe> Sink;
 
 	/** DrawSize as actually applied (registration snapshots it, SetDrawSize moves it). */
 	FIntPoint CurrentDrawSize = FIntPoint::ZeroValue;
