@@ -5,6 +5,7 @@
 #include "VaCuus.h"
 #include "VaCuusBundle.h"
 #include "VaCuusBundleMount.h"
+#include "VaCuusBundleTestScope.h"
 #include "VaCuusContentPaths.h"
 #include "VaCuusDocumentHost.h"
 #include "VaCuusEngine.h"
@@ -1135,12 +1136,12 @@ bool FVaCuusLiveReloadBundleShadowTest::RunTest(const FString& Parameters)
 {
 	using namespace VaCuusLiveReloadTest;
 
+	FVaCuusTestMountTable MountTable;
 	FVaCuusLiveReload Reload;
 	Reload.Start();
 	ON_SCOPE_EXIT
 	{
 		Reload.Shutdown();
-		FVaCuusBundleMountTable::UnmountAll();
 	};
 
 	const TArray<FString>& WatchedRoots = Reload.GetWatchedRoots();

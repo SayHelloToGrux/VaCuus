@@ -49,6 +49,7 @@ namespace VaCuusBundleFormat
  * M6 2(a)). It also feeds the cook-dependency args, so bumping it recooks every bundle.
  */
 inline constexpr uint32 Version = 1;
+inline constexpr int32 MaxEntries = 65536;
 
 /**
  * Every entry's payload starts on this boundary (gaps zero-filled). Our own format
@@ -184,7 +185,8 @@ VACUUS_API TArray<FSourceFile> EnumerateShippedTree(
 VACUUS_API bool Pack(TArray<FSourceFile> Files, VaCuusBundleFormat::FCookedIndex& OutIndex, TArray64<uint8>& OutPayload,
 	FString* OutError = nullptr);
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-void RegisterLegacyCookDependencies();
+void StartLegacyCook();
+void StopLegacyCook();
 #endif
 }	 // namespace VaCuusBundlePack
 #endif	  // WITH_EDITOR
@@ -197,8 +199,8 @@ void RegisterLegacyCookDependencies();
  * NOT UPROPERTYs and serialize ONLY into cooks -- a packed live object would otherwise
  * leak its index into ordinary editor saves (nondeterministic, undiffable,
  * source-control churn; spec 9's finding 2). The loose tree stays authoritative in the
- * editor; PreSave(IsCooking) packs it, Serialize writes it under Ar.IsCooking(), and
- * PostSaveRoot clears the transients again.
+ * editor. UE5 fills the asset transients in PreSave and clears them in PostSaveRoot.
+ * UE4 serializes separate per-target staging and reserves the asset payload for cooked loads.
  *
  * WHY PostSaveRoot AND NOT "PostSave": 5.8's UObject has no per-object post-save
  * virtual (Object.h declares PreSave at :278 and PreSaveRoot/PostSaveRoot at :262/:270;
@@ -233,7 +235,11 @@ public:
 #if WITH_EDITOR
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 	VACUUS_API virtual void PreSave(const ITargetPlatform* TargetPlatform) override;
+	VACUUS_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+	VACUUS_API virtual void ClearCachedCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 	VACUUS_API virtual void ClearAllCachedCookedPlatformData() override;
+	virtual void CookAdditionalFilesOverride(const TCHAR* Filename, const ITargetPlatform* Target,
+		TFunctionRef<void(const TCHAR*, void*, int64)> WriteAdditionalFile) override;
 #else
 	VACUUS_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	VACUUS_API virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
@@ -242,7 +248,7 @@ public:
 #endif
 	//~ End UObject
 
-	/** The cooked index: filled by PreSave when cooking, or by a cooked load. Consumed by the mount table. */
+	/** The index consumed by the mount table after a cooked load. UE5 also uses it for cook staging. */
 	const VaCuusBundleFormat::FCookedIndex& GetCookedIndex() const { return CookedIndex; }
 
 	/** The cooked payload. Non-const because mounting steals from it (see the class comment). */
@@ -254,6 +260,12 @@ public:
 	 * refuses to mount, so a refused bundle can never serve garbage spans.
 	 */
 	bool WasCookedLoadRefused() const { return bCookedLoadRefused; }
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	bool HasLoadedCookedPayload() const { return bLoadedCookedPayload; }
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+	VACUUS_API const VaCuusBundleFormat::FCookedIndex* GetStagedIndexForTest(const ITargetPlatform* Target) const;
+#endif
+#endif
 
 private:
 	/**
@@ -267,12 +279,18 @@ private:
 	VaCuusBundleFormat::FCookedIndex CookedIndex;
 	FByteBulkData Payload;
 	bool bCookedLoadRefused = false;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	bool bLoadedCookedPayload = false;
+#endif
 
 #if WITH_EDITOR
-	/** PreSave's pack (cooking only): enumerate + pack the loose tree into the members above. */
-	void PackForCook();
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-	bool bPackedForCook = false;
+	struct FCookStaging;
+	TMap<const ITargetPlatform*, TSharedPtr<FCookStaging>> CachedTargets;
+	bool ExpireCookStaging(float);
+#else
+	bool bCookPackFailed = false;
+	void PackForCook();
 #endif
 #endif
 };

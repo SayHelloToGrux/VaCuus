@@ -70,6 +70,9 @@ public class VaCuus : ModuleRules
 			// an editor target, so the packing code is present exactly where PreSave
 			// needs it. VaCuusEditor contributes only the asset factory.
 			PrivateDependencyModuleNames.Add("TargetPlatform");
+#if !UE_5_0_OR_LATER
+			PrivateDependencyModuleNames.Add("AssetRegistry");
+#endif
 		}
 
 		// ------------------------------------------------------------------

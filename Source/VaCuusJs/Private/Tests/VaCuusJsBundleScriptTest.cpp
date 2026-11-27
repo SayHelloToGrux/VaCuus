@@ -6,6 +6,7 @@
 
 #include "VaCuusBundle.h"
 #include "VaCuusBundleMount.h"
+#include "VaCuusBundleTestScope.h"
 #include "VaCuusJsTestFixture.h"
 
 #include "../VaCuusJsScriptSource.h"
@@ -38,8 +39,9 @@ bool FVaCuusJsBundleScriptTest::RunTest(const FString& Parameters)
 	static const ANSICHAR* ScriptBody = "let vacuusBundleProbe = 42;";
 
 	using VaCuusJsDomTest::FJsTestFixture;
-	FJsTestFixture Fixture;
-	if (!TestTrue(TEXT("There is a loose root"), Fixture.HasDocumentRoot()) || !Fixture.Create(*this))
+	FVaCuusTestDocumentRoot Scratch;
+	FJsTestFixture Fixture(Scratch.Path());
+	if (!TestTrue(TEXT("Created a private loose root"), Scratch.IsValid()) || !Fixture.Create(*this))
 	{
 		return false;
 	}

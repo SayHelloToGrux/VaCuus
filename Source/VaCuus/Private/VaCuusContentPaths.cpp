@@ -1,6 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 
 #include "VaCuusContentPaths.h"
+#include "VaCuusBundleTestScope.h"
 
 #include "VaCuusBundle.h"
 #include "VaCuusBundleMount.h"
@@ -9,6 +10,28 @@
 #include "HAL/FileManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+static thread_local const TArray<FString>* GVaCuusTestDocumentRoots = nullptr;
+
+FVaCuusTestDocumentRoot::FVaCuusTestDocumentRoot()
+	: Previous(GVaCuusTestDocumentRoots)
+{
+	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("VaCuusTest") / FGuid::NewGuid().ToString());
+	bOwnsDirectory = !IFileManager::Get().DirectoryExists(*Root) && IFileManager::Get().MakeDirectory(*Root, true);
+	Roots.Add(Root);
+	GVaCuusTestDocumentRoots = &Roots;
+}
+
+FVaCuusTestDocumentRoot::~FVaCuusTestDocumentRoot()
+{
+	GVaCuusTestDocumentRoots = Previous;
+	if (bOwnsDirectory)
+	{
+		IFileManager::Get().DeleteDirectory(*Path(), false, false);
+	}
+}
+#endif
 
 namespace VaCuusContentPaths
 {
@@ -171,6 +194,12 @@ TArray<FString> ComposeDocumentRoots(const FString& VaCuusContentDir,
 
 const TArray<FString>& GetDocumentRoots()
 {
+#if WITH_DEV_AUTOMATION_TESTS
+	if (GVaCuusTestDocumentRoots)
+	{
+		return *GVaCuusTestDocumentRoots;
+	}
+#endif
 	// Function-local static: initialized exactly once, thread-safely, and primed from
 	// FVaCuusModule::StartupModule() so the first call is on the game thread.
 	static const TArray<FString> Roots = Private::BuildDocumentRoots();

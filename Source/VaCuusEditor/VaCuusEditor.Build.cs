@@ -10,6 +10,7 @@ public class VaCuusEditor : ModuleRules
 #if !UE_5_0_OR_LATER
 		// UE 4.27 defaults modules to C++14; the plugin's code is C++17 (UE5 builds it as C++20).
 		CppStandard = CppStandardVersion.Cpp17;
+		PrivateDependencyModuleNames.Add("TargetPlatform");
 #endif
 
 		PublicDependencyModuleNames.AddRange(new string[] {

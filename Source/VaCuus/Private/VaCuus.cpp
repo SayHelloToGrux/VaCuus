@@ -14,10 +14,6 @@
 
 #include "Engine/World.h"
 #include "HAL/PlatformProcess.h"
-#if WITH_EDITOR && UE_VERSION_OLDER_THAN(5, 0, 0)
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
-#endif
 
 #define LOCTEXT_NAMESPACE "FVaCuusModule"
 
@@ -47,12 +43,7 @@ void FVaCuusModule::StartupModule()
 	VaCuusContentPaths::GetDocumentRoots();
 
 #if WITH_EDITOR && UE_VERSION_OLDER_THAN(5, 0, 0)
-	FString Commandlet;
-	if (FParse::Value(FCommandLine::Get(), TEXT("run="), Commandlet) &&
-		(Commandlet.Equals(TEXT("Cook"), ESearchCase::IgnoreCase) || Commandlet.Equals(TEXT("CookCommandlet"), ESearchCase::IgnoreCase)))
-	{
-		VaCuusBundlePack::RegisterLegacyCookDependencies();
-	}
+	VaCuusBundlePack::StartLegacyCook();
 #endif
 
 #if !UE_BUILD_SHIPPING
@@ -83,6 +74,9 @@ void FVaCuusModule::StartupModule()
 
 void FVaCuusModule::ShutdownModule()
 {
+#if WITH_EDITOR && UE_VERSION_OLDER_THAN(5, 0, 0)
+	VaCuusBundlePack::StopLegacyCook();
+#endif
 	FWorldDelegates::OnWorldCleanup.Remove(WorldCleanupHandle);
 	WorldCleanupHandle.Reset();
 

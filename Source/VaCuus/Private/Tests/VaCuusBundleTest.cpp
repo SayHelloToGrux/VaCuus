@@ -1,13 +1,13 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
 #include "VaCuusTestCompat.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
 
 #include "Misc/AutomationTest.h"
 
 #include "VaCuus.h"
 #include "VaCuusBundle.h"
 #include "VaCuusBundleMount.h"
+#include "VaCuusBundleTestScope.h"
 #include "VaCuusContentPaths.h"
 #include "VaCuusDefines.h"
 #include "VaCuusDocumentHost.h"
@@ -33,6 +33,107 @@
 #include <cstdio>
 
 #if WITH_DEV_AUTOMATION_TESTS
+
+#if WITH_EDITOR && UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Interfaces/ITargetPlatformManagerModule.h"
+#include "../VaCuusLegacyBundleCook.h"
+#include "Engine/GameInstance.h"
+#include "VaCuusSubsystem.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusCookCommandletTest, "VaCuus.Bundle.CookCommandletSelection",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FVaCuusCookCommandletTest::RunTest(const FString& Parameters)
+{
+	using VaCuusLegacyBundleCook::IsCookCommandlet;
+	TestTrue(TEXT("Positional"), IsCookCommandlet(TEXT("Project.uproject CookCommandlet -iterate")));
+	TestTrue(TEXT("Qualified positional class"), IsCookCommandlet(TEXT("Project.uproject /Script/UnrealEd.CookCommandlet")));
+	TestTrue(TEXT("Bare class stem"), IsCookCommandlet(TEXT("Project.uproject Cook")));
+	TestTrue(TEXT("Switch"), IsCookCommandlet(TEXT("-run=cOoK")));
+	TestTrue(TEXT("Full class switch"), IsCookCommandlet(TEXT("-RUN=CookCommandlet")));
+	TestFalse(TEXT("Positional selection precedes switches"), IsCookCommandlet(TEXT("-run=Cook OtherCommandlet")));
+	TestFalse(TEXT("Only first run switch selects"), IsCookCommandlet(TEXT("-run=Other -run=Cook")));
+	TestFalse(TEXT("Unrelated switch"), IsCookCommandlet(TEXT("-dryrun=Cook")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusLegacyCookLifetimeTest, "VaCuus.Bundle.LegacyCookLifetime",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVaCuusLegacyCookLifetimeTest::RunTest(const FString& Parameters)
+{
+	const ITargetPlatform* Target = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	FVaCuusTestDocumentRoot Scratch;
+	if (!TestTrue(TEXT("Created private cook root"), Scratch.IsValid()))
+	{
+		return false;
+	}
+	const FString File = Scratch.Path() / TEXT("snapshot.js");
+	const auto Write = [&](const TCHAR* Bytes, uint32 Flags)
+	{
+		return FFileHelper::SaveStringToFile(Bytes, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+			&IFileManager::Get(), Flags);
+	};
+	if (!TestTrue(TEXT("Created private cook input"), Write(TEXT("before"), FILEWRITE_NoReplaceExisting)))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { IFileManager::Get().Delete(*File); };
+	UVaCuusBundle* Bundle = NewObject<UVaCuusBundle>();
+	UVaCuusSubsystem* Subsystem = NewObject<UVaCuusSubsystem>(NewObject<UGameInstance>());
+	Bundle->BeginCacheForCookedPlatformData(Target);
+	TestNull(TEXT("An abandoned native prefetch holds no staging"), Bundle->GetStagedIndexForTest(Target));
+	const auto CacheInSave = [&](const ITargetPlatform* Platform)
+	{
+		TGuardValue<bool> Saving(GIsSavingPackage, true);
+		Bundle->BeginCacheForCookedPlatformData(Platform);
+	};
+	CacheInSave(Target);
+	if (!TestNotNull(TEXT("Diff-only cache hook stages before PreSave"), Bundle->GetStagedIndexForTest(Target)))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Diff-only snapshot has a payload"), Bundle->GetStagedIndexForTest(Target)->PayloadSize > 0);
+	const FString FirstHash = VaCuusBundleFormat::HashToHex(Bundle->GetStagedIndexForTest(Target)->ContentHash);
+	TestTrue(TEXT("Edited the private input after caching"), Write(TEXT("after"), 0));
+	Bundle->PreSave(Target);
+	Bundle->PreSave(Target);
+	TestEqual(TEXT("Repeated PreSave uses the original snapshot"),
+		VaCuusBundleFormat::HashToHex(Bundle->GetStagedIndexForTest(Target)->ContentHash), FirstHash);
+	const ITargetPlatform* Other = GetTargetPlatformManagerRef().FindTargetPlatform(TEXT("WindowsNoEditor"));
+	if (!TestNotNull(TEXT("Second target"), Other) || !TestTrue(TEXT("Distinct targets"), Target != Other))
+	{
+		return false;
+	}
+	CacheInSave(Other);
+	Bundle->ClearCachedCookedPlatformData(Other);
+	TestNull(TEXT("Released the requested target"), Bundle->GetStagedIndexForTest(Other));
+	TestNotNull(TEXT("Releasing one target preserves the other"), Bundle->GetStagedIndexForTest(Target));
+	FVaCuusTestMountTable Mounts;
+	VaCuusBundleFormat::FCookedIndex OtherIndex;
+	TArray64<uint8> OtherPayload;
+	TestTrue(TEXT("A prior record exists at the editor asset path"), FVaCuusBundleMountTable::MountTransient(
+		Bundle->GetPathName(), TEXT("prior mount"), MoveTemp(OtherIndex), MoveTemp(OtherPayload)));
+	VaCuusExpectMessage(*this, TEXT("requires a successful cooked load"), ELogVerbosity::Error, 1);
+	if (!TestFalse(TEXT("Public PIE mount refuses cook staging"), Subsystem->MountBundle(Bundle)))
+	{
+		Subsystem->UnmountBundle(Bundle);
+		return false;
+	}
+	Bundle->ClearCachedCookedPlatformData(Target);
+	TestNull(TEXT("Native save releases staging"), Bundle->GetStagedIndexForTest(Target));
+	CacheInSave(Target);
+	TestTrue(TEXT("The next cook picks up the edit"),
+		VaCuusBundleFormat::HashToHex(Bundle->GetStagedIndexForTest(Target)->ContentHash) != FirstHash);
+	TestTrue(TEXT("Edited input after an interrupted save"), Write(TEXT("retry"), 0));
+	const FString Abandoned = VaCuusBundleFormat::HashToHex(Bundle->GetStagedIndexForTest(Target)->ContentHash);
+	CacheInSave(Target);
+	TestTrue(TEXT("Same-frame retry replaces abandoned staging"),
+		VaCuusBundleFormat::HashToHex(Bundle->GetStagedIndexForTest(Target)->ContentHash) != Abandoned);
+	Bundle->ClearAllCachedCookedPlatformData();
+	TestNull(TEXT("Cancellation releases staging"), Bundle->GetStagedIndexForTest(Target));
+	return true;
+}
+#endif
 
 namespace VaCuusBundleTest
 {
@@ -144,7 +245,7 @@ bool FVaCuusBundleFormatTest::RunTest(const FString& Parameters)
 	{
 		TArray<uint8> Corrupted = Bytes;
 		Corrupted[0] = 0xFE;
-		VaCuusExpectMessage(*this, TEXT("does not match this build's"), ELogVerbosity::Error, 1);
+		VaCuusExpectMessage(*this, TEXT("does not match this build's"), ELogVerbosity::Warning, 1);
 
 		FMemoryReader Reader(Corrupted);
 		FCookedIndex Read;
@@ -166,7 +267,7 @@ bool FVaCuusBundleFormatTest::RunTest(const FString& Parameters)
 		Corrupted[53] = 0xFF;
 		Corrupted[54] = 0xFF;
 		Corrupted[55] = 0x7F;
-		VaCuusExpectMessage(*this, TEXT("cooked index is corrupt"), ELogVerbosity::Error, 1);
+		VaCuusExpectMessage(*this, TEXT("cooked index is corrupt"), ELogVerbosity::Warning, 1);
 
 		FMemoryReader Reader(Corrupted);
 		FCookedIndex Read;
@@ -181,25 +282,25 @@ bool FVaCuusBundleFormatTest::RunTest(const FString& Parameters)
 	//     expectation it matches, so shared fragments ("the bundle is refused") would
 	//     miscount across the five refusals below. ---
 	{
-		VaCuusExpectMessage(*this, TEXT("('spills.rml') spans"), ELogVerbosity::Error, 1);
+		VaCuusExpectMessage(*this, TEXT("('spills.rml') spans"), ELogVerbosity::Warning, 1);
 		TArray<FVaCuusBundleEntry> Bad;
 		Bad.Add(FVaCuusBundleEntry{TEXT("spills.rml"), 64, 65});
 		TestFalse(TEXT("An entry spilling past the payload refuses"), ValidateEntries(Bad, 128, TEXT("bounds")));
 	}
 	{
-		VaCuusExpectMessage(*this, TEXT("('negative.rml') spans"), ELogVerbosity::Error, 1);
+		VaCuusExpectMessage(*this, TEXT("('negative.rml') spans"), ELogVerbosity::Warning, 1);
 		TArray<FVaCuusBundleEntry> Bad;
 		Bad.Add(FVaCuusBundleEntry{TEXT("negative.rml"), -64, 10});
 		TestFalse(TEXT("A negative offset refuses"), ValidateEntries(Bad, 128, TEXT("bounds")));
 	}
 	{
-		VaCuusExpectMessage(*this, TEXT("is not 64-byte aligned"), ELogVerbosity::Error, 1);
+		VaCuusExpectMessage(*this, TEXT("is not 64-byte aligned"), ELogVerbosity::Warning, 1);
 		TArray<FVaCuusBundleEntry> Bad;
 		Bad.Add(FVaCuusBundleEntry{TEXT("askew.rml"), 32, 10});
 		TestFalse(TEXT("A misaligned offset refuses"), ValidateEntries(Bad, 128, TEXT("bounds")));
 	}
 	{
-		VaCuusExpectMessage(*this, TEXT("duplicates the path"), ELogVerbosity::Error, 1);
+		VaCuusExpectMessage(*this, TEXT("duplicates the path"), ELogVerbosity::Warning, 1);
 		TArray<FVaCuusBundleEntry> Bad;
 		Bad.Add(FVaCuusBundleEntry{TEXT("twice.rml"), 0, 10});
 		Bad.Add(FVaCuusBundleEntry{TEXT("twice.rml"), 64, 10});
@@ -207,7 +308,7 @@ bool FVaCuusBundleFormatTest::RunTest(const FString& Parameters)
 	}
 	{
 		// An overflowing Offset+Size must refuse through the subtraction form, not wrap.
-		VaCuusExpectMessage(*this, TEXT("('overflow.rml') spans"), ELogVerbosity::Error, 1);
+		VaCuusExpectMessage(*this, TEXT("('overflow.rml') spans"), ELogVerbosity::Warning, 1);
 		TArray<FVaCuusBundleEntry> Bad;
 		Bad.Add(FVaCuusBundleEntry{TEXT("overflow.rml"), 64, MAX_int64 - 32});
 		TestFalse(TEXT("An overflowing span refuses instead of wrapping"), ValidateEntries(Bad, 128, TEXT("bounds")));
@@ -229,12 +330,8 @@ bool FVaCuusBundleMountTest::RunTest(const FString& Parameters)
 {
 	using namespace VaCuusBundleTest;
 
-	ON_SCOPE_EXIT
-	{
-		// Bundles are process state; a leaked mount would shadow every later test's
-		// loose files (bundle-first is the point of the design).
-		FVaCuusBundleMountTable::UnmountAll();
-	};
+	FVaCuusTestMountTable MountTable;
+	FVaCuusTestDocumentRoot Scratch;
 
 	// Bundle-mount validation failures reuse the ValidateEntries/MountTransient
 	// refusals already covered above; here everything mounts clean.
@@ -328,13 +425,14 @@ bool FVaCuusBundleMountTest::RunTest(const FString& Parameters)
 	// --- Bundle-first over a REAL loose file, then the loose fallback after unmount:
 	//     precedence proven by shadowing, the ContentRoots test's own method. ---
 	{
-		const TArray<FString>& Roots = VaCuusContentPaths::GetDocumentRoots();
-		if (TestTrue(TEXT("There is a loose root to shadow"), Roots.Num() > 0))
+		if (TestTrue(TEXT("Created a private loose root to shadow"), Scratch.IsValid()))
 		{
 			const FString ProbeName = TEXT("vacuus_bundle_prec_probe.tmptest");
-			const FString LoosePath = Roots[0] / ProbeName;
-			if (TestTrue(TEXT("Loose probe written"), FFileHelper::SaveStringToFile(TEXT("LOOSECOPY!!"), *LoosePath)))
+			const FString LoosePath = Scratch.Path() / ProbeName;
+			if (TestTrue(TEXT("Loose probe written"), FFileHelper::SaveStringToFile(TEXT("LOOSECOPY!!"), *LoosePath,
+				FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_NoReplaceExisting)))
 			{
+				ON_SCOPE_EXIT { IFileManager::Get().Delete(*LoosePath); };
 				FBundleBuilder Shadowing;
 				Shadowing.AddString(TEXT("vacuus_bundle_prec_probe.tmptest"), "BUNDLE");	   // 6 vs 11 bytes
 				TestTrue(TEXT("The shadowing bundle mounts"), Shadowing.Mount(TEXT("<TestBundleC>")));
@@ -363,10 +461,37 @@ bool FVaCuusBundleMountTest::RunTest(const FString& Parameters)
 				}
 				TestEqual(TEXT("The loose open was counted"), FileInterface.GetNumLooseOpens(), (uint64)1);
 			}
-			IFileManager::Get().Delete(*LoosePath);
 		}
 	}
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusBundleFixtureIsolationTest, "VaCuus.Bundle.FixtureIsolation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVaCuusBundleFixtureIsolationTest::RunTest(const FString& Parameters)
+{
+	FVaCuusTestMountTable ProtectEditor;
+	VaCuusBundleTest::FBundleBuilder Builder;
+	Builder.AddString(TEXT("original.rml"), "original");
+	Builder.Mount(TEXT("first"));
+	Builder.Mount(TEXT("<PackedOnDemand>"));
+	const auto OriginalLookup = FVaCuusBundleMountTable::GetLookup();
+	const auto OriginalRecords = FVaCuusBundleMountTable::GetAllRecords();
+	const TArray<FString> OriginalRoots = VaCuusContentPaths::GetDocumentRoots();
+	{
+		FVaCuusTestMountTable NestedMounts;
+		FVaCuusTestDocumentRoot Scratch;
+		const auto& Roots = VaCuusContentPaths::GetDocumentRoots();
+		TestTrue(TEXT("Fixture resolves only inside Saved"), Roots.Num() == 1 && Roots[0] == Scratch.Path() &&
+			FPaths::IsUnderDirectory(Scratch.Path(), FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir())));
+		TestFalse(TEXT("Original file is invisible"), FVaCuusBundleMountTable::ContainsPath(TEXT("original.rml")));
+		TestTrue(TEXT("Fixture can replace the production name"), Builder.Mount(TEXT("<PackedOnDemand>")));
+	}
+	TestTrue(TEXT("Original lookup and order restored"), OriginalLookup == FVaCuusBundleMountTable::GetLookup());
+	TestTrue(TEXT("Original owners restored"), OriginalRecords == FVaCuusBundleMountTable::GetAllRecords());
+	TestTrue(TEXT("Original roots restored"), OriginalRoots == VaCuusContentPaths::GetDocumentRoots());
 	return true;
 }
 
@@ -390,10 +515,7 @@ bool FVaCuusBundleUnmountRaceTest::RunTest(const FString& Parameters)
 		return true;
 	}
 
-	ON_SCOPE_EXIT
-	{
-		FVaCuusBundleMountTable::UnmountAll();
-	};
+	FVaCuusTestMountTable MountTable;
 
 	// A 256 KiB entry whose every byte is predictable from its offset, so validation
 	// is exact and any read of freed/reused memory is overwhelmingly likely to differ.
@@ -559,11 +681,26 @@ bool FVaCuusBundleRoundTripTest::RunTest(const FString& Parameters)
 	// THE PROJECT'S SETTING DECIDES WHAT THE REAL TREE PACKS (bead VaCuus-w87.14), so the test
 	// sets it both ways itself and puts back whatever the host project had: a buyer runs this
 	// suite with the default (no plugin demos), the plugin's own host with demos on.
-	bool bHostPacksDemos = false;
-	GConfig->GetBool(TEXT("VaCuus"), TEXT("bPackPluginDemos"), bHostPacksDemos, GGameIni);
+	FVaCuusTestMountTable MountTable;
+	FString OriginalValue;
+	const bool bHadSetting = GConfig->GetString(TEXT("VaCuus"), TEXT("bPackPluginDemos"), OriginalValue, GGameIni);
 	ON_SCOPE_EXIT
 	{
-		GConfig->SetBool(TEXT("VaCuus"), TEXT("bPackPluginDemos"), bHostPacksDemos, GGameIni);
+		if (bHadSetting)
+		{
+			GConfig->SetString(TEXT("VaCuus"), TEXT("bPackPluginDemos"), *OriginalValue, GGameIni);
+		}
+		else
+		{
+			GConfig->RemoveKey(TEXT("VaCuus"), TEXT("bPackPluginDemos"), GGameIni);
+		}
+		FString Restored;
+		TestEqual(TEXT("Restored the original config key presence"),
+			GConfig->GetString(TEXT("VaCuus"), TEXT("bPackPluginDemos"), Restored, GGameIni), bHadSetting);
+		if (bHadSetting)
+		{
+			TestEqual(TEXT("Restored the original config text"), Restored, OriginalValue);
+		}
 	};
 
 	// The default first: VaCuus's own root gives the bundle its stylesheets and fonts and
@@ -580,7 +717,7 @@ bool FVaCuusBundleRoundTripTest::RunTest(const FString& Parameters)
 			TestNotNull(TEXT("the base stylesheet is"), DefaultMount->FindEntry(TEXT("m5hud/vacuus-base.rcss")));
 			TestNotNull(TEXT("and so is the default font"), DefaultMount->FindEntry(TEXT("fonts/latolatin-regular.ttf")));
 		}
-		FVaCuusBundleMountTable::UnmountAll();
+		FVaCuusBundleMountTable::UnmountBundle(TEXT("<PackedOnDemand>"));
 	}
 
 	// Pack + mount FIRST, boot SECOND: the boot's own default-font load is then the
@@ -591,11 +728,6 @@ bool FVaCuusBundleRoundTripTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-
-	ON_SCOPE_EXIT
-	{
-		FVaCuusBundleMountTable::UnmountAll();
-	};
 
 	const TSharedPtr<const FVaCuusBundleLookup, ESPMode::ThreadSafe> Lookup = FVaCuusBundleMountTable::GetLookup();
 	if (!TestTrue(TEXT("The lookup holds the on-demand mount"), Lookup.IsValid() && Lookup->Mounts.Num() == 1))

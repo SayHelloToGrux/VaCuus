@@ -1,6 +1,5 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
 
 #include "Misc/AutomationTest.h"
 
@@ -70,8 +69,7 @@ struct FFixtureTree
 
 	explicit FFixtureTree(const TCHAR* Name)
 	{
-		Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("VaCuusBundlePackTest") / Name);
-		IFileManager::Get().DeleteDirectory(*Root, /*RequireExists*/ false, /*Tree*/ true);
+		Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("VaCuusBundlePackTest") / (FString(Name) + FGuid::NewGuid().ToString()));
 	}
 
 	~FFixtureTree()
@@ -85,6 +83,21 @@ struct FFixtureTree
 	}
 };
 }	 // namespace VaCuusBundlePackTest
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusBundlePackLimitTest, "VaCuus.Bundle.PackEntryLimit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FVaCuusBundlePackLimitTest::RunTest(const FString& Parameters)
+{
+	TArray<VaCuusBundlePack::FSourceFile> Files;
+	Files.SetNum(65537);
+	VaCuusBundleFormat::FCookedIndex Index;
+	TArray64<uint8> Payload;
+	FString Error;
+	TestFalse(TEXT("An oversized tree is refused before any file read"),
+		VaCuusBundlePack::Pack(MoveTemp(Files), Index, Payload, &Error));
+	TestTrue(TEXT("Reports the actual entry count"), Error.Contains(TEXT("65537")));
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusVectorBundlePackTest, "VaCuus.Vector.BundlePack",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

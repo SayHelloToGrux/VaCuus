@@ -16,7 +16,8 @@
 
 #if WITH_EDITOR
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-#include "Serialization/CustomVersion.h"
+#include "VaCuusLegacyBundleCook.h"
+#include "Containers/Ticker.h"
 #endif
 #if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "Cooker/CookDependency.h"
@@ -81,11 +82,6 @@ TConstArrayView<const TCHAR*> GetPackedExtensions()
 
 bool SerializeCookedIndex(FArchive& Ar, FCookedIndex& Index, const TCHAR* BundleNameForErrors)
 {
-	// A cap the reader refuses past, so a corrupted count cannot drive a
-	// multi-gigabyte allocation loop before the bounds validation ever runs. Two
-	// decimal orders above the ~50-entry design point.
-	constexpr int32 MaxEntries = 65536;
-
 	if (Ar.IsSaving())
 	{
 		uint32 SerializedVersion = Version;
@@ -389,6 +385,15 @@ bool Pack(TArray<FSourceFile> Files, VaCuusBundleFormat::FCookedIndex& OutIndex,
 	OutIndex.Reset();
 	OutPayload.Empty();
 
+	if (Files.Num() > VaCuusBundleFormat::MaxEntries)
+	{
+		if (OutError)
+		{
+			*OutError = FString::Printf(TEXT("%d files exceed the bundle limit of %d"), Files.Num(), VaCuusBundleFormat::MaxEntries);
+		}
+		return false;
+	}
+
 	// THE determinism step: normalized paths are unique (EnumerateTree claims them)
 	// and lowercase, so this byte-wise sort is total and input-order-independent --
 	// the property the double-pack test feeds shuffled inputs to observe, and the
@@ -518,6 +523,22 @@ UE_COOK_DEPENDENCY_FUNCTION(VaCuusBundleTree, VaCuusBundleCook::HashBundleTree);
 #endif
 #endif	  // WITH_EDITOR
 
+#if WITH_EDITOR && UE_VERSION_OLDER_THAN(5, 0, 0)
+struct UVaCuusBundle::FCookStaging
+{
+	VaCuusBundleFormat::FCookedIndex Index;
+	FByteBulkData Bulk;
+};
+
+#if WITH_DEV_AUTOMATION_TESTS
+const VaCuusBundleFormat::FCookedIndex* UVaCuusBundle::GetStagedIndexForTest(const ITargetPlatform* Target) const
+{
+	const auto Staging = CachedTargets.FindRef(Target);
+	return Staging ? &Staging->Index : nullptr;
+}
+#endif
+#endif
+
 void UVaCuusBundle::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
@@ -528,6 +549,12 @@ void UVaCuusBundle::Serialize(FArchive& Ar)
 	bool bCooked = Ar.IsCooking();
 	Ar << bCooked;
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	if (Ar.IsLoading())
+	{
+		bLoadedCookedPayload = false;
+	}
+#endif
 	if (!bCooked)
 	{
 		// An editor save (or the load of one) carries the SourceNote tagged property
@@ -545,21 +572,32 @@ void UVaCuusBundle::Serialize(FArchive& Ar)
 		// bCooked gates every editor save out above). The transients were filled by
 		// PreSave -- once -- and are written identically by each of SavePackage's
 		// serialization passes.
-		VaCuusBundleFormat::SerializeCookedIndex(Ar, CookedIndex, *BundleName);
-
-		// The USoundWave flag recipe minus its audio-feature check
-		// (SoundWave.cpp:1456-1460; the flag branch itself is FFormatContainer's,
-		// BulkData.cpp:1730-1744): mapped payloads must NOT be inline -- inline wins
-		// over the mapping flag (BulkData.h:133-138) -- and the feature resolves
-		// per cooking target, so a multi-platform cook diverges correctly (Win64
-		// maps, Linux/macOS inherit Generic's false and cook inline).
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-		const uint32 SavedFlags = Payload.GetBulkDataFlags();
-		const bool bMapped = Ar.CookingTarget()->SupportsFeature(ETargetPlatformFeatures::MemoryMappedFiles);
-		Payload.SetBulkDataFlags(bMapped ? (BULKDATA_Force_NOT_InlinePayload | BULKDATA_MemoryMappedPayload) : BULKDATA_ForceInlinePayload);
-		Payload.Serialize(Ar, this);
-		Payload.ResetBulkDataFlags(SavedFlags);
+		// Tagging precedes BeginCache in both savers. The native index and bulk have
+		// no UObject references, imports or name-table entries to contribute.
+		if (Ar.IsObjectReferenceCollector())
+		{
+			return;
+		}
+		const ITargetPlatform* Target = Ar.CookingTarget();
+		if (!CachedTargets.Contains(Target))
+		{
+			BeginCacheForCookedPlatformData(Target);
+		}
+		FCookStaging& Staging = *CachedTargets.FindChecked(Target);
+		VaCuusBundleFormat::SerializeCookedIndex(Ar, Staging.Index, *BundleName);
+		const bool bMapped = Target->SupportsFeature(ETargetPlatformFeatures::MemoryMappedFiles);
+		const uint32 SavedFlags = Staging.Bulk.GetBulkDataFlags();
+		Staging.Bulk.SetBulkDataFlags(bMapped ? (BULKDATA_Force_NOT_InlinePayload | BULKDATA_MemoryMappedPayload) : BULKDATA_ForceInlinePayload);
+		Staging.Bulk.Serialize(Ar, this);
+		Staging.Bulk.ResetBulkDataFlags(SavedFlags);
 #else
+		if (bCookPackFailed)
+		{
+			Ar.SetError();
+			return;
+		}
+		VaCuusBundleFormat::SerializeCookedIndex(Ar, CookedIndex, *BundleName);
 		const bool bMapped = Ar.CookingTarget()->SupportsFeature(ETargetPlatformFeatures::MemoryMappedFiles);
 		Payload.SerializeWithFlags(Ar, this,
 			bMapped ? (BULKDATA_Force_NOT_InlinePayload | BULKDATA_MemoryMappedPayload) : BULKDATA_ForceInlinePayload);
@@ -575,57 +613,98 @@ void UVaCuusBundle::Serialize(FArchive& Ar)
 		bCookedLoadRefused = !VaCuusBundleFormat::SerializeCookedIndex(Ar, CookedIndex, *BundleName);
 
 		// Attempt mapping only where the runtime can map (the SoundWave.cpp:1465-1468
-		// load-side check): Win64 true, Linux/macOS false -- there the payload was
+		// load-side check): on UE5 Win64 maps and Linux/macOS use resident data.
+		// Stock UE4 Win64 and Android also load resident data. The payload there was
 		// cooked inline and loads resident, and the mount logs which branch it got.
 		// Mapping is only legal while loading (check at BulkData.cpp:1223), which is
 		// why the mount later STEALS what this load produced instead of re-requesting.
 		Payload.Serialize(Ar, this, INDEX_NONE, /*bAttemptFileMapping*/ FPlatformProperties::SupportsMemoryMappedFiles());
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		bLoadedCookedPayload = !bCookedLoadRefused && !Ar.IsError();
+#endif
 	}
 }
 
 #if WITH_EDITOR
 
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-void UVaCuusBundle::PreSave(const ITargetPlatform* TargetPlatform)
+void UVaCuusBundle::PreSave(const ITargetPlatform* Target)
 {
-	Super::PreSave(TargetPlatform);
-	if (TargetPlatform)
+	Super::PreSave(Target);
+	if (Target && VaCuusLegacyBundleCook::HasCommandletSnapshotScope())
 	{
-		bPackedForCook = true;
-		PackForCook();
+		BeginCacheForCookedPlatformData(Target);
 	}
+}
+
+void UVaCuusBundle::BeginCacheForCookedPlatformData(const ITargetPlatform* Target)
+{
+	Super::BeginCacheForCookedPlatformData(Target);
+	if (!Target)
+	{
+		return;
+	}
+	if (VaCuusLegacyBundleCook::HasCommandletSnapshotScope())
+	{
+		if (CachedTargets.Contains(Target))
+		{
+			return;
+		}
+	}
+	else
+	{
+		// Native precaching may be cancelled without a release callback. Both
+		// synchronous savers call BeginCache once per export inside the actual save.
+		if (!GIsSavingPackage)
+		{
+			return;
+		}
+		if (IsInGameThread() && CachedTargets.Num() == 0)
+		{
+			// On failure a saver may return before per-target cleanup. A same-frame
+			// retry replaces its own target below. Other target allocations stay valid.
+			FTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UVaCuusBundle::ExpireCookStaging));
+		}
+	}
+	const auto Snapshot = VaCuusLegacyBundleCook::GetSnapshot();
+	auto Staging = MakeShared<FCookStaging>();
+	Staging->Index = Snapshot->Index;
+	if (Snapshot->Payload.Num() > 0)
+	{
+		Staging->Bulk.Lock(LOCK_READ_WRITE);
+		FMemory::Memcpy(Staging->Bulk.Realloc(Snapshot->Payload.Num()), Snapshot->Payload.GetData(), Snapshot->Payload.Num());
+		Staging->Bulk.Unlock();
+	}
+	CachedTargets.Add(Target, Staging);
+}
+
+bool UVaCuusBundle::ExpireCookStaging(float)
+{
+	ClearAllCachedCookedPlatformData();
+	return false;
+}
+
+void UVaCuusBundle::ClearCachedCookedPlatformData(const ITargetPlatform* Target)
+{
+	CachedTargets.Remove(Target);
+	Super::ClearCachedCookedPlatformData(Target);
 }
 
 void UVaCuusBundle::ClearAllCachedCookedPlatformData()
 {
-	if (bPackedForCook)
-	{
-		CookedIndex.Reset();
-		Payload.RemoveBulkData();
-		bPackedForCook = false;
-	}
+	CachedTargets.Empty();
 	Super::ClearAllCachedCookedPlatformData();
 }
 
-void VaCuusBundlePack::RegisterLegacyCookDependencies()
+void UVaCuusBundle::CookAdditionalFilesOverride(const TCHAR* Filename, const ITargetPlatform* Target,
+	TFunctionRef<void(const TCHAR*, void*, int64)> WriteAdditionalFile)
 {
-	VaCuusBundleFormat::FCookedIndex Index;
-	TArray64<uint8> Payload;
-	FString Error;
-	if (!Pack(EnumerateShippedTree(), Index, Payload, &Error))
-	{
-		UE_LOG(LogVaCuus, Error, TEXT("Could not fingerprint the VaCuus bundle cook inputs: %s"), *Error);
-		return;
-	}
-
-	// The 4.27 cooker compares all registered custom version keys against the previous
-	// sandbox's metadata. A changed tree invalidates the target's entire cook sandbox.
-	// No package calls UsingCustomVersion for this key.
-	uint32 Digest[4];
-	FMemory::Memcpy(Digest, Index.ContentHash.GetBytes(), sizeof(Digest));
-	static const FCustomVersionRegistration CookInputs(FGuid(Digest[0], Digest[1], Digest[2], Digest[3]),
-		VaCuusBundleFormat::Version, TEXT("VaCuusBundleTree"));
-	UE_LOG(LogVaCuus, Display, TEXT("VaCuus bundle cook inputs: %s"), *VaCuusBundleFormat::HashToHex(Index.ContentHash));
+	// The base override forwards to the older two-argument virtual, which derived
+	// bundle classes can still implement in 4.27.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	CookAdditionalFiles(Filename, Target);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	VaCuusLegacyBundleCook::NoteExport(this, Filename, Target, CachedTargets.FindChecked(Target)->Index.ContentHash);
 }
 #else
 void UVaCuusBundle::PreSave(FObjectPreSaveContext SaveContext)
@@ -643,6 +722,7 @@ void UVaCuusBundle::PreSave(FObjectPreSaveContext SaveContext)
 }
 #endif
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 void UVaCuusBundle::PackForCook()
 {
 	int32 NumShadowed = 0;
@@ -653,9 +733,10 @@ void UVaCuusBundle::PackForCook()
 
 	TArray64<uint8> PayloadBytes;
 	FString Error;
-	if (!VaCuusBundlePack::Pack(MoveTemp(Files), CookedIndex, PayloadBytes, &Error))
+	bCookPackFailed = !VaCuusBundlePack::Pack(MoveTemp(Files), CookedIndex, PayloadBytes, &Error);
+	if (bCookPackFailed)
 	{
-		UE_LOG(LogVaCuus, Error, TEXT("Bundle '%s': cook-time pack FAILED (%s); the cooked bundle will be empty"),
+		UE_LOG(LogVaCuus, Error, TEXT("Bundle '%s': cook-time pack FAILED (%s)"),
 			*GetPathName(), *Error);
 		CookedIndex.Reset();
 		Payload.RemoveBulkData();
@@ -682,7 +763,6 @@ void UVaCuusBundle::PackForCook()
 		VaCuusBundleConfig::ShouldPackPluginDemos() ? TEXT("; [VaCuus] bPackPluginDemos is on") : TEXT(""));
 }
 
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 void UVaCuusBundle::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
 {
 	// The cleanup half of the PreSave pack -- see the class comment for why this is
@@ -693,6 +773,7 @@ void UVaCuusBundle::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
 	// stale transients instead of from empty.
 	if (ObjectSaveContext.IsCooking())
 	{
+		bCookPackFailed = false;
 		CookedIndex.Reset();
 		Payload.RemoveBulkData();
 	}

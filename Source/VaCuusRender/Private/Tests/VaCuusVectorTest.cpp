@@ -1,9 +1,9 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
 #include "Misc/AutomationTest.h"
 #include "VaCuusBundle.h"
 #include "VaCuusBundleMount.h"
+#include "VaCuusBundleTestScope.h"
 #include "VaCuusEngine.h"
 #include "VaCuusContentPaths.h"
 #include "Misc/FileHelper.h"
@@ -154,8 +154,8 @@ bool FVaCuusSvgTest::RunTest(const FString& Parameters)
 {
 	using namespace VaCuusVectorTest;
 	if (!TestFalse(TEXT("RmlUi is down"), FVaCuusEngine::Get().IsInitialized())) return false;
+	FVaCuusTestMountTable MountTable;
 	if (!TestTrue(TEXT("memory-only resources mounted"), MountFixtures())) return false;
-	ON_SCOPE_EXIT { FVaCuusBundleMountTable::UnmountAll(); };
 	FFixture Fixture;
 	if (!TestTrue(TEXT("initialized"), Fixture.Init())) return false;
 	auto* Document = Fixture.Load(R"(<svg><rect width="16" height="16" fill="red" opacity="0.5"/></svg><svg id="file" src="picture.svg"/><div style="decorator:svg(picture.svg);"/>)");
@@ -184,7 +184,7 @@ bool FVaCuusSvgTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("inline SVG image paths use the owning RML directory"), HasPixel(InlineImage.Get(), 0, 64, 128, 128));
 
 	// A second document retains the old file cache while a new document loads changed bytes at the same path.
-	FVaCuusBundleMountTable::UnmountAll();
+	FVaCuusBundleMountTable::UnmountBundle(TEXT("VectorTest"));
 	FBundle Changed;
 	Changed.Text(TEXT("tests/vector/picture.svg"), R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#00ff00"/></svg>)");
 	if (!TestTrue(TEXT("replacement resource mounted"), Changed.Mount())) return false;
@@ -202,8 +202,8 @@ bool FVaCuusLottieTest::RunTest(const FString& Parameters)
 {
 	using namespace VaCuusVectorTest;
 	if (!TestFalse(TEXT("RmlUi is down"), FVaCuusEngine::Get().IsInitialized())) return false;
+	FVaCuusTestMountTable MountTable;
 	if (!TestTrue(TEXT("memory-only resources mounted"), MountFixtures())) return false;
-	ON_SCOPE_EXIT { FVaCuusBundleMountTable::UnmountAll(); };
 	FFixture Fixture;
 	if (!TestTrue(TEXT("initialized"), Fixture.Init())) return false;
 	if (!TestNotNull(TEXT("document"), Fixture.Load("<lottie src=\"animation.json\"/><lottie src=\"image.json\"/>"))) return false;
@@ -231,8 +231,8 @@ bool FVaCuusVectorLimitsTest::RunTest(const FString& Parameters)
 {
 	using namespace VaCuusVectorTest;
 	if (!TestFalse(TEXT("RmlUi is down"), FVaCuusEngine::Get().IsInitialized())) return false;
+	FVaCuusTestMountTable MountTable;
 	if (!TestTrue(TEXT("fixtures mounted"), MountFixtures())) return false;
-	ON_SCOPE_EXIT { FVaCuusBundleMountTable::UnmountAll(); };
 	FFixture Fixture;
 	if (!TestTrue(TEXT("initialized"), Fixture.Init())) return false;
 	Fixture.Load("<svg style=\"width:4097px\"><rect width=\"16\" height=\"16\"/></svg><lottie src=\"animation.json\" style=\"width:4097px\"/>");
@@ -252,8 +252,8 @@ bool FVaCuusLottieCostTest::RunTest(const FString& Parameters)
 {
 	using namespace VaCuusVectorTest;
 	if (!TestFalse(TEXT("RmlUi is down"), FVaCuusEngine::Get().IsInitialized())) return false;
+	FVaCuusTestMountTable MountTable;
 	if (!TestTrue(TEXT("fixtures mounted"), MountFixtures())) return false;
-	ON_SCOPE_EXIT { FVaCuusBundleMountTable::UnmountAll(); };
 	FFixture Fixture;
 	if (!TestTrue(TEXT("initialized"), Fixture.Init())) return false;
 	auto* Document = Fixture.Load("<lottie id=\"animation\" src=\"animation.json\"/>");

@@ -4,6 +4,7 @@
 #include "Misc/EngineVersionComparison.h"
 
 #include "VaCuusContentPaths.h"
+#include "VaCuusBundleTestScope.h"
 #include "VaCuusDefines.h"
 
 #include "Async/MappedFileHandle.h"
@@ -86,7 +87,7 @@ static void FinishAndPublishLocked(const TSharedRef<FVaCuusBundleMount, ESPMode:
 	// greps this line for the resident path (the !IsMapped branch, spec M6 2(b)).
 	//
 	// The resident branch reports THE PROPERTY IT READ, not a platform it assumes.
-	// "Only Win64 maps" is false and was false when it was written: three of the four
+	// On UE5, "Only Win64 maps" is false and was false when it was written: three of the four
 	// property structs answer true -- Win64 (WindowsPlatformProperties.h:76-79),
 	// Android (AndroidPlatformProperties.h:118-121) and iOS
 	// (IOSPlatformProperties.h:71-74). Only Linux and Mac map to false, and by
@@ -110,6 +111,26 @@ static void FinishAndPublishLocked(const TSharedRef<FVaCuusBundleMount, ESPMode:
 }
 }	 // namespace VaCuusBundleMountPrivate
 
+#if WITH_DEV_AUTOMATION_TESTS
+FVaCuusTestMountTable::FVaCuusTestMountTable()
+{
+	using namespace VaCuusBundleMountPrivate;
+	check(IsInGameThread());
+	FScopeLock Lock(&GLock);
+	Swap(GLookup, Lookup);
+	Swap(GRecords, Records);
+}
+
+FVaCuusTestMountTable::~FVaCuusTestMountTable()
+{
+	using namespace VaCuusBundleMountPrivate;
+	check(IsInGameThread());
+	FScopeLock Lock(&GLock);
+	Swap(GLookup, Lookup);
+	Swap(GRecords, Records);
+}
+#endif
+
 bool FVaCuusBundleMountTable::MountBundle(UVaCuusBundle* Bundle)
 {
 	using namespace VaCuusBundleMountPrivate;
@@ -122,6 +143,13 @@ bool FVaCuusBundleMountTable::MountBundle(UVaCuusBundle* Bundle)
 	}
 
 	const FString BundleName = Bundle->GetPathName();
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	if (!Bundle->HasLoadedCookedPayload())
+	{
+		UE_LOG(LogVaCuus, Error, TEXT("MountBundle '%s' requires a successful cooked load"), *BundleName);
+		return false;
+	}
+#endif
 	FScopeLock Lock(&GLock);
 
 	if (IsMountedLocked(BundleName))
@@ -221,7 +249,7 @@ bool FVaCuusBundleMountTable::MountBundle(UVaCuusBundle* Bundle)
 		// mid-document-load. "Hint" is literal and the word carries the caveat: the
 		// base IMappedFileRegion::PreloadHint is an EMPTY BODY (MappedFileHandle.h:75-77)
 		// and the header says so ("some platforms might ignore it", :70). What each
-		// platform we can reach actually does:
+		// UE5 platform does (stock 4.27 Win64 and Android use resident payloads):
 		//   Win64 -- FMappedFileRegionWindows overrides it and touches one byte per page
 		//            (WindowsPlatformFile.cpp:984, :1000-1017). This is the only platform
 		//            where our mapped branch runs today, so this call is why it is here.

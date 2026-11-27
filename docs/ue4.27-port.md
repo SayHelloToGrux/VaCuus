@@ -48,8 +48,8 @@ UE 4.27 and on an Oculus 4.27 fork.
 - On 4.27, Shipping without a configured `BundleAssetPath` stages the supported loose
   DevUI formats, including external JavaScript and modules, and excludes `Tests` directories.
   A configured bundle supplies the assets when present. UE5 Shipping uses bundles.
-- Cooking and mounting `UVaCuusBundle` assets. The 4.27 cook uses the legacy `PreSave` target
-  platform argument and releases the staging data through `ClearAllCachedCookedPlatformData`.
+- Cooking and mounting `UVaCuusBundle` assets. On 4.27 each target has separate cook staging.
+  The runtime mounts only an asset that successfully deserialized a cooked index and payload.
   The portable unkeyed BLAKE3 implementation produces the same 32-byte index hash as UE5.
   Set `[VaCuus] BundleAssetPath` in `DefaultGame.ini` and include that asset's directory in
   `DirectoriesToAlwaysCook`. The cooked game mounts the bundle from the game-instance subsystem.
@@ -78,12 +78,22 @@ UE 4.27 and on an Oculus 4.27 fork.
   only shows the keyboard for the Slate user currently focused on the widget. On 4.27,
   the native selection setter converts UTF-16 indices against the current edit value.
   Win64's generic platform text field does not display an OS keyboard.
-- **Bundle cook dependencies**: the 4.27 `Cook` commandlet fingerprints the shipped tree at
-  startup. Stock 4.27 compares the fingerprint with its saved cook metadata. A changed tree
-  invalidates the target's entire iterative cook sandbox because the legacy cooker has no
-  per-package external file dependencies. Use the commandlet for iterative cooks. Native
-  in-editor cooks do not register this dependency and retain their payload until repack or GC.
-  The launcher Win64 target reports memory mapping disabled, so its cooked bundle is resident.
+- **Bundle cook dependencies.** A fresh 4.27 cook commandlet reads the DevUI tree once, when
+  validating a previously cooked bundle or saving the first one. It uses the same immutable
+  index and bytes for every bundle in that process. The cooker compares per-package GUIDs in
+  its development asset registry. A receipt under `Saved/VaCuus/BundleCook/<platform>` ties
+  the cook GUID to the source package GUID, format and DevUI digest. The plugin writes the
+  receipt after a successful package save and completion of asynchronous writes. A missing or
+  changed fingerprint triggers an ordinary package recook even with `-IgnoreIniSettingsOutOfDate`.
+  The cooker can also recook hard referencers. A loose-only cook has no DevUI tree to fingerprint.
+  This applies to bundles included through references or cook directories as well as auto-mounts.
+- **Editor and long-running cooks.** Native saves take a snapshot for the target being saved.
+  A native iterative session can still skip the package after a loose-only edit. Use a fresh
+  cook-by-the-book commandlet for that iteration. A cook-on-the-fly server keeps its snapshot
+  and already-served packages until restart. Restart with a fresh sandbox or run a fresh
+  cook-by-the-book before serving the edited bundle. On 4.27 an unreadable input or an oversized
+  tree aborts the cook process because its savers can report success after an export logs an error.
+  Stock 4.27 Win64 and Quest Android use resident bundle payloads.
 - **`FUtf8String` / `FAnsiString` properties** (UE5 types) are not bound.
 - **The world subsystem's begin-play hook** subscribes to `UWorld::OnWorldBeginPlay` (4.27's
   `UWorldSubsystem` has no `OnWorldBeginPlay`).
@@ -100,6 +110,11 @@ UE 4.27 and on an Oculus 4.27 fork.
   the parameter to 0 for upstream's behaviour, where the panel takes part in scene exposure.
 
 ## Fixes that apply to both engines
+
+- **Bundle format and fixtures.** The packer enforces the loader's 65,536-entry limit before
+  reading files. UE5 propagates a failed pack through the save archive. Bundle automation
+  uses private writable fixture roots, restores mount records and order, and preserves the
+  presence and exact text of the demo-pack setting. These defects also affected UE5.
 
 - **QuickJS string release in C.** The four void string-free functions call their void helper directly.
   This avoids MSVC's diagnostic for a return statement with an expression in a void C function.
@@ -185,6 +200,23 @@ accept instead (for example a raw object pointer instead of `TObjectPtr`).
 
 ## Verification on 4.27
 
+- Bundle review of `ea08f39`. The Win64 editor, Win64 Development game and Quest arm64
+  game built with zero errors. The 104-case Win64 run covers bundle, JS, vector, shadow,
+  document-seam and reference HUD tests. The native regression saves the same asset before
+  and after a public PIE mount attempt. One case-only filename subcheck requires a
+  case-sensitive filesystem.
+- `Tools/ue427_test_bundle_cook.py` runs eleven real cook processes in a disposable
+  Windows project. Missing and changed fingerprints each rebuilt the manually included
+  bundle with ini checks disabled and preserved the unrelated map. An unchanged iteration
+  kept the export. A locked input failed the cook and preserved the prior receipt and bytes.
+  The suite also checks loose-only iteration, concurrent full-load save, and an alternate
+  saver diff-only comparison of the bundle.
+- The packaged Win64 Development proof mounted 18 entries (242,902 bytes), rendered the
+  document, and executed the edited external script. Five document/resource opens and one
+  script read came from the bundle, with zero loose reads. The proof RML and JS were absent
+  as standalone files from both the pak index and the staged tree. Quest verification covers
+  native compilation and linking.
+
 - JavaScript review. All 122 selected Win64 editor cases passed. The suite exercises
   the callable and diagnostic watchdogs, Windows rooted-module rejection, transient
   bundle and loose reads, and exact console level, category and log scope. The watchdog,
@@ -249,7 +281,7 @@ accept instead (for example a raw object pointer instead of `TObjectPtr`).
   blue static icon. `07-demo-umg.png` and `07-demo-world.png` show the HUD composited
   on screen and on the world panel.
 
-- Full-port bundle stage. An unchanged iterative cook kept the existing bundle. Editing only
+- Original bundle stage at `ea08f39`. An unchanged iterative cook kept the existing bundle. Editing only
   the loose JavaScript changed the tree fingerprint, invalidated the sandbox, and repacked the
   bundle. A packaged Win64 Development game mounted it and rendered the bundled document.
   `UnrealPak -List` and the staged filesystem confirmed the proof RML and JavaScript had no

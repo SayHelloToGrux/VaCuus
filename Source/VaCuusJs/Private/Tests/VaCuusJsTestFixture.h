@@ -26,6 +26,8 @@ public:
 		}
 	}
 
+	explicit FJsTestFixture(const FString& WritableRoot) : Root(WritableRoot) {}
+
 	FJsTestFixture(const FJsTestFixture&) = delete;
 	FJsTestFixture& operator=(const FJsTestFixture&) = delete;
 
