@@ -77,6 +77,27 @@ struct FVaCuusInterpolants
 #if NUM_TEX_COORD_INTERPOLATORS > 6
 	float4 TexCoords3 : TEXCOORD4;
 #endif
+#if VACUUS_LEGACY_MATERIAL
+	// UE 4.27 packs custom vertex interpolators after the material's texture coordinates, one
+	// float2 per allocated pair (HLSLMaterialTranslator.cpp:983-991, 1452-1478), so five float4
+	// interpolators can need ten pairs. Slate's own table holds NUM_MATERIAL_TEXCOORDS float4s;
+	// carry up to sixteen pairs here and refuse a material that needs more at compile time.
+#if NUM_TEX_COORD_INTERPOLATORS > 16
+	#error VaCuus UI materials on UE 4.27 support at most 16 texture-coordinate interpolator pairs
+#endif
+#if NUM_TEX_COORD_INTERPOLATORS > 8
+	float4 TexCoords4 : TEXCOORD5;
+#endif
+#if NUM_TEX_COORD_INTERPOLATORS > 10
+	float4 TexCoords5 : TEXCOORD6;
+#endif
+#if NUM_TEX_COORD_INTERPOLATORS > 12
+	float4 TexCoords6 : TEXCOORD7;
+#endif
+#if NUM_TEX_COORD_INTERPOLATORS > 14
+	float4 TexCoords7 : TEXCOORD8;
+#endif
+#endif
 };
 
 #define VACUUS_UV0(I) I.TexCoords0.xy
@@ -87,6 +108,14 @@ struct FVaCuusInterpolants
 #define VACUUS_UV5(I) I.TexCoords2.zw
 #define VACUUS_UV6(I) I.TexCoords3.xy
 #define VACUUS_UV7(I) I.TexCoords3.zw
+#define VACUUS_UV8(I) I.TexCoords4.xy
+#define VACUUS_UV9(I) I.TexCoords4.zw
+#define VACUUS_UV10(I) I.TexCoords5.xy
+#define VACUUS_UV11(I) I.TexCoords5.zw
+#define VACUUS_UV12(I) I.TexCoords6.xy
+#define VACUUS_UV13(I) I.TexCoords6.zw
+#define VACUUS_UV14(I) I.TexCoords7.xy
+#define VACUUS_UV15(I) I.TexCoords7.zw
 
 /**
  * Vertex layout is GVaCuusVertexDeclaration exactly (position px, RGBA premultiplied
@@ -206,7 +235,7 @@ void MainVS(
 		VertexSlots[4], VertexSlots[5], VertexSlots[6], VertexSlots[7]
 	};
 	UNROLL
-	for (int CoordinateIndex = 0; CoordinateIndex < NUM_TEX_COORD_INTERPOLATORS; CoordinateIndex++)
+	for (int CoordinateIndex = 0; CoordinateIndex < min(NUM_TEX_COORD_INTERPOLATORS, 8); CoordinateIndex++)
 	{
 		CustomizedUVs[CoordinateIndex] = SlateSlots[CoordinateIndex];
 	}
@@ -234,6 +263,32 @@ void MainVS(
 #endif
 #if NUM_TEX_COORD_INTERPOLATORS > 7
 	VACUUS_UV7(Out) = CustomizedUVs[7];
+#endif
+#if VACUUS_LEGACY_MATERIAL
+#if NUM_TEX_COORD_INTERPOLATORS > 8
+	VACUUS_UV8(Out) = CustomizedUVs[8];
+#endif
+#if NUM_TEX_COORD_INTERPOLATORS > 9
+	VACUUS_UV9(Out) = CustomizedUVs[9];
+#endif
+#if NUM_TEX_COORD_INTERPOLATORS > 10
+	VACUUS_UV10(Out) = CustomizedUVs[10];
+#endif
+#if NUM_TEX_COORD_INTERPOLATORS > 11
+	VACUUS_UV11(Out) = CustomizedUVs[11];
+#endif
+#if NUM_TEX_COORD_INTERPOLATORS > 12
+	VACUUS_UV12(Out) = CustomizedUVs[12];
+#endif
+#if NUM_TEX_COORD_INTERPOLATORS > 13
+	VACUUS_UV13(Out) = CustomizedUVs[13];
+#endif
+#if NUM_TEX_COORD_INTERPOLATORS > 14
+	VACUUS_UV14(Out) = CustomizedUVs[14];
+#endif
+#if NUM_TEX_COORD_INTERPOLATORS > 15
+	VACUUS_UV15(Out) = CustomizedUVs[15];
+#endif
 #endif
 #endif // NUM_TEX_COORD_INTERPOLATORS > 0
 }
@@ -265,9 +320,15 @@ void MainPS(
 	// sends every sample somewhere else — the defect PR #1 fixed. The probes that see both
 	// tables are VaCuus.Render.Decorator.MaterialPixelSizeSlot and .MaterialCustomizedUVs.
 #if NUM_MATERIAL_TEXCOORDS || (VACUUS_LEGACY_MATERIAL && NUM_CUSTOM_VERTEX_INTERPOLATORS)
+#if VACUUS_LEGACY_MATERIAL
+	float2 UVs[16];
+	UNROLL
+	for (int ZeroIndex = 0; ZeroIndex < 16; ZeroIndex++)
+#else
 	float2 UVs[8];
 	UNROLL
 	for (int ZeroIndex = 0; ZeroIndex < 8; ZeroIndex++)
+#endif
 	{
 		UVs[ZeroIndex] = float2(0.0f, 0.0f);
 	}
@@ -286,6 +347,24 @@ void MainPS(
 #if NUM_TEX_COORD_INTERPOLATORS > 6
 	UVs[6] = VACUUS_UV6(In);
 	UVs[7] = VACUUS_UV7(In);
+#endif
+#if VACUUS_LEGACY_MATERIAL
+#if NUM_TEX_COORD_INTERPOLATORS > 8
+	UVs[8] = VACUUS_UV8(In);
+	UVs[9] = VACUUS_UV9(In);
+#endif
+#if NUM_TEX_COORD_INTERPOLATORS > 10
+	UVs[10] = VACUUS_UV10(In);
+	UVs[11] = VACUUS_UV11(In);
+#endif
+#if NUM_TEX_COORD_INTERPOLATORS > 12
+	UVs[12] = VACUUS_UV12(In);
+	UVs[13] = VACUUS_UV13(In);
+#endif
+#if NUM_TEX_COORD_INTERPOLATORS > 14
+	UVs[14] = VACUUS_UV14(In);
+	UVs[15] = VACUUS_UV15(In);
+#endif
 #endif
 
 #if VACUUS_LEGACY_MATERIAL && NUM_CUSTOM_VERTEX_INTERPOLATORS
