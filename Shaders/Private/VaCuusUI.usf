@@ -69,6 +69,7 @@ Texture2D CompositeTexture;
 SamplerState CompositeSampler;
 #if defined(VACUUS_LEGACY_COMPOSITE_OPACITY)
 float CompositeOpacity;
+float CompositeGammaRatio;
 #endif
 
 /**
@@ -99,6 +100,16 @@ void MainCompositePS(
 	// (bilinear interpolation preserves the bound), so Straight stays in [0,1].
 	float3 Straight = UI.rgb / max(UI.a, 1e-6f);
 	UI.rgb = sRGBToLinear(Straight) * UI.a;
+#elif defined(VACUUS_LEGACY_COMPOSITE_OPACITY)
+	// UE 4.27 display-gamma target: Slate writes LinearToSrgb(pow(C, 2.2 / DisplayGamma))
+	// (SlateElementPixelShader.usf:38-50, GammaCorrectionCommon.ush:53-70). The UI RT holds the
+	// ratio-1 encoding, so a non-default display gamma re-applies the curve to the straight
+	// colour and premultiplies again. Ratio 1 (the default) keeps the bytes untouched.
+	FLATTEN if (CompositeGammaRatio != 1.0f)
+	{
+		float3 Straight = UI.rgb / max(UI.a, 1e-6f);
+		UI.rgb = LinearToSrgb(pow(sRGBToLinear(Straight), CompositeGammaRatio)) * UI.a;
+	}
 #endif
 #if defined(VACUUS_LEGACY_COMPOSITE_OPACITY)
 	UI *= CompositeOpacity;

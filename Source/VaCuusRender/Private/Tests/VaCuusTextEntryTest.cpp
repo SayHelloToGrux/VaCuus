@@ -302,7 +302,7 @@ bool FVaCuusTextEntryTest::RunTest(const FString& Parameters)
 	const TSharedRef<SWindow> ImeWindow = SNew(SWindow)
 		.ClientSize(FVector2D(ViewSize.X, ViewSize.Y))
 		[Widget];
-	FSlateApplication::Get().AddWindow(ImeWindow, false);
+	FSlateApplication::Get().AddWindow(ImeWindow, VaCuusShowMacImeWindow(*this));
 	ON_SCOPE_EXIT
 	{
 		Widget->DetachView();

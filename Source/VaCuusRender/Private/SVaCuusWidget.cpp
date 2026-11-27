@@ -564,10 +564,13 @@ int32 SVaCuusWidget::PaintViewElement(const FGeometry& AllottedGeometry, const F
 	if (RenderWindow && RenderWindow->IsVirtualWindow())
 	{
 		// SRetainerWidget::PaintRetainedContentImpl sets the widget renderer's
-		// ViewOffset to the negative accumulated translation of its paint root.
+		// ViewOffset to the negative accumulated translation of its paint root. Only a
+		// retainer that is retaining owns a target: a disabled one paints straight through
+		// to the next retainer out (SRetainerWidget.cpp:601-604), so skip it.
+		// Advanced_IsInvalidationRoot() is bEnableRetainedRendering (SRetainerWidget.h:97).
 		for (TSharedPtr<SWidget> Parent = GetParentWidget(); Parent; Parent = Parent->GetParentWidget())
 		{
-			if (Parent->GetType() == FName(TEXT("SRetainerWidget")))
+			if (Parent->GetType() == FName(TEXT("SRetainerWidget")) && Parent->Advanced_IsInvalidationRoot())
 			{
 				const FVector2D Translation = Parent->GetPaintSpaceGeometry().GetAccumulatedRenderTransform().GetTranslation();
 				Context.ElementsOffset = FIntPoint(FMath::RoundToInt(-Translation.X), FMath::RoundToInt(-Translation.Y));

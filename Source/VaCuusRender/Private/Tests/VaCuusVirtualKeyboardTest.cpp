@@ -286,7 +286,11 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 	];
 	FSlateApplication& Slate = FSlateApplication::Get();
 	const TWeakPtr<SWidget> PreviousFocus = Slate.GetKeyboardFocusedWidget();
+#if PLATFORM_MAC && UE_VERSION_OLDER_THAN(5, 0, 0)
+	Slate.AddWindow(Window, VaCuusShowMacImeWindow(*this));
+#else
 	Slate.AddWindow(Window, /*bShowImmediately=*/false);
+#endif
 	ON_SCOPE_EXIT
 	{
 		Widget->DetachView();
@@ -451,7 +455,7 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 	// SELECTION BEFORE TEXT, the order 4.27 Android uses for a mid-string insert: Java posts the
 	// caret at once and the text 100 ms later, so the indices belong to the value still to come.
 	Entry->SetSelectionFromVirtualKeyboard(4, 4);
-	Entry->SetTextFromVirtualKeyboard(FText::FromString(TEXT("A😀xB")), ETextEntryType::TextEntryUpdated);
+	Entry->SetTextFromVirtualKeyboard(FText::FromString(TEXT("A\U0001f600xB")), ETextEntryType::TextEntryUpdated);
 	TestTrue(TEXT("The selection-before-text queue drained"), RunFrames(*UIThread, 2));
 	View->PollStatus();
 	TestEqual(TEXT("A selection that preceded its text lands in the new value"),

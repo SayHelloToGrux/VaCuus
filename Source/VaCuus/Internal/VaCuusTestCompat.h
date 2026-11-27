@@ -7,6 +7,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "VaCuusTestLogCapture.h"
+#include "Misc/Parse.h"
+#include "Misc/CommandLine.h"
 
 inline void VaCuusExpectMessage(FAutomationTestBase& Test, const FString& Message, ELogVerbosity::Type Verbosity, int32 Count)
 {
@@ -33,6 +35,26 @@ inline void VaCuusExpectMessage(FAutomationTestBase& Test, const FString& Messag
 }
 
 /** Counts logs that arrive after registration, including exact category and level checks. */
+#if PLATFORM_MAC && UE_VERSION_OLDER_THAN(5, 0, 0)
+/**
+ * Whether a 4.27 macOS test should show its IME host window. A hidden window skips the
+ * ShowWindow that creates its viewport, and under -RenderOffscreen Slate makes a generic window
+ * with no OS handle, so the Cocoa text view the IME activation needs never exists
+ * (SWindow.cpp:1379-1388, MetalViewport.cpp:88-111, MacTextInputMethodSystem.cpp:166-189).
+ * Windowed runs show the window; offscreen runs expect that one activation error instead.
+ * Not run on this port's machines (no macOS host).
+ */
+inline bool VaCuusShowMacImeWindow(FAutomationTestBase& Test)
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")))
+	{
+		VaCuusExpectMessage(Test, TEXT("Activating a context failed when its window"), ELogVerbosity::Error, 0);
+		return false;
+	}
+	return true;
+}
+#endif
+
 class FVaCuusExpectedLog
 {
 public:

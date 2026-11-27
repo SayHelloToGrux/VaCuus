@@ -361,6 +361,7 @@ void FVaCuusSlateElement::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVa
 	Parameters->CompositeTexture = UITexture;
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 	Parameters->CompositeOpacity = Inputs.Opacity;
+	Parameters->CompositeGammaRatio = (bLinearOutput || DisplayGamma <= 0.0f) ? 1.0f : 2.2f / DisplayGamma;
 #endif
 	Parameters->CompositeSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	Parameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ELoad);

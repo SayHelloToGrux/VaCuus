@@ -73,7 +73,12 @@ struct FCaseResult
 };
 
 /** One 1x1 composite draw: clear the input to InputRaw, draw with the permutation, read back. */
-static FCaseResult RunCase(FRHICommandListImmediate& RHICmdList, const FLinearColor& InputRaw, bool bLinearOutput)
+static float LinearToSrgbChannel(float C)
+{
+	return C <= 0.0031308f ? C * 12.92f : 1.055f * FMath::Pow(C, 1.0f / 2.4f) - 0.055f;
+}
+
+static FCaseResult RunCase(FRHICommandListImmediate& RHICmdList, const FLinearColor& InputRaw, bool bLinearOutput, float GammaRatio = 1.0f)
 {
 	FCaseResult Result;
 
@@ -100,8 +105,11 @@ static FCaseResult RunCase(FRHICommandListImmediate& RHICmdList, const FLinearCo
 	TShaderMapRef<FVaCuusCompositePS> PixelShader(ShaderMap, Permutation);
 
 	FVaCuusCompositePS::FParameters* Parameters = GraphBuilder.AllocParameters<FVaCuusCompositePS::FParameters>();
-	#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
 	Parameters->CompositeOpacity = 1.0f;
+	Parameters->CompositeGammaRatio = GammaRatio;
+#else
+	(void)GammaRatio;
 #endif
 	Parameters->CompositeTexture = Input;
 	Parameters->CompositeSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
@@ -205,6 +213,23 @@ bool FVaCuusCompositeLinearGPUTest::RunTest(const FString& Parameters)
 	};
 	TestClose(TEXT("LinearOutput decodes opaque rgb to sRGBToLinear"), LinearOpaque.Output, ExpectedLinear(OpaqueRaw));
 	TestClose(TEXT("LinearOutput un-premultiplies before the decode (a=0.5)"), LinearHalf.Output, ExpectedLinear(HalfRaw));
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// NON-DEFAULT DISPLAY GAMMA (`GAMMA 1.5`): Slate writes LinearToSrgb(pow(C, 2.2/1.5)), so the
+	// display-gamma permutation re-applies that curve to the straight colour and premultiplies again.
+	const float Ratio = 2.2f / 1.5f;
+	FCaseResult GammaHalf;
+	ENQUEUE_RENDER_COMMAND(VaCuusCompositeGammaRatio)(
+		[&GammaHalf, HalfRaw, Ratio](FRHICommandListImmediate& RHICmdList) { GammaHalf = RunCase(RHICmdList, HalfRaw, false, Ratio); });
+	FlushRenderingCommands();
+	if (TestTrue(TEXT("The display-gamma readback completed"), GammaHalf.bRead))
+	{
+		const float A = HalfRaw.A;
+		const auto Curve = [Ratio, A](float Raw) { return LinearToSrgbChannel(FMath::Pow(SrgbToLinearChannel(Raw / A), Ratio)) * A; };
+		TestClose(TEXT("Display gamma 1.5 applies Slate's 2.2/1.5 curve to the straight colour"), GammaHalf.Output,
+			FLinearColor(Curve(HalfRaw.R), Curve(HalfRaw.G), Curve(HalfRaw.B), A));
+	}
+#endif
 
 	return true;
 }

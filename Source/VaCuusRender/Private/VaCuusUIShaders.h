@@ -108,6 +108,9 @@ public:
 		SHADER_PARAMETER_SAMPLER(SamplerState, CompositeSampler)
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 		SHADER_PARAMETER(float, CompositeOpacity)
+		// Slate's own curve adjustment, 2.2 / DisplayGamma (SlateShaders.h:162-167): 1 at the
+		// default display gamma, other values after `GAMMA x`. Unused by the LinearOutput path.
+		SHADER_PARAMETER(float, CompositeGammaRatio)
 #endif
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
