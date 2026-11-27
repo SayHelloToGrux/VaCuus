@@ -1,8 +1,5 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
 #include "Misc/AutomationTest.h"
 
 #include "VaCuusCommandBuffer.h"
@@ -14,14 +11,15 @@
 #include "VaCuusStyleSet.h"
 #include "VaCuusUIShaders.h"
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "MaterialDomain.h"
+#endif
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Misc/ScopeExit.h"
 #include "RHICommandList.h"
 #include "RHIGPUReadback.h"
-#include "RHIResourceUtils.h"
 #include "RHIStaticStates.h"
 #include "RenderingThread.h"
 #include "ShaderCompiler.h"
@@ -68,6 +66,25 @@ namespace VaCuusMaterialSlotTest
 static const FIntPoint GBox(256, 128);
 static const TCHAR* GKey = TEXT("slot-probe");
 
+static void CompileProbeMaterial(UMaterial* Material)
+{
+	Material->PreEditChange(nullptr);
+	Material->PostEditChange();
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	Material->ForceRecompileForRendering();
+	// A deferred shader map has no pending work until the render thread requests it.
+	FMaterialResource* Resource = Material->GetMaterialResource(GMaxRHIFeatureLevel);
+	check(Resource);
+	ENQUEUE_RENDER_COMMAND(VaCuusSubmitMaterialProbeShaders)(
+		[Resource](FRHICommandListImmediate&) { Resource->SubmitCompileJobs(EShaderCompileJobPriority::ForceLocal); });
+	FlushRenderingCommands();
+#else
+	Material->ForceRecompileForRendering(EMaterialShaderPrecompileMode::Synchronous);
+#endif
+	GShaderCompilingManager->FinishAllCompilation();
+	FlushRenderingCommands();
+}
+
 /** Emissive = TexCoord[Slot] * Scale on a transient MD_UI Opaque material, compiled synchronously. */
 static UMaterial* MakeProbeMaterial(int32 Slot = 3, float ScaleBy = 1.0f / 256.0f)
 {
@@ -84,9 +101,15 @@ static UMaterial* MakeProbeMaterial(int32 Slot = 3, float ScaleBy = 1.0f / 256.0
 	Scale->A.Connect(0, Slot3);
 	Scale->ConstB = ScaleBy;
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	Material->Expressions.Add(Slot3);
+	Material->Expressions.Add(Scale);
+	Material->EmissiveColor.Connect(0, Scale);
+#else
 	Material->GetExpressionCollection().AddExpression(Slot3);
 	Material->GetExpressionCollection().AddExpression(Scale);
 	Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Scale);
+#endif
 
 	// PostEditChange alone does NOT compile: its recompile runs at EMaterialShaderPrecompileMode
 	// ::None (Material.cpp:5418), which leaves the map to be compiled on demand — and nothing
@@ -94,11 +117,7 @@ static UMaterial* MakeProbeMaterial(int32 Slot = 3, float ScaleBy = 1.0f / 256.0
 	// first run of this test failed exactly so, in 15 ms). ForceRecompileForRendering is the
 	// same UpdateCachedExpressionData + CacheResourceShadersForRendering (Material.cpp
 	// :7289-7292) with a compile mode that blocks; FinishAllCompilation is belt and braces.
-	Material->PreEditChange(nullptr);
-	Material->PostEditChange();
-	Material->ForceRecompileForRendering(EMaterialShaderPrecompileMode::Synchronous);
-	GShaderCompilingManager->FinishAllCompilation();
-	FlushRenderingCommands();
+	CompileProbeMaterial(Material);
 	return Material;
 }
 
@@ -130,17 +149,21 @@ static UMaterial* MakeCustomizedUVMaterial()
 	Channel2->Material = Material;
 	Channel2->CoordinateIndex = 2;
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	Material->Expressions.Add(Channel0);
+	Material->Expressions.Add(Doubled);
+	Material->Expressions.Add(Channel2);
+	Material->CustomizedUVs[2].Connect(0, Doubled);
+	Material->EmissiveColor.Connect(0, Channel2);
+#else
 	Material->GetExpressionCollection().AddExpression(Channel0);
 	Material->GetExpressionCollection().AddExpression(Doubled);
 	Material->GetExpressionCollection().AddExpression(Channel2);
 	Material->GetEditorOnlyData()->CustomizedUVs[2].Connect(0, Doubled);
 	Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Channel2);
+#endif
 
-	Material->PreEditChange(nullptr);
-	Material->PostEditChange();
-	Material->ForceRecompileForRendering(EMaterialShaderPrecompileMode::Synchronous);
-	GShaderCompilingManager->FinishAllCompilation();
-	FlushRenderingCommands();
+	CompileProbeMaterial(Material);
 	return Material;
 }
 
@@ -186,10 +209,10 @@ static bool RenderProbe(uint64 StableId, const TCHAR* Key, TArray<FColor>& OutPi
 		{
 			const FIntPoint Extent = GBox;
 			const FRHITextureCreateDesc RTDesc = FRHITextureCreateDesc::Create2D(TEXT("VaCuusMaterialSlotRT"), Extent, PF_B8G8R8A8)
-													  .SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
+													  .SetFlags(VaCuusTexCreate::RenderTargetable | VaCuusTexCreate::ShaderResource)
 													  .SetClearValue(ClearValue)
 													  .SetInitialState(ERHIAccess::SRVMask);
-			FTextureRHIRef Target = RHICmdList.CreateTexture(RTDesc);
+			FTextureRHIRef Target = VaCuusRHI::CreateTexture(RHICmdList, RTDesc);
 
 			TArray<FVaCuusVertex> Vertices;
 			Vertices.Add({FVector2f(0.0f, 0.0f), VertexColour, FVector2f(0.0f, 0.0f)});
@@ -203,10 +226,10 @@ static bool RenderProbe(uint64 StableId, const TCHAR* Key, TArray<FColor>& OutPi
 				Indices = OwnMesh->Indices;
 			}
 
-			FBufferRHIRef VB = UE::RHIResourceUtils::CreateVertexBufferFromArray<FVaCuusVertex>(
-				RHICmdList, TEXT("VaCuusMaterialSlotVB"), EBufferUsageFlags::Static, MakeConstArrayView(Vertices));
-			FBufferRHIRef IB = UE::RHIResourceUtils::CreateIndexBufferFromArray<int32>(
-				RHICmdList, TEXT("VaCuusMaterialSlotIB"), EBufferUsageFlags::Static, MakeConstArrayView(Indices));
+			VaCuusRHI::FVertexBufferRef VB = VaCuusRHI::CreateVertexBufferFromArray<FVaCuusVertex>(
+				RHICmdList, TEXT("VaCuusMaterialSlotVB"), TArrayView<const FVaCuusVertex>(Vertices));
+			VaCuusRHI::FIndexBufferRef IB = VaCuusRHI::CreateIndexBufferFromArray<int32>(
+				RHICmdList, TEXT("VaCuusMaterialSlotIB"), TArrayView<const int32>(Indices));
 
 			RHICmdList.Transition(FRHITransitionInfo(Target, ERHIAccess::SRVMask, ERHIAccess::RTV));
 			FRHIRenderPassInfo RPInfo(Target, ERenderTargetActions::Clear_Store);
@@ -227,14 +250,10 @@ static bool RenderProbe(uint64 StableId, const TCHAR* Key, TArray<FColor>& OutPi
 
 			FRHIGPUTextureReadback Readback(TEXT("VaCuusMaterialSlotReadback"));
 			Readback.EnqueueCopy(RHICmdList, Target);
-			RHICmdList.SubmitAndBlockUntilGPUIdle();
-			if (!Readback.IsReady())
-			{
-				return;
-			}
+			VaCuusRHI::WaitForGPU(RHICmdList);
 
 			int32 RowPitchInPixels = 0;
-			if (const void* Data = Readback.Lock(RowPitchInPixels))
+			if (const void* Data = VaCuusRHI::LockTextureReadback(RHICmdList, Readback, RowPitchInPixels))
 			{
 				const FColor* Rows = static_cast<const FColor*>(Data);
 				OutPixels.SetNumUninitialized(Extent.X * Extent.Y);
@@ -318,7 +337,7 @@ bool FVaCuusMaterialPixelSizeSlotTest::RunTest(const FString& Parameters)
 
 	// (1.0, 0.5, 0.0) linear through the shader's exact sRGB encode (GammaCorrectionCommon.ush
 	// :45-54 picks the branching curve on this feature level); ToFColorSRGB is the CPU twin.
-	const FColor Expected = FLinearColor(1.0f, 0.5f, 0.0f).ToFColorSRGB();
+	const FColor Expected = FLinearColor(1.0f, 0.5f, 0.0f).ToFColor(true);
 	const FIntPoint Samples[] = {
 		FIntPoint(GBox.X / 2, GBox.Y / 2), FIntPoint(4, 4), FIntPoint(GBox.X - 5, 4), FIntPoint(4, GBox.Y - 5), FIntPoint(GBox.X - 5, GBox.Y - 5)};
 
@@ -416,7 +435,7 @@ bool FVaCuusMaterialCustomizedUVsTest::RunTest(const FString& Parameters)
 	{
 		const int32 X = Columns[i];
 		const FLinearColor Linear(FMath::Min(2.0f * (X + 0.5f) / GBox.X, 1.0f), FMath::Min(2.0f * (Row + 0.5f) / GBox.Y, 1.0f), 0.0f);
-		const FColor Expected = Linear.ToFColorSRGB();
+		const FColor Expected = Linear.ToFColor(true);
 		Seen[i] = Pixels[Row * GBox.X + X];
 		AddInfo(FString::Printf(TEXT("(%d,%d): seen (%d, %d, %d, %d), expected (%d, %d, %d) +/- 3"),
 			X, Row, Seen[i].R, Seen[i].G, Seen[i].B, Seen[i].A, Expected.R, Expected.G, Expected.B));
@@ -500,7 +519,7 @@ bool FVaCuusMaterialVertexColourTest::RunTest(const FString& Parameters)
 
 	// The white draw is the material's own fill, flat (1.0, 0.5, 0.0) linear as in the slot probe.
 	// Without that, black against black would pass the halving checks below.
-	const FColor Expected = FLinearColor(1.0f, 0.5f, 0.0f).ToFColorSRGB();
+	const FColor Expected = FLinearColor(1.0f, 0.5f, 0.0f).ToFColor(true);
 	const FIntPoint Samples[] = {FIntPoint(GBox.X / 2, GBox.Y / 2), FIntPoint(4, 4), FIntPoint(GBox.X - 5, GBox.Y - 5)};
 	for (const FIntPoint& P : Samples)
 	{
@@ -593,8 +612,8 @@ bool FVaCuusMaterialNormalizedSlotTest::RunTest(const FString& Parameters)
 	{
 		const FColor& Own = OwnPixels[P.Y * GBox.X + P.X];
 		const FColor& Stock = StockPixels[P.Y * GBox.X + P.X];
-		const FColor ExpectedOwn = FLinearColor((P.X + 0.5f + 256.0f) / 512.0f, (P.Y + 0.5f) / 128.0f, 0.0f).ToFColorSRGB();
-		const FColor ExpectedStock = FLinearColor((P.X + 0.5f) / 256.0f, (P.Y + 0.5f) / 128.0f, 0.0f).ToFColorSRGB();
+		const FColor ExpectedOwn = FLinearColor((P.X + 0.5f + 256.0f) / 512.0f, (P.Y + 0.5f) / 128.0f, 0.0f).ToFColor(true);
+		const FColor ExpectedStock = FLinearColor((P.X + 0.5f) / 256.0f, (P.Y + 0.5f) / 128.0f, 0.0f).ToFColor(true);
 		AddInfo(FString::Printf(TEXT("(%d,%d): own-mesh (%d, %d, %d) expected (%d, %d, %d); stock (%d, %d, %d) expected (%d, %d, %d)"),
 			P.X, P.Y, Own.R, Own.G, Own.B, ExpectedOwn.R, ExpectedOwn.G, ExpectedOwn.B, Stock.R, Stock.G, Stock.B, ExpectedStock.R, ExpectedStock.G, ExpectedStock.B));
 		TestTrue(*FString::Printf(TEXT("own-mesh slot 4 comes from position at (%d,%d)"), P.X, P.Y),
@@ -664,7 +683,7 @@ static bool RenderMaterialBox(FAutomationTestBase& Test, const VaCuusMaterialBox
 static void ExpectUV(FAutomationTestBase& Test, const TArray<FColor>& Pixels, FIntPoint P, float U, float V, bool bCleared = false)
 {
 	const FColor& Seen = Pixels[P.Y * GBox.X + P.X];
-	const FColor Expected = bCleared ? FColor(0, 0, 0) : FLinearColor(U, V, 0.0f).ToFColorSRGB();
+	const FColor Expected = bCleared ? FColor(0, 0, 0) : FLinearColor(U, V, 0.0f).ToFColor(true);
 	Test.AddInfo(FString::Printf(TEXT("(%d, %d): seen (%d, %d, %d), expected (%d, %d, %d)"), P.X, P.Y, Seen.R, Seen.G, Seen.B,
 		Expected.R, Expected.G, Expected.B));
 	Test.TestTrue(*FString::Printf(TEXT("channel 0/1 at (%d, %d)"), P.X, P.Y),
@@ -888,4 +907,3 @@ bool FVaCuusMaterialBoxRoundedSlotsTest::RunTest(const FString& Parameters)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

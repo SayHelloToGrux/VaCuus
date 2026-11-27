@@ -3,12 +3,17 @@
 #pragma once
 
 #include "Misc/EngineVersionComparison.h"
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "CoreMinimal.h"
 
+#include "VaCuusDefines.h"
 #include "VaCuusEngineCompat.h"
+#include "VaCuusLegacyRHICompat.h"
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "MaterialShared.h"
+#else
 #include "MaterialDomain.h"
+#endif
 #include "MaterialShader.h"
 #include "MaterialShaderType.h"
 #include "RHICommandList.h"
@@ -72,6 +77,10 @@ public:
 
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		OutEnvironment.SetDefine(TEXT("VACUUS_LEGACY_MATERIAL"), 1);
+		OutEnvironment.SetDefine(TEXT("NUM_CUSTOMIZED_UVS"), Parameters.MaterialParameters.NumCustomizedUVs);
+#endif
 		FMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 	}
 
@@ -92,6 +101,18 @@ public:
 	 * PaintBox is slot 4's source: xy = paint-box origin, zw = its size, px; zw = 0 keeps slot 4
 	 * = tex_coord (stock shader()). Same SPF_Optional bind; probe .MaterialNormalizedSlot.
 	 */
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	void SetParameters(FRHICommandList& RHICmdList, FRHIVertexShader* ShaderRHI, const FSceneView& View,
+		const FMaterialRenderProxy* MaterialRenderProxy, const FMaterial& Material, const FMatrix44f& Projection,
+		const FVector2f& PaintBoxPx, const FVector4f& PaintBox)
+	{
+		SetViewParameters(RHICmdList, ShaderRHI, View, View.ViewUniformBuffer);
+		FMaterialShader::SetParameters(RHICmdList, ShaderRHI, MaterialRenderProxy, Material, View);
+		SetShaderValue(RHICmdList, ShaderRHI, ProjectionParameter, Projection);
+		SetShaderValue(RHICmdList, ShaderRHI, DimensionsParameter, PaintBoxPx);
+		SetShaderValue(RHICmdList, ShaderRHI, PaintBoxParameter, PaintBox);
+	}
+#else
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters,
 		const TUniformBufferRef<FViewUniformShaderParameters>& ViewUniformBuffer, const FMatrix44f& Projection,
 		const FVector2f& PaintBoxPx, const FVector4f& PaintBox)
@@ -103,6 +124,8 @@ public:
 		SetShaderValue(BatchedParameters, DimensionsParameter, PaintBoxPx);
 		SetShaderValue(BatchedParameters, PaintBoxParameter, PaintBox);
 	}
+
+#endif
 
 private:
 	LAYOUT_FIELD(FShaderParameter, ProjectionParameter);
@@ -129,6 +152,10 @@ public:
 
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		OutEnvironment.SetDefine(TEXT("VACUUS_LEGACY_MATERIAL"), 1);
+		OutEnvironment.SetDefine(TEXT("NUM_CUSTOMIZED_UVS"), Parameters.MaterialParameters.NumCustomizedUVs);
+#endif
 		FMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 	}
 
@@ -137,6 +164,14 @@ public:
 	 * slots arrive as interpolants from the vertex stage (VaCuusMaterial.usf, FVaCuusInterpolants),
 	 * which is where the paint-box size and the customized-UV pass live.
 	 */
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	void SetParameters(FRHICommandList& RHICmdList, FRHIPixelShader* ShaderRHI, const FSceneView& View,
+		const FMaterialRenderProxy* MaterialRenderProxy, const FMaterial& Material)
+	{
+		SetViewParameters(RHICmdList, ShaderRHI, View, View.ViewUniformBuffer);
+		FMaterialShader::SetParameters(RHICmdList, ShaderRHI, MaterialRenderProxy, Material, View);
+	}
+#else
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters,
 		const TUniformBufferRef<FViewUniformShaderParameters>& ViewUniformBuffer,
 		const FMaterialRenderProxy* MaterialRenderProxy, const FMaterial& Material)
@@ -149,6 +184,7 @@ public:
 		// unconfirmed (VaCuusEngineCompat.h hotspot 3, M6 spec §2(f)).
 		VaCuusCompat::SetMaterialShaderParameters_NullScene(*this, BatchedParameters, MaterialRenderProxy, Material);
 	}
+#endif
 };
 
 namespace VaCuusMaterialDraw
@@ -162,7 +198,12 @@ namespace VaCuusMaterialDraw
  */
 struct FPassState
 {
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	TUniquePtr<FSceneViewFamilyContext> ViewFamily;
+	FSceneView* View = nullptr;
+#else
 	TUniformBufferRef<FViewUniformShaderParameters> ViewUB;
+#endif
 
 	/** The material PS bound by the previous material draw of this pass, if any. */
 	FRHIPixelShader* BoundMaterialPS = nullptr;
@@ -222,7 +263,7 @@ bool IsForcedRepublishEnabled();
  */
 bool DrawMaterial_RenderThread(FRHICommandList& RHICmdList, FPassState& PassState, FIntPoint RTSize,
 	const FMatrix44f& DrawMatrix, const FVaCuusShaderDesc& Desc,
-	FRHIBuffer* VertexBuffer, FRHIBuffer* IndexBuffer, int32 NumVertices, int32 NumIndices,
+	VaCuusRHI::FVertexBuffer* VertexBuffer, VaCuusRHI::FIndexBuffer* IndexBuffer, int32 NumVertices, int32 NumIndices,
 	FRHIDepthStencilState* DepthStencilState, uint32 StencilRef);
 
 /**
@@ -243,33 +284,3 @@ int64 GetShaderMissCount();
 /** Draws skipped because the id did not resolve in the mirror — the unregistration observable. */
 int64 GetUnresolvedCount();
 } // namespace VaCuusMaterialDraw
-#else // UE 4.x
-
-// UE 4.27: UE materials inside documents (the material tier) are not built there. These stand-ins
-// keep the recorder and replayer call sites unchanged: the tier reports itself disabled, so no
-// material draw is ever recorded, and a stray one draws nothing.
-#include "RHI.h"
-
-struct FVaCuusShaderDesc;
-class FMaterialRenderProxy;
-
-namespace VaCuusMaterialDraw
-{
-struct FPassState
-{
-	FRHIPixelShader* BoundMaterialPS = nullptr;
-	FRHIDepthStencilState* BoundDepthStencil = nullptr;
-	int64 BoundStencilRef = -1;
-};
-
-inline bool IsEnabled() { return false; }
-inline bool IsForcedRepublishEnabled() { return false; }
-template <typename... TArgs>
-inline bool DrawMaterial_RenderThread(TArgs&&...) { return false; }
-inline void PreWarmProxy_RenderThread(FRHICommandListImmediate&, const FMaterialRenderProxy*) {}
-inline int64 GetDrawCount() { return 0; }
-inline int64 GetShaderMissCount() { return 0; }
-inline int64 GetUnresolvedCount() { return 0; }
-} // namespace VaCuusMaterialDraw
-
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

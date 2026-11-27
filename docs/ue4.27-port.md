@@ -14,6 +14,10 @@ UE 4.27 and on an Oculus 4.27 fork.
   with pointer input from a ray. The 4.27 panel material is `/VaCuus/UE4/M_VaCuusWorldPanel`, the same
   graph as the UE5 preset, authored by `Tools/ue427_author_world_panel_material.py`.
 - Data binding from UPROPERTY structs, model write events (`OnModelWrite`), live reload in the editor.
+- UI-domain Unreal material fills through `decorator: shader(<key>)` and `material-box(...)`.
+  On 4.27 the replayer supplies a synthetic Slate-style scene view and binds both shader stages
+  with 4.27's material parameter APIs. The same shader-pair lookup requests deferred compilations.
+  `Tools/ue427_author_materials.py` recreates the demo and test materials under `Content/UE4`.
 - Development automation tests for the core, world-panel renderer, and editor live reload.
   The 4.27 harness matches quoted warning and error text through `AddExpectedError`. Its GPU
   probes use 4.27's texture-staging API and respect the mapped row pitch.
@@ -25,8 +29,7 @@ Each of these is compiled out whole on 4.x; UE5 builds them as before.
 - **The screen host**: `SVaCuusWidget`, the Slate custom element and `VaCuusSlateView`. They are built on
   UE5's RDG `ICustomSlateElement` pass. `UVaCuusWidget` (UMG) still exists on 4.27, so Blueprints see one
   type, but it shows a notice instead of a document. Use a world panel.
-- **Glass** (backdrop blur) and **UE materials inside documents** (the material tier).
-  `VaCuusMaterialDraw.h` gives the recorder and replayer 4.x stand-ins that report the tier disabled.
+- **Glass** (backdrop blur).
 - **JavaScript**. The `VaCuusJs` module stays in the descriptor but is empty (`VACUUS_WITH_JS=0` from its
   Build.cs). Model events from `data-event-*` attributes do not need it.
 - **Cook-time bundle packing** (BLAKE3, cook dependencies, `PreSave`/`OnCookEvent`). Documents are served
@@ -35,7 +38,6 @@ Each of these is compiled out whole on 4.x; UE5 builds them as before.
 - **Deferred automation cases** stay guarded with the corresponding material, glass, Slate,
   QuickJS, and bundle implementations. Cases that require parallel RHI upload, world-panel mip
   generation, or the UE5 automation log category filter also remain guarded.
-  `VaCuus.Render.Registry.WorldCleanupFlush` needs the 4.27 copy of the material spike fixture.
 
 ## Behaviour differences on 4.27
 
@@ -140,6 +142,16 @@ accept instead (for example a raw object pointer instead of `TObjectPtr`).
   - the `FontGlyph` member-count guard in `FontFaceHandleDefault.cpp` is C++20-only.
 
 ## Verification on 4.27
+
+- Full-port material stage. The Win64 editor and UEQuest Android arm64 game target built with
+  zero errors and no new VaCuus warnings. All 25 targeted decorator, material-box, and registry
+  tests passed on D3D11, including the previously deferred registry cleanup case. In the Win64
+  game the world-panel demo showed colored blend cells, the textured fill and striped material,
+  and rounded corners on the nine-slice rectangles and borders. Evidence is under
+  `.work/evidence/02-materials-screen.png` and `.work/evidence/02-materials-panel.png`.
+  The game logged cold shader-map misses during startup before the materials appeared.
+  The Android check covered compilation and linking. Quest pixels and cooked Vulkan
+  material permutations remain unverified.
 
 - Full-port automation stage, Win64 D3D11. 160 tests completed, with 159 reported passed
   and one failed while loading the UE5 material spike asset. The failing case is deferred

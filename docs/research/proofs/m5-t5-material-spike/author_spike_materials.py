@@ -44,6 +44,7 @@ asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
 
 MD_UI = unreal.MaterialDomain.MD_UI
 MD_SURFACE = unreal.MaterialDomain.MD_SURFACE
+VECTOR_RGB = "" if unreal.SystemLibrary.get_engine_version().startswith("4.27.") else "RGB"
 
 
 def new_material(name, domain, blend_mode):
@@ -81,14 +82,14 @@ def scalar_param(mat, name, value, x, y):
 # --- M_VaCuusSpike_Opaque: flat green slab, no opacity input (BLEND_OPAQUE ignores it).
 mat, full = new_material("M_VaCuusSpike_Opaque", MD_UI, unreal.BlendMode.BLEND_OPAQUE)
 color = vector_param(mat, "SpikeColor", (0.02, 0.22, 0.07, 1.0), -500, 0)
-lib.connect_material_property(color, "RGB", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+assert lib.connect_material_property(color, VECTOR_RGB, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 finish(mat, full)
 
 # --- M_VaCuusSpike_Translucent: orange, text legible through it at alpha 0.55.
 mat, full = new_material("M_VaCuusSpike_Translucent", MD_UI, unreal.BlendMode.BLEND_TRANSLUCENT)
 color = vector_param(mat, "SpikeColor", (1.0, 0.35, 0.05, 1.0), -500, 0)
 alpha = scalar_param(mat, "SpikeScalar", 0.55, -500, 250)
-lib.connect_material_property(color, "RGB", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+assert lib.connect_material_property(color, VECTOR_RGB, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 lib.connect_material_property(alpha, "", unreal.MaterialProperty.MP_OPACITY)
 finish(mat, full)
 
@@ -96,7 +97,7 @@ finish(mat, full)
 mat, full = new_material("M_VaCuusSpike_Additive", MD_UI, unreal.BlendMode.BLEND_ADDITIVE)
 color = vector_param(mat, "SpikeColor", (0.05, 0.35, 0.9, 1.0), -500, 0)
 alpha = scalar_param(mat, "SpikeScalar", 1.0, -500, 250)
-lib.connect_material_property(color, "RGB", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+assert lib.connect_material_property(color, VECTOR_RGB, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 lib.connect_material_property(alpha, "", unreal.MaterialProperty.MP_OPACITY)
 finish(mat, full)
 
@@ -111,7 +112,7 @@ if default_tex:
 tint = vector_param(mat, "SpikeColor", (1.0, 1.0, 1.0, 1.0), -700, 150)
 mul = lib.create_material_expression(mat, unreal.MaterialExpressionMultiply, -350, 0)
 lib.connect_material_expressions(tex, "RGB", mul, "A")
-lib.connect_material_expressions(tint, "RGB", mul, "B")
+assert lib.connect_material_expressions(tint, VECTOR_RGB, mul, "B")
 alpha = scalar_param(mat, "SpikeScalar", 0.7, -700, 380)
 lib.connect_material_property(mul, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 lib.connect_material_property(alpha, "", unreal.MaterialProperty.MP_OPACITY)

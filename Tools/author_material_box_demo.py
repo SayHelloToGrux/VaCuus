@@ -12,7 +12,8 @@ import os
 import unreal
 
 PROBE = os.environ.get("VACUUS_MATERIAL_BOX_PROBE") == "1"
-DIRECTORY = "/Game" if PROBE else "/VaCuus/Demo"
+LEGACY = os.environ.get("VACUUS_MATERIAL_BOX_UE427") == "1"
+DIRECTORY = "/Game" if PROBE else ("/VaCuus/UE4/Demo" if LEGACY else "/VaCuus/Demo")
 NAME = "VaCuusMaterialBoxAuthoringProbe" if PROBE else "M_VaCuusDemo_RoundedBox"
 PATH = DIRECTORY + "/" + NAME
 CODE = """// Rounded square in UV0 (sliced by material-box), radius = the whole corner, AA in screen space.
@@ -34,8 +35,9 @@ return float4(rgb, a);
 
 lib = unreal.MaterialEditingLibrary
 assets = unreal.EditorAssetLibrary
-if not PROBE and not unreal.SystemLibrary.get_engine_version().startswith("5.6."):
-    raise RuntimeError("Use UE 5.6 to retain package-format compatibility; use probe mode on newer engines")
+engine_prefix = "4.27." if LEGACY else "5.6."
+if not PROBE and not unreal.SystemLibrary.get_engine_version().startswith(engine_prefix):
+    raise RuntimeError("Use UE {} to author this package; newer engines may use probe mode".format(engine_prefix.rstrip(".")))
 if assets.does_asset_exist(PATH):
     if PROBE:
         raise RuntimeError("Probe package already exists; refusing to replace unrelated content")

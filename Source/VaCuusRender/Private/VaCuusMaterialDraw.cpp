@@ -1,8 +1,5 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: not built there -- the screen Slate host, glass, UE materials in documents and the demos are UE5-only (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
 #include "VaCuusMaterialDraw.h"
 
 #include "VaCuusCommandBuffer.h"
@@ -11,10 +8,15 @@
 #include "VaCuusStyleSet.h"
 #include "VaCuusUIShaders.h"
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Misc/App.h"
+#include "RenderUtils.h"
+#else
 #include "GameTime.h"
 #include "GlobalRenderResources.h"
-#include "MaterialShared.h"
 #include "Materials/MaterialRenderProxy.h"
+#endif
+#include "MaterialShared.h"
 #include "PipelineStateCache.h"
 #include "RHIStaticStates.h"
 #include "SceneView.h"
@@ -107,6 +109,36 @@ int64 GetUnresolvedCount()
  * patches Slate applies on top (noise textures; BufferToSceneTextureScale positive).
  * ONE UB per replay pass with material draws — built lazily by the first such draw.
  */
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+static void CreateMaterialView(FPassState& PassState, FIntPoint RTSize, const FMatrix44f& Projection)
+{
+	const float Time = float(FPlatformTime::Seconds() - GStartTime);
+	const FEngineShowFlags ShowFlags(ESFIM_Game);
+	FSceneViewFamily::ConstructionValues FamilyValues(nullptr, nullptr, ShowFlags);
+	FamilyValues.SetWorldTimes(Time, FApp::GetDeltaTime(), Time);
+	PassState.ViewFamily = MakeUnique<FSceneViewFamilyContext>(FamilyValues);
+
+	const FIntRect ViewRect(FIntPoint::ZeroValue, RTSize);
+	FSceneViewInitOptions Options;
+	Options.ViewFamily = PassState.ViewFamily.Get();
+	Options.SetViewRectangle(ViewRect);
+	Options.ViewOrigin = FVector::ZeroVector;
+	Options.ViewRotationMatrix = FMatrix::Identity;
+	Options.ProjectionMatrix = Projection;
+	Options.BackgroundColor = FLinearColor::Black;
+	Options.OverlayColor = FLinearColor::White;
+	FSceneView* View = new FSceneView(Options);
+	PassState.ViewFamily->Views.Add(View);
+
+	FViewUniformShaderParameters Parameters;
+	Parameters.VTFeedbackBuffer = GEmptyVertexBufferWithUAV->UnorderedAccessViewRHI;
+	View->SetupCommonViewUniformBufferParameters(Parameters, RTSize, 1, ViewRect, View->ViewMatrices, FViewMatrices());
+	Parameters.WorldViewOrigin = View->ViewMatrices.GetViewOrigin();
+	UpdateNoiseTextureParameters(Parameters);
+	View->ViewUniformBuffer = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(Parameters, UniformBuffer_SingleFrame);
+	PassState.View = View;
+}
+#else
 static TUniformBufferRef<FViewUniformShaderParameters> CreateViewUniformBuffer(FIntPoint RTSize, const FMatrix44f& Projection)
 {
 	static const FEngineShowFlags DefaultShowFlags(ESFIM_Game);
@@ -142,6 +174,8 @@ static TUniformBufferRef<FViewUniformShaderParameters> CreateViewUniformBuffer(F
 	return TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(Parameters, UniformBuffer_SingleFrame);
 }
 
+#endif
+
 /**
  * THE MATERIAL-SHADER WALK — Slate's, verbatim in shape (SlateRHIRenderingPolicy.cpp
  * :1157-1170): refresh the proxy's uniform expression cache, ask the material for OUR
@@ -166,14 +200,27 @@ static const FMaterial* WalkForShaders(FRHICommandListBase& RHICmdList, const FM
 	const FMaterialRenderProxy* Proxy = InOutProxy;
 	while (Proxy)
 	{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		const FMaterial* Candidate = Proxy->GetMaterialNoFallback(GMaxRHIFeatureLevel);
+#else
 		const FMaterial* Candidate = Proxy->UpdateUniformExpressionCacheIfNeeded(RHICmdList, GMaxRHIFeatureLevel);
+#endif
 		FMaterialShaders Shaders;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		// TryGetShaders starts deferred compile jobs. Never ask 4.27 for this pair
+		// on the surface fallback, whose completed map cannot contain it.
+		if (Candidate && Candidate->GetMaterialDomain() == MD_UI && Candidate->TryGetShaders(ShaderTypes, nullptr, Shaders))
+#else
 		if (Candidate && Candidate->TryGetShaders(ShaderTypes, nullptr, Shaders))
+#endif
 		{
 			Shaders.TryGetShader(SF_Vertex, OutVS);
 			Shaders.TryGetShader(SF_Pixel, OutPS);
 			if (OutVS.IsValid() && OutPS.IsValid())
 			{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+				Proxy->UpdateUniformExpressionCacheIfNeeded(GMaxRHIFeatureLevel);
+#endif
 				InOutProxy = Proxy;
 				return Candidate;
 			}
@@ -186,7 +233,7 @@ static const FMaterial* WalkForShaders(FRHICommandListBase& RHICmdList, const FM
 
 bool DrawMaterial_RenderThread(FRHICommandList& RHICmdList, FPassState& PassState, FIntPoint RTSize,
 	const FMatrix44f& DrawMatrix, const FVaCuusShaderDesc& Desc,
-	FRHIBuffer* VertexBuffer, FRHIBuffer* IndexBuffer, int32 NumVertices, int32 NumIndices,
+	VaCuusRHI::FVertexBuffer* VertexBuffer, VaCuusRHI::FIndexBuffer* IndexBuffer, int32 NumVertices, int32 NumIndices,
 	FRHIDepthStencilState* DepthStencilState, uint32 StencilRef)
 {
 	check(IsInRenderingThread());
@@ -214,6 +261,13 @@ bool DrawMaterial_RenderThread(FRHICommandList& RHICmdList, FPassState& PassStat
 		return false;
 	}
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	if (!PassState.View)
+	{
+		CreateMaterialView(PassState, RTSize, VaCuusReplay::MakePixelToClipMatrix(RTSize));
+		bLoggedShaderMissThisPass = false;
+	}
+#else
 	if (!PassState.ViewUB.IsValid())
 	{
 		// First material draw of this pass: build the pass's one view UB, and reset the
@@ -221,6 +275,8 @@ bool DrawMaterial_RenderThread(FRHICommandList& RHICmdList, FPassState& PassStat
 		PassState.ViewUB = CreateViewUniformBuffer(RTSize, VaCuusReplay::MakePixelToClipMatrix(RTSize));
 		bLoggedShaderMissThisPass = false;
 	}
+
+#endif
 
 	TShaderRef<FVaCuusMaterialVS> VertexShader;
 	TShaderRef<FVaCuusMaterialPS> PixelShader;
@@ -269,7 +325,12 @@ bool DrawMaterial_RenderThread(FRHICommandList& RHICmdList, FPassState& PassStat
 		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
 		GraphicsPSOInit.PrimitiveType = PT_TriangleList;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit);
+		RHICmdList.SetStencilRef(StencilRef);
+#else
 		SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
+#endif
 	}
 	else if (PassState.BoundStencilRef != int64(StencilRef))
 	{
@@ -292,6 +353,11 @@ bool DrawMaterial_RenderThread(FRHICommandList& RHICmdList, FPassState& PassStat
 			? FVector4f(Desc.PaintOffset.X, Desc.PaintOffset.Y,
 				FMath::Max(Desc.Dimensions.X, 1.0f), FMath::Max(Desc.Dimensions.Y, 1.0f))
 			: FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		VertexShader->SetParameters(RHICmdList, VertexShader.GetVertexShader(), *PassState.View, Proxy, *Material, DrawMatrix, PaintBoxPx, PaintBox);
+		PixelShader->SetParameters(RHICmdList, PixelShader.GetPixelShader(), *PassState.View, Proxy, *Material);
+	}
+#else
 		FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
 		VertexShader->SetParameters(BatchedParameters, PassState.ViewUB, DrawMatrix, PaintBoxPx, PaintBox);
 		RHICmdList.SetBatchedShaderParameters(VertexShader.GetVertexShader(), BatchedParameters);
@@ -301,6 +367,8 @@ bool DrawMaterial_RenderThread(FRHICommandList& RHICmdList, FPassState& PassStat
 		PixelShader->SetParameters(BatchedParameters, PassState.ViewUB, Proxy, *Material);
 		RHICmdList.SetBatchedShaderParameters(PixelShader.GetPixelShader(), BatchedParameters);
 	}
+
+#endif
 
 	RHICmdList.SetStreamSource(0, VertexBuffer, 0);
 	RHICmdList.DrawIndexedPrimitive(IndexBuffer,
@@ -328,4 +396,3 @@ void PreWarmProxy_RenderThread(FRHICommandListImmediate& RHICmdList, const FMate
 		static_cast<const void*>(Proxy));
 }
 } // namespace VaCuusMaterialDraw
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

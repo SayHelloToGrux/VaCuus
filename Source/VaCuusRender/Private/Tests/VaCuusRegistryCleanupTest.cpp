@@ -14,8 +14,7 @@
 #include "UObject/GarbageCollection.h"
 #include "UObject/StrongObjectPtr.h"
 
-// The cleanup test creates a MID from the material tier's spike fixture.
-#if WITH_DEV_AUTOMATION_TESTS && !UE_VERSION_OLDER_THAN(5, 0, 0)
+#if WITH_DEV_AUTOMATION_TESTS
 
 /**
  * Exercise the module's cleanup delegate as well as both registries: directly calling
@@ -28,7 +27,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusRegistryWorldCleanupTest, "VaCuus.Render
 bool FVaCuusRegistryWorldCleanupTest::RunTest(const FString& Parameters)
 {
 	UMaterialInterface* Parent = LoadObject<UMaterialInterface>(nullptr,
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		TEXT("/VaCuus/UE4/Spike/M_VaCuusSpike_Translucent.M_VaCuusSpike_Translucent"));
+#else
 		TEXT("/VaCuus/Spike/M_VaCuusSpike_Translucent.M_VaCuusSpike_Translucent"));
+#endif
 	if (!TestNotNull(TEXT("the committed MD_UI material loads"), Parent))
 	{
 		return false;

@@ -1,9 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "VaCuusTestCompat.h"
 
 #include "VaCuusCommandBuffer.h"
 #include "VaCuusEngine.h"
@@ -141,7 +138,7 @@ bool FVaCuusMaterialBoxGeometryTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("zero right margin stays at the fractional outer edge"), At(Mesh, 2, 0).position.x, At(Mesh, 3, 0).position.x);
 	}
 	{
-		AddExpectedMessagePlain(TEXT("border exceeds 4096 edge tiles"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		VaCuusExpectMessage(*this, TEXT("border exceeds 4096 edge tiles"), ELogVerbosity::Warning, 1);
 		const Rml::Mesh Mesh = Build(MakeParams(0.25f, 0.25f, 0.25f, 0.25f, true), {0.f, 0.f}, {256.f, 128.f}, 0.1f, 0.1f);
 		TestTrue(TEXT("excessive border tiles leave no partial mesh"), Mesh.vertices.empty() && Mesh.indices.empty());
 	}
@@ -152,7 +149,11 @@ bool FVaCuusMaterialBoxGeometryTest::RunTest(const FString& Parameters)
 namespace VaCuusMaterialBoxDocTest
 {
 static const FIntPoint GViewSize(400, 300);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+static const TCHAR* GMaterialPath = TEXT("/VaCuus/UE4/Spike/M_VaCuusSpike_Translucent.M_VaCuusSpike_Translucent");
+#else
 static const TCHAR* GMaterialPath = TEXT("/VaCuus/Spike/M_VaCuusSpike_Translucent.M_VaCuusSpike_Translucent");
+#endif
 
 /** What one recorded frame of a one-element document carried. */
 struct FRecorded
@@ -411,22 +412,22 @@ bool FVaCuusMaterialBoxParseTest::RunTest(const FString& Parameters)
 	}
 
 	// Margin out of range: clamped with a warning, still drawn.
-	AddExpectedMessagePlain(TEXT("material-box(test-mat): a margin is outside 0..1, clamped"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("material-box(test-mat): a margin is outside 0..1, clamped"), ELogVerbosity::Warning, 1);
 	TestEqual(TEXT("clamped margin still draws"), Harness.Record(TEXT("decorator: material-box(test-mat, 24dp, 1.5);")).Geometry.Num(), 1);
 
 	// Refusals: one element without a decorator, a warning, no crash.
-	AddExpectedMessagePlain(TEXT("material-box: needs a style key and a positive image-size"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("material-box: needs a style key and a positive image-size"), ELogVerbosity::Warning,
+		1);
 	TestEqual(TEXT("zero image-size draws nothing"), Harness.Record(TEXT("decorator: material-box(test-mat, 0px, 0.5);")).Geometry.Num(), 0);
 
-	AddExpectedMessagePlain(TEXT("Syntax error parsing property declaration 'decorator: material-box(test-mat)"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("Syntax error parsing property declaration 'decorator: material-box(test-mat)"), ELogVerbosity::Warning,
+		1);
 	TestEqual(TEXT("a missing argument draws nothing"), Harness.Record(TEXT("decorator: material-box(test-mat);")).Geometry.Num(), 0);
 
 	// A length where the margin's fraction goes: the "number" parser refuses it, so the whole
 	// declaration is dropped (what `vacuus lint` rule material-box-args warns about).
-	AddExpectedMessagePlain(TEXT("Syntax error parsing property declaration 'decorator: material-box(test-mat, 24dp, 12px)"),
-		ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("Syntax error parsing property declaration 'decorator: material-box(test-mat, 24dp, 12px)"),
+		ELogVerbosity::Warning, 1);
 	TestEqual(TEXT("a px margin draws nothing"), Harness.Record(TEXT("decorator: material-box(test-mat, 24dp, 12px);")).Geometry.Num(), 0);
 
 	// An unknown keyword in the OPTIONAL last slot is dropped by RmlUi's RecursiveCommaSeparated
@@ -436,8 +437,8 @@ bool FVaCuusMaterialBoxParseTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("an unknown draw-as keyword falls back to box"), Unknown.Geometry.Num() == 1 && Unknown.Geometry[0].Indices.Num() == 54);
 	}
 
-	AddExpectedMessagePlain(TEXT("no-such-key"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
-	AddExpectedMessagePlain(TEXT("Could not generate decorator element data"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+	VaCuusExpectMessage(*this, TEXT("no-such-key"), ELogVerbosity::Warning, 0);
+	VaCuusExpectMessage(*this, TEXT("Could not generate decorator element data"), ELogVerbosity::Warning, 0);
 	TestEqual(TEXT("an unknown style key draws nothing"), Harness.Record(TEXT("decorator: material-box(no-such-key, 24dp, 0.5);")).Geometry.Num(), 0);
 
 	return true;
@@ -632,4 +633,3 @@ bool FVaCuusMaterialBoxRoundedCornersTest::RunTest(const FString& Parameters)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

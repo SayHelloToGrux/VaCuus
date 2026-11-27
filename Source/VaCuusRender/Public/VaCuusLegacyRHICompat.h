@@ -100,6 +100,8 @@ inline const void* LockTextureReadback(FRHICommandListImmediate& RHICmdList, FRH
 }
 
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
+using FVertexBuffer = FRHIVertexBuffer;
+using FIndexBuffer = FRHIIndexBuffer;
 using FVertexBufferRef = FVertexBufferRHIRef;
 using FIndexBufferRef = FIndexBufferRHIRef;
 
@@ -168,6 +170,8 @@ FIndexBufferRef CreateIndexBufferFromArray(FRHICommandList& RHICmdList, const TC
 	return Buffer;
 }
 #else
+using FVertexBuffer = FRHIBuffer;
+using FIndexBuffer = FRHIBuffer;
 using FVertexBufferRef = FBufferRHIRef;
 using FIndexBufferRef = FBufferRHIRef;
 

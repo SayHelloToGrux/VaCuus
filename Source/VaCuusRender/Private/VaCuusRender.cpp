@@ -3333,11 +3333,9 @@ public:
 		// types this module owns (FVaCuusMaterialVS/PS; the builtin table) that VaCuus
 		// must not know. VaCuus loads before this module (module dependency), so the
 		// registry exists; nothing can have registered yet at PostConfigInit.
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 		FVaCuusStyleRegistry::InstallRenderHooks(
 			&VaCuusMaterialDraw::PreWarmProxy_RenderThread,
 			[](const FString& Key) { return VaCuusBuiltinShaders::FindMode(Key) != INDEX_NONE; });
-#endif
 	}
 
 	virtual void ShutdownModule() override

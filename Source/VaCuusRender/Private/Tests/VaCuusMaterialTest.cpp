@@ -1,9 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
-#include "Misc/AutomationTest.h"
+#include "VaCuusTestCompat.h"
 
 #include "VaCuus.h"
 #include "VaCuusCommandBuffer.h"
@@ -54,9 +51,21 @@
 namespace VaCuusMaterialTest
 {
 static const FIntPoint GViewSize(800, 600);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+static const TCHAR* GTranslucentPath = TEXT("/VaCuus/UE4/Spike/M_VaCuusSpike_Translucent.M_VaCuusSpike_Translucent");
+#else
 static const TCHAR* GTranslucentPath = TEXT("/VaCuus/Spike/M_VaCuusSpike_Translucent.M_VaCuusSpike_Translucent");
+#endif
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+static const TCHAR* GOpaquePath = TEXT("/VaCuus/UE4/Spike/M_VaCuusSpike_Opaque.M_VaCuusSpike_Opaque");
+#else
 static const TCHAR* GOpaquePath = TEXT("/VaCuus/Spike/M_VaCuusSpike_Opaque.M_VaCuusSpike_Opaque");
+#endif
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+static const TCHAR* GWrongDomainPath = TEXT("/VaCuus/UE4/Spike/M_VaCuusSpike_WrongDomain.M_VaCuusSpike_WrongDomain");
+#else
 static const TCHAR* GWrongDomainPath = TEXT("/VaCuus/Spike/M_VaCuusSpike_WrongDomain.M_VaCuusSpike_WrongDomain");
+#endif
 
 /** A transient style set over committed spike fixtures; null when a fixture fails to load. */
 static UVaCuusStyleSet* MakeStyleSet(const TCHAR* Key, const TCHAR* MaterialPath)
@@ -159,10 +168,10 @@ bool FVaCuusMaterialDecoratorTest::RunTest(const FString& Parameters)
 
 	// The unknown-key refusal must now list BOTH tables — builtins AND the registered
 	// style keys — which is the Task 5b half the UnknownBuiltinKey test does not cover.
-	AddExpectedMessagePlain(TEXT("registered style keys: test-mat"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("Could not generate decorator element data"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("registered style keys: test-mat"), ELogVerbosity::Warning,
+		1);
+	VaCuusExpectMessage(*this, TEXT("Could not generate decorator element data"), ELogVerbosity::Warning,
+		1);
 
 	// No text — no font dependency (the decorator tests' rule). #mat resolves; #bad
 	// refuses; #plain is the untouched control.
@@ -593,8 +602,8 @@ bool FVaCuusMaterialMaskIdleTest::RunTest(const FString& Parameters)
 	};
 
 	// The refusal logs once per recorder, and it is the point of the fixture.
-	AddExpectedMessagePlain(TEXT("SaveLayerAsMaskImage"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("SaveLayerAsMaskImage"), ELogVerbosity::Warning,
+		1);
 
 	static const TCHAR* Masked =
 		TEXT("<rml><head><style>")
@@ -717,4 +726,3 @@ bool FVaCuusStyleSetTeardownFlushTest::RunTest(const FString& Parameters)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

@@ -31,6 +31,10 @@
 #include "/Engine/Generated/Material.ush"
 #include "/Engine/Private/GammaCorrectionCommon.ush"
 
+#ifndef VACUUS_LEGACY_MATERIAL
+#define VACUUS_LEGACY_MATERIAL 0
+#endif
+
 /** Same pixel->clip matrix the recorded draws use (VaCuusReplay::MakePixelToClipMatrix). */
 float4x4 VaCuusProjection;
 
@@ -161,10 +165,16 @@ void MainVS(
 #endif
 
 #if NUM_TEX_COORD_INTERPOLATORS > 0
+#if VACUUS_LEGACY_MATERIAL
+	FMaterialVertexParameters VertexParameters = (FMaterialVertexParameters)0;
+#else
 	FMaterialVertexParameters VertexParameters = MakeInitializedMaterialVertexParameters();
+#endif
 	VertexParameters.WorldPosition = WorldPosition.xyz;
 	VertexParameters.VertexColor = InColor;
+#if !VACUUS_LEGACY_MATERIAL
 	VertexParameters.LWCData = MakeMaterialLWCData(VertexParameters);
+#endif
 #if NUM_MATERIAL_TEXCOORDS_VERTEX
 	UNROLL
 	for (int VertexIndex = 0; VertexIndex < NUM_MATERIAL_TEXCOORDS_VERTEX; VertexIndex++)
