@@ -107,11 +107,14 @@ static TUniquePtr<FState> GState;
  */
 static uint32 GSpawnGeneration = 0;
 static uint32 GPendingSpawn = 0;
+static FDelegateHandle GPendingTearDownHandle;
 
 static bool CancelPendingSpawn()
 {
 	const bool bHadPending = GPendingSpawn != 0;
 	GPendingSpawn = 0;
+	FWorldDelegates::OnWorldBeginTearDown.Remove(GPendingTearDownHandle);
+	GPendingTearDownHandle.Reset();
 	return bHadPending;
 }
 
@@ -136,6 +139,17 @@ static void ScheduleSpawn(float DelaySeconds, TFunction<void()> Spawn)
 {
 	const uint32 Generation = ++GSpawnGeneration;
 	GPendingSpawn = Generation;
+	if (!GPendingTearDownHandle.IsValid())
+	{
+		// The panel would land in the game viewport's world: its tear-down cancels the spawn.
+		GPendingTearDownHandle = FWorldDelegates::OnWorldBeginTearDown.AddLambda([](UWorld* World)
+		{
+			if (GEngine && GEngine->GameViewport && GEngine->GameViewport->GetWorld() == World && CancelPendingSpawn())
+			{
+				UE_LOG(LogVaCuus, Log, TEXT("World demo: world tear-down, pending panel cancelled"));
+			}
+		});
+	}
 	ScheduleAfter(DelaySeconds,
 		[Generation, Spawn = MoveTemp(Spawn)]
 		{
@@ -143,7 +157,7 @@ static void ScheduleSpawn(float DelaySeconds, TFunction<void()> Spawn)
 			{
 				return; // cancelled by a toggle or a tear-down during the delay
 			}
-			GPendingSpawn = 0;
+			CancelPendingSpawn(); // clears the slot and its tear-down hook
 			Spawn();
 		});
 }
@@ -191,6 +205,7 @@ static constexpr int32 GSmokeExpectedAssertions = 16;
  * next run would make several delegates count one press. It only counts while a run is live.
  */
 static TWeakObjectPtr<UInputComponent> GSmokeEarComponent;
+static int32 GSmokeEarBindingIndex = INDEX_NONE;
 
 static void CleanupSmokeOverlay()
 {
@@ -528,7 +543,18 @@ void ShutdownWorldDemo()
 		TearDown();
 	}
 	GSmoke.Reset();
+	// The ear's lambda lives in this module: take the binding off the input component.
+	if (UInputComponent* Ear = GSmokeEarComponent.Get())
+	{
+		if (Ear->KeyBindings.IsValidIndex(GSmokeEarBindingIndex) &&
+			Ear->KeyBindings[GSmokeEarBindingIndex].Chord.Key == EKeys::LeftMouseButton &&
+			!Ear->KeyBindings[GSmokeEarBindingIndex].bConsumeInput)
+		{
+			Ear->KeyBindings.RemoveAt(GSmokeEarBindingIndex);
+		}
+	}
 	GSmokeEarComponent.Reset();
+	GSmokeEarBindingIndex = INDEX_NONE;
 }
 
 /** vacuus.M5Demo's teardown half: retire the demo quad IF it is the one up (see bM5DemoQuad). */
@@ -776,7 +802,7 @@ static void StartInputSmoke(const TArray<FString>& Args)
 						++GSmoke->NumGameClicks;
 					}
 				});
-				PC->InputComponent->KeyBindings.Add(Binding);
+				GSmokeEarBindingIndex = PC->InputComponent->KeyBindings.Add(Binding);
 			}
 		}
 

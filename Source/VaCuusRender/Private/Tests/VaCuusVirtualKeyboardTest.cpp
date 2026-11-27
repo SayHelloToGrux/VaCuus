@@ -463,9 +463,13 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("...as a caret, not as the end-of-value default"), View->GetSnapshot().TextField.SelectionEnd, 4);
 
 	// A selection older than the pairing window is not re-applied to an unrelated later value.
+	Entry->SetSelectionFromVirtualKeyboard(1, 1);
 	FPlatformProcess::Sleep(0.3f);
 	Entry->SetTextFromVirtualKeyboard(FText::FromString(TEXT("Neo")), ETextEntryType::TextEntryUpdated);
 	TestTrue(TEXT("The original probe value was restored"), RunFrames(*UIThread, 2));
+	View->PollStatus();
+	TestEqual(TEXT("A stale selection is not re-applied: the push leaves the caret at the end"),
+		View->GetSnapshot().TextField.SelectionBegin, 3);
 	View->PollStatus();
 	Widget->Tick(Geometry, 0.0, 0.0f);
 #endif
@@ -594,12 +598,14 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 		Defer->Set(TEXT("1"), ECVF_SetByCode);
 		ON_SCOPE_EXIT { Defer->Set(TEXT("-1"), ECVF_SetByCode); };
 
+		// Section 7 dismissed the keyboard a moment ago: let that drain pass first.
+		FPlatformProcess::Sleep(float(VaCuusCompat::VirtualKeyboardSwitchDrainSeconds) + 0.05f);
 		if (!TestTrue(TEXT("UI frame ran after clicking the field (deferral)"), ClickAndSettle(GFieldPoint)))
 		{
 			return false;
 		}
 		const TSharedPtr<IVirtualKeyboardEntry> FieldEntry = Widget->GetShownVirtualKeyboardEntry_Debug();
-		TestValid(TEXT("A field focused from no keyboard shows at once"), FieldEntry);
+		TestValid(TEXT("A field focused long after the last dismiss shows at once"), FieldEntry);
 		if (!TestTrue(TEXT("UI frame ran after switching to the password field (deferral)"), ClickAndSettle(GSecretPoint)))
 		{
 			return false;
@@ -615,6 +621,29 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("After the drain the next field gets its own entry"),
 			SwitchedEntry.IsValid() && SwitchedEntry != FieldEntry &&
 			SwitchedEntry->GetVirtualKeyboardType() == EKeyboardType::Keyboard_Password);
+		// BLUR, THEN A NEW FOCUS INSIDE THE WINDOW: the deadline counts from that dismiss too.
+		if (!TestTrue(TEXT("UI frame ran after blurring (deferral)"), ClickAndSettle(GButtonPoint)) ||
+			!TestTrue(TEXT("UI frame ran after refocusing at once (deferral)"), ClickAndSettle(GFieldPoint)))
+		{
+			return false;
+		}
+		TestFalse(TEXT("A focus right after a blur waits for the drain"), Widget->GetShownVirtualKeyboardEntry_Debug().IsValid());
+		FPlatformProcess::Sleep(float(VaCuusCompat::VirtualKeyboardSwitchDrainSeconds) + 0.05f);
+		Widget->Tick(Geometry, 0.0, 0.0f);
+		TestTrue(TEXT("...and shows once the drain has passed"), Widget->GetShownVirtualKeyboardEntry_Debug().IsValid());
+
+		// A THIRD FIELD INSIDE THE WINDOW keeps the deadline of the dismiss; it does not show at once.
+		if (!TestTrue(TEXT("UI frame ran after switching to the password field again (deferral)"), ClickAndSettle(GSecretPoint)) ||
+			!TestTrue(TEXT("UI frame ran after moving on to the textarea (deferral)"), ClickAndSettle(GAreaPoint)))
+		{
+			return false;
+		}
+		TestFalse(TEXT("A third field inside the window waits for the drain"), Widget->GetShownVirtualKeyboardEntry_Debug().IsValid());
+		FPlatformProcess::Sleep(float(VaCuusCompat::VirtualKeyboardSwitchDrainSeconds) + 0.05f);
+		Widget->Tick(Geometry, 0.0, 0.0f);
+		const TSharedPtr<IVirtualKeyboardEntry> AreaAfterDrain = Widget->GetShownVirtualKeyboardEntry_Debug();
+		TestTrue(TEXT("...and then shows the field that holds focus"), AreaAfterDrain.IsValid() && AreaAfterDrain->IsMultilineEntry());
+
 		if (!TestTrue(TEXT("UI frame ran after leaving the fields (deferral)"), ClickAndSettle(GButtonPoint)))
 		{
 			return false;

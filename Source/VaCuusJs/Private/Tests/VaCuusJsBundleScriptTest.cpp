@@ -121,11 +121,20 @@ bool FVaCuusJsBundleScriptTest::RunTest(const FString& Parameters)
 		};
 		const FString Pattern = FString::Printf(TEXT("(?i)Script '%s' is in NO mounted bundle \\(probed: [^)]*%s"),
 			*Escape(LoosePath), *Escape(MountName));
+		// Only the first warning can name this mount: the second one (other mounts present) is
+		// logged after the fixture unmounts. The first matching expectation takes a line
+		// (AutomationTest.cpp IsExpectedError returns on its first match), so the specific
+		// pattern is registered first and the plain one takes the remaining warning.
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-		AddExpectedError(Pattern, EAutomationExpectedErrorFlags::Contains, bHasOtherMounts ? 2 : 1);
+		AddExpectedError(Pattern, EAutomationExpectedErrorFlags::Contains, 1);
 #else
-		AddExpectedMessage(Pattern, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, bHasOtherMounts ? 2 : 1);
+		AddExpectedMessage(Pattern, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 #endif
+		if (bHasOtherMounts)
+		{
+			VaCuusExpectMessage(*this, FString::Printf(TEXT("Script '%s' is in NO mounted bundle"), *LoosePath),
+				ELogVerbosity::Warning, 1);
+		}
 	}
 	{
 		FString MountedLooseSource;

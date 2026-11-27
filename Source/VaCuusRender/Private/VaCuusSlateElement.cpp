@@ -537,6 +537,7 @@ void AddBlurTargetPasses(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap,
 		Parameters->CompositeTexture = DownSource;
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 		Parameters->CompositeOpacity = 1.0f;
+		Parameters->CompositeGammaRatio = 1.0f; // a copy, not a Slate composite
 #endif
 		Parameters->CompositeSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		Parameters->RenderTargets[0] = FRenderTargetBinding(StepTarget,
@@ -780,6 +781,7 @@ void FVaCuusSlateElement::AddGlassPasses(FRDGBuilder& GraphBuilder, const FVaCuu
 			Copy->CompositeTexture = OutputTexture;
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 			Copy->CompositeOpacity = 1.0f;
+			Copy->CompositeGammaRatio = 1.0f; // a copy, not a Slate composite
 #endif
 			Copy->CompositeSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 			Copy->RenderTargets[0] = FRenderTargetBinding(SceneCopy, ERenderTargetLoadAction::ENoAction);

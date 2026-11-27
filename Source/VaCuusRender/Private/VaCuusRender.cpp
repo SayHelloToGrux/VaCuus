@@ -1950,6 +1950,7 @@ static void HoverShot(const TArray<FString>& Args)
 			FCoreDelegates::OnBeginFrame.Remove(MoveHandle);
 		}
 
+		VaCuusDemoTickers::TrackBeginFrame(MoveHandle);
 		MoveHandle = FCoreDelegates::OnBeginFrame.AddLambda(
 			[Position]
 			{
@@ -2009,6 +2010,7 @@ static void NavShot(const TArray<FString>& Args)
 		FCoreDelegates::OnBeginFrame.Remove(NavHandle);
 	}
 
+	VaCuusDemoTickers::TrackBeginFrame(NavHandle);
 	NavHandle = FCoreDelegates::OnBeginFrame.AddLambda(
 		[]
 		{
@@ -2112,6 +2114,7 @@ static void TypeShot(const TArray<FString>& Args)
 	// FROM OnBeginFrame, NOT A TICKER, for the reason HoverShot spells out: this is the same
 	// window the platform's own input dispatch runs in, i.e. before UVaCuusSubsystem::Tick polls
 	// the snapshot -- which is exactly the ordering a real click has.
+	VaCuusDemoTickers::TrackBeginFrame(TypeHandle);
 	TypeHandle = FCoreDelegates::OnBeginFrame.AddLambda(
 		[]
 		{
@@ -3372,6 +3375,7 @@ public:
 		FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(VaCuusM1HUD::GPerfFlagsLaunchHandle);
 		FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(VaCuusM1HUD::GM5DemoLaunchFlagHandle);
 		VaCuusDemoTickers::RemoveAll();
+		VaCuusDemoTickers::RemoveBeginFrameHooks();
 		VaCuusWorldDemo::ShutdownWorldDemo();
 		VaCuusUMGDemo::Shutdown();
 	}

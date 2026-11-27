@@ -24,8 +24,8 @@ UE 4.27 and on an Oculus 4.27 fork.
   The 4.27 Slate callback builds and executes an RDG graph from the window's RHI texture.
   The custom drawer uses the game viewport's paint rectangle when it belongs to the paint
   window. The output clips to the actual target extent and preserves the surviving source
-  coordinates. Glass requires a confirmed LDR scene region. D3D11 can copy a bounded region
-  from a target without an SRV. Vulkan uses a raster fallback for sampleable targets and
+  coordinates. Glass requires a confirmed LDR scene region. D3D11 and D3D12 can copy a bounded
+  region from a target without an SRV (the D3D12 swapchain buffer has no SRV flag). Vulkan uses a raster fallback for sampleable targets and
   keeps ordinary UI compositing when glass cannot read the source. The composite follows
   the target's sRGB write encoding and 4.27 Slate's display-gamma policy.
 - Development automation tests for the core, material decorators, world-panel renderer, and editor live reload.
@@ -362,8 +362,10 @@ What changed after the second independent review, and what is still not verified
   sends its late push from the entry active at dismissal again, as upstream did.
 - **Thread-safe ownership.** `FVaCuusElementBoundsQuery` is `ESPMode::ThreadSafe` end to end
   (`vacuus.Click`); UE5's default mode is already thread-safe.
-- **Android keyboard (4.27).** A direct field switch dismisses and shows the next field after a
-  250 ms drain (`vacuus.DeferVirtualKeyboardSwitch`); a selection is re-applied against the text
+- **Android keyboard (4.27).** A field switch dismisses the keyboard, and any later show waits until
+  250 ms after the last dismiss (`vacuus.DeferVirtualKeyboardSwitch`), whether the next field comes
+  directly, as a third field inside the window, or after a blur. The platform's own hide event is not
+  awaited, so a Java hide running more than 50 ms late can still race; a selection is re-applied against the text
   push that follows it within 250 ms. Desktop-simulated only: **no Quest keyboard run**.
 - **Glass on D3D12.** The bounded copy path accepts D3D12; checked on a real D3D12 swapchain.
 - **Shipping staging.** The project Game ini files are makefile inputs, so editing
@@ -373,14 +375,17 @@ What changed after the second independent review, and what is still not verified
   visible to the 4.27 custom element and is **not handled**.
 - **Retainers.** The draw origin comes from the nearest retainer that is retaining. A retainer that
   falls back after an invalid size is not detected (its target is zero-sized or oversized).
-- **Materials.** Up to 16 interpolator pairs on 4.27; more fails to compile with a clear error.
+- **Materials.** Up to 16 interpolator pairs on 4.27, which is the engine's own limit: the material
+  translator rejects more before VaCuus compiles anything (the shader's `#error` is only a backstop).
   **No probe material with more than eight pairs** exists yet.
-- **Demos.** Delayed spawns are cancellable and cannot overwrite a live panel; world tear-down
-  listeners compare the world; module shutdown removes demo tickers, launch hooks and demo state;
+- **Demos (engine-agnostic fixes, visible on UE5 too).** Delayed spawns are cancellable (also by the
+  game world's tear-down) and cannot overwrite a live panel; world tear-down
+  listeners compare the world; module shutdown removes demo tickers, the shot demos' frame hooks, the smoke's key binding, launch
+  hooks and demo state;
   a failed scene-capture spawn rolls back; the world-input smoke binds its ear once and requires all
   16 assertions; document numbers are bounded before the `int32` conversion.
-- **Automation on 4.27 cannot observe the original level of an expected warning or error**: the
-  framework re-logs a matched expectation at Verbose before output devices see it. Exact level and
-  category checks for those lines run on UE5 only.
-- **macOS IME fixtures** show their window when windowed and expect one activation error under
-  `-RenderOffscreen`. **Not run** (no macOS host).
+- **Automation cannot observe the original level of an expected warning or error** on either
+  engine: the framework re-logs a matched expectation at Verbose before output devices see it
+  (4.27 observed; UE5.8 AutomationTest.cpp:294-321). Tests check the category on the re-logged line.
+- **macOS IME fixtures** show their window when windowed and expect one or more activation errors
+  under `-RenderOffscreen`. **Not run** (no macOS host).

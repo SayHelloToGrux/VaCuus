@@ -34,14 +34,13 @@ inline void VaCuusExpectMessage(FAutomationTestBase& Test, const FString& Messag
 #endif
 }
 
-/** Counts logs that arrive after registration, including exact category and level checks. */
 #if PLATFORM_MAC && UE_VERSION_OLDER_THAN(5, 0, 0)
 /**
  * Whether a 4.27 macOS test should show its IME host window. A hidden window skips the
  * ShowWindow that creates its viewport, and under -RenderOffscreen Slate makes a generic window
  * with no OS handle, so the Cocoa text view the IME activation needs never exists
  * (SWindow.cpp:1379-1388, MetalViewport.cpp:88-111, MacTextInputMethodSystem.cpp:166-189).
- * Windowed runs show the window; offscreen runs expect that one activation error instead.
+ * Windowed runs show the window; offscreen runs expect one or more of that activation error.
  * Not run on this port's machines (no macOS host).
  */
 inline bool VaCuusShowMacImeWindow(FAutomationTestBase& Test)
@@ -55,6 +54,7 @@ inline bool VaCuusShowMacImeWindow(FAutomationTestBase& Test)
 }
 #endif
 
+/** Counts logs that arrive after registration, including exact category and level checks. */
 class FVaCuusExpectedLog
 {
 public:

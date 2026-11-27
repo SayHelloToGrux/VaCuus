@@ -745,9 +745,6 @@ void SVaCuusWidget::TickVirtualKeyboard()
 		// keyed on OUR bookkeeping, not on the platform predicate, so flipping the answer while a
 		// keyboard is up retracts it instead of stranding it.
 		DismissVirtualKeyboard(TEXT("no writable text field holds focus"));
-#if UE_VERSION_OLDER_THAN(5, 0, 0)
-		DeferredVirtualKeyboardGeneration = 0;
-#endif
 		return;
 	}
 
@@ -760,22 +757,15 @@ void SVaCuusWidget::TickVirtualKeyboard()
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 	if (VaCuusCompat::DefersVirtualKeyboardFieldSwitch())
 	{
-		const double Now = FPlatformTime::Seconds();
 		if (ShownVirtualKeyboardFieldGeneration != 0)
 		{
-			// Field to field: retract the old keyboard now, show the new one after the drain.
+			// Field to field: retract the old keyboard now; the next show waits out the drain.
 			DismissVirtualKeyboard(TEXT("switching fields; the next field shows after the platform drains"));
-			DeferredVirtualKeyboardGeneration = Snapshot.TextField.Generation;
-			DeferredVirtualKeyboardShowTime = Now + VaCuusCompat::VirtualKeyboardSwitchDrainSeconds;
 			return;
 		}
-		if (DeferredVirtualKeyboardGeneration != 0)
+		if (FPlatformTime::Seconds() < LastVirtualKeyboardDismissTime + VaCuusCompat::VirtualKeyboardSwitchDrainSeconds)
 		{
-			if (DeferredVirtualKeyboardGeneration == Snapshot.TextField.Generation && Now < DeferredVirtualKeyboardShowTime)
-			{
-				return;
-			}
-			DeferredVirtualKeyboardGeneration = 0;
+			return; // any field, any route: the deadline counts from the last dismiss
 		}
 	}
 #endif
@@ -808,6 +798,9 @@ void SVaCuusWidget::DismissVirtualKeyboard(const TCHAR* Reason)
 	}
 
 	ShownVirtualKeyboardFieldGeneration = 0;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	LastVirtualKeyboardDismissTime = FPlatformTime::Seconds();
+#endif
 
 	if (!FSlateApplication::IsInitialized())
 	{

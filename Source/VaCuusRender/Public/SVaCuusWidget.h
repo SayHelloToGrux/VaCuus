@@ -778,12 +778,12 @@ private:
 	 * UE 4.27 Android hands text and selection to the PROCESS-WIDE keyboard target after a
 	 * delay (GameActivity.java: 100 ms for text, 200 ms for a field switch), and the native side
 	 * resolves the target when the game thread runs the task, not when Java produced it. A
-	 * direct field-to-field switch therefore dismisses first and shows the next field's entry
-	 * only after this drain window, so an edit made in the old field cannot be stamped with the
-	 * new field's generation. 0 = nothing deferred.
+	 * keyboard is therefore shown only once the drain window after the LAST dismiss has passed,
+	 * whatever field asks for it (a direct switch, a third field inside the window, or a blur
+	 * followed by a new focus), so an edit made in the old field cannot be stamped with the new
+	 * field's generation.
 	 */
-	uint64 DeferredVirtualKeyboardGeneration = 0;
-	double DeferredVirtualKeyboardShowTime = 0.0;
+	double LastVirtualKeyboardDismissTime = -1.0e9;
 #endif
 	int32 VirtualKeyboardFocusUser = 0;
 

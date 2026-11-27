@@ -105,7 +105,8 @@ void MainCompositePS(
 	// (SlateElementPixelShader.usf:38-50, GammaCorrectionCommon.ush:53-70). The UI RT holds the
 	// ratio-1 encoding, so a non-default display gamma re-applies the curve to the straight
 	// colour and premultiplies again. Ratio 1 (the default) keeps the bytes untouched.
-	FLATTEN if (CompositeGammaRatio != 1.0f)
+	// 0 is an unset parameter (a pass that only copies): treat it like the default ratio.
+	FLATTEN if (CompositeGammaRatio > 0.0f && CompositeGammaRatio != 1.0f)
 	{
 		float3 Straight = UI.rgb / max(UI.a, 1e-6f);
 		UI.rgb = LinearToSrgb(pow(sRGBToLinear(Straight), CompositeGammaRatio)) * UI.a;
