@@ -1,0 +1,149 @@
+# VaCuus on UE 4.27
+
+This branch builds VaCuus against UE 4.27 as well as UE 5.6-5.8. The UE5 build is meant to see the
+upstream code unchanged: every 4.27 difference is behind `UE_VERSION_OLDER_THAN(5, 0, 0)` (C++), behind
+`#if UE_5_0_OR_LATER` (Build.cs), or written in a form both engines accept (listed under "API differences").
+
+Targets: the Win64 editor and game (desktop, PCVR) and Android arm64 / Vulkan (Quest), on the launcher
+UE 4.27 and on an Oculus 4.27 fork.
+
+## What works on 4.27
+
+- RML/RCSS documents laid out by RmlUi 6.3 on the VaCuus UI thread, including SVG and Lottie.
+- World panels (`UVaCuusWorldComponent`): the document is replayed into a render target shown on a quad,
+  with pointer input from a ray. The 4.27 panel material is `/VaCuus/UE4/M_VaCuusWorldPanel`, the same
+  graph as the UE5 preset, authored by `Tools/ue427_author_world_panel_material.py`.
+- Data binding from UPROPERTY structs, model write events (`OnModelWrite`), live reload in the editor.
+
+## What is not built on 4.27
+
+Each of these is compiled out whole on 4.x; UE5 builds them as before.
+
+- **The screen host**: `SVaCuusWidget`, the Slate custom element and `VaCuusSlateView`. They are built on
+  UE5's RDG `ICustomSlateElement` pass. `UVaCuusWidget` (UMG) still exists on 4.27, so Blueprints see one
+  type, but it shows a notice instead of a document. Use a world panel.
+- **Glass** (backdrop blur) and **UE materials inside documents** (the material tier).
+  `VaCuusMaterialDraw.h` gives the recorder and replayer 4.x stand-ins that report the tier disabled.
+- **JavaScript**. The `VaCuusJs` module stays in the descriptor but is empty (`VACUUS_WITH_JS=0` from its
+  Build.cs). Model events from `data-event-*` attributes do not need it.
+- **Cook-time bundle packing** (BLAKE3, cook dependencies, `PreSave`/`OnCookEvent`). Documents are served
+  as loose files; `UVaCuusBundle` and the mount table exist but nothing mounts on 4.27.
+- **The demos and their console commands** (`VaCuusRender.cpp` keeps only the module, plus `VaCuusWorldDemo.cpp`).
+- **The automation test suite**: every file under `Tests/` is wrapped in `#if !UE_VERSION_OLDER_THAN(5, 0, 0)`.
+  The reflected fixture types still compile, because the header tool parses them regardless.
+
+## Behaviour differences on 4.27
+
+- **Texture uploads are always inline**: UE5's async path records a parallel RHI list on a worker. This is
+  the same as upstream's `vacuus.AsyncTextureUploadBytes 0`.
+- **Input pre-processor registration**: there is no PreGame bucket on 4.27, so the world input processor
+  is appended to Slate's single pre-processor list.
+- **`FUtf8String` / `FAnsiString` properties** (UE5 types) are not bound.
+- **The world subsystem's begin-play hook** subscribes to `UWorld::OnWorldBeginPlay` (4.27's
+  `UWorldSubsystem` has no `OnWorldBeginPlay`).
+- **World panels have no mips** on 4.27; `bGenerateMips` is ignored. With `bAutoGenerateMips` the 4.27 render
+  target is created mip- and UAV-capable, and the sink's RDG mip pass over it left mip 0 empty: the panel stayed
+  clear. Without mips it draws. (The mip code is ported, `FGenerateMips` compute on SM5 and raster on mobile; it
+  is just not reached.)
+- **The model layer holds bound structs by plain pointer** (`TVaCuusThreadSafeStrongPtr`). It takes and drops them
+  on the UI thread, and 4.27's `TStrongObjectPtr` is game-thread-only. Native USTRUCTs are never collected; a
+  Blueprint user struct bound as a model must be kept alive by its owner.
+- **The world panel material** `/VaCuus/UE4/M_VaCuusWorldPanel` adds `VaCuusIgnoreExposure` (default 1). It
+  divides the panel's emissive by the scene exposure (`EyeAdaptation`), so UI brightness does not follow auto
+  or fixed exposure. The tonemapper curve still applies, because a material in the world cannot skip it. Set
+  the parameter to 0 for upstream's behaviour, where the panel takes part in scene exposure.
+
+## Fixes that apply to both engines
+
+- **The blank first frame on world panels.** `UpdateRenderTarget` now runs the new target's one-time deferred
+  clear (`FlushDeferredResourceUpdate`) inside the render command that hands the target to the sink, before
+  any frame lands. Otherwise the next scene render could clear the frames the UI thread had already
+  published, and a static document stayed blank. This was reported by CrazySpecOps on 1.1.0, is still
+  present in 1.5.0, and reproduced on 4.27 with `m1_hud.rml`.
+
+## API differences on 4.27
+
+- `FVaCuusJsValue::Number` is C++-only, because UE 4.27 Blueprint has no `double`. Blueprint reads the value
+  through `String`, which `MakeNumber` also fills on 4.x.
+- Reflected object members are raw pointers instead of `TObjectPtr` on both engines (UE5's header tool
+  accepts raw pointers silently by default). Container `IsEmpty()` calls became `Num() == 0`.
+
+## How the differences are expressed
+
+### Build.cs
+
+UBT defines `UE_4_<minor>_OR_LATER` (4.27) and `UE_5_<minor>_OR_LATER` (UE5) for rules files.
+Constraints of UBT 4.27:
+
+- rules compile as C# 5: no `$"..."` interpolation (use `string.Format`);
+- no `CppCompileWarningSettings`, `bWarningsAsErrors` or `CStandard`; the warning switches are
+  `bEnableUndefinedIdentifierWarnings` and `ShadowVariableWarningLevel`;
+- C++17 is the newest standard (`CppStandardVersion.Latest` is also C++17 on Android), and modules default
+  to C++14, so every VaCuus module sets C++17 on 4.x;
+- `FileReference` lives in `Tools.DotNETCommon` (UE5: `EpicGames.Core`);
+- a module's `Internal/` folder is not on dependents' include paths (VaCuus adds it);
+- `VaCuusRender` turns `bEnforceIWYU` off, because its compiled-out files put the version header ahead of
+  their own header.
+
+Android on 4.27 uses NDK r21 (clang 9) and compiles `.c` files as gnu11. Clang 9 has no `deprecated-copy`
+warning group, so the vector relays also ignore `-Wunknown-warning-option` (`VaCuusRml/gen_relays.sh`).
+
+### Reflected declarations (UnrealHeaderTool)
+
+The two header tools differ:
+
+- **UHT 4.27** pre-scans each reflected header. A `#if` it cannot evaluate (anything except `0`, `1`, `CPP`,
+  `!CPP`, `WITH_EDITOR`, `WITH_EDITORONLY_DATA`, `WITH_HOT_RELOAD`) has its whole block stripped, at file
+  scope and inside types, so the parser never sees it. But a line inside such a block that **starts** with
+  `UPROPERTY`, `UFUNCTION`, `USTRUCT`, `UCLASS`, `UENUM`, `UINTERFACE` or `UDELEGATE` is an error.
+- **UE5's UHT** evaluates `UE_VERSION_OLDER_THAN` / `UE_VERSION_NEWER_THAN` itself.
+
+So a reflected member that exists only on UE5 is written like this; `public:` keeps the line from starting
+with the macro (use the access level of the surrounding section):
+
+```cpp
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
+	public: UPROPERTY(EditAnywhere, Category = "Test")
+	FUtf8String Utf8Note;
+#endif
+```
+
+A reflected member that must exist on 4.27 cannot be version-gated. Write it in a form both header tools
+accept instead (for example a raw object pointer instead of `TObjectPtr`).
+
+### C++ seams
+
+- `Source/VaCuus/Public/VaCuusLegacyEngineCompat.h` is included from `VaCuusDefines.h` and is empty on UE5
+  except for `VaCuusGetElementSize`. On 4.x it gives the UE5 names the plugin uses as plain C++:
+  - `FVector2f`, `FVector3f`, `FVector4f` and `FMatrix44f`, aliasing 4.27's single-precision types;
+  - `TObjectPtr`, `FTSTicker` (over `FTicker`) and `UE::Tasks` (over the task graph);
+  - `TSpscQueue` / `TMpscQueue` (over `TQueue`) and `FXxHash64Builder` (a stand-in stream hash over CityHash,
+    used only for the frame-change check);
+  - `EAllowShrinking`, `UE_JOIN`, `UE_SMALL_NUMBER`, `UE_PI`, `UE_SOURCE_LOCATION` and
+    `UE_INLINE_GENERATED_CPP_BY_NAME`.
+- `Source/VaCuusRender/Public/VaCuusLegacyRHICompat.h` has the replay path's RHI helpers, with one
+  signature on both engines:
+  - an `FRHITextureCreateDesc` builder for 4.x, plus `CreateTexture`;
+  - vertex and index buffers from arrays, as distinct 4.27 types;
+  - `GetTextureDesc`, `GetSizeXY`, `CalcTexturePlatformSize` and the `VaCuusTexCreate` flag names.
+
+  Shader parameters use 4.27's `SetShaderParameters(RHICmdList, Shader, ShaderRHI, Params)`; the stencil
+  reference is set after the PSO.
+- Patches to the vendored RmlUi, all engine-agnostic:
+  - `TransformPrimitive.h` suppresses MSVC C4582/C4583 around its union (4.27 makes them errors);
+  - `DataModelHandle.h` and `DataVariable.h` compare pointers with `!= nullptr` (C4800);
+  - the `FontGlyph` member-count guard in `FontFaceHandleDefault.cpp` is C++20-only.
+
+## Verification on 4.27
+
+- 2026-11-27, Win64 editor (launcher UE 4.27.2, MSVC 14.44): all five modules build, 0 errors, 0 warnings.
+- 2026-11-27, Android arm64 game target (Oculus 4.27 fork, NDK r21e): builds, 0 errors, 1 warning
+  (rlottie's miniz file I/O notice).
+- 2026-11-27, Win64 game (`-game -RenderOffscreen`, launcher 4.27). A world panel shows `m1_hud.rml` (images,
+  transforms, clip masks: 100 draws per frame).
+- 2026-11-27, Win64 game, interaction test. A test document has a button bound to a model:
+  - a ray from the camera is converted to panel pixels and sent as `MouseMove`/`MouseButton` through
+    `UVaCuusView::SendInput`;
+  - two clicks arrive as `OnModelWrite` (`ButtonRequest = 'press'`), the game updates the model, and the
+    panel redraws `Clicks: 2` with the button in its hover state.
+- Pending: PCVR, a Quest device run, and a UE5 regression build.
