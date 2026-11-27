@@ -17,6 +17,12 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionPixelDepth.h"
+#include "Materials/MaterialExpressionVertexInterpolator.h"
+#include "Materials/MaterialExpressionWorldPosition.h"
+#endif
 #include "Misc/ScopeExit.h"
 #include "RHICommandList.h"
 #include "RHIGPUReadback.h"
@@ -86,9 +92,9 @@ static void CompileProbeMaterial(UMaterial* Material)
 }
 
 /** Emissive = TexCoord[Slot] * Scale on a transient MD_UI Opaque material, compiled synchronously. */
-static UMaterial* MakeProbeMaterial(int32 Slot = 3, float ScaleBy = 1.0f / 256.0f)
+static UMaterial* MakeProbeMaterial(int32 Slot = 3, float ScaleBy = 1.0f / 256.0f, UClass* MaterialClass = UMaterial::StaticClass())
 {
-	UMaterial* Material = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
+	UMaterial* Material = NewObject<UMaterial>(GetTransientPackage(), MaterialClass, NAME_None, RF_Transient);
 	Material->MaterialDomain = EMaterialDomain::MD_UI;
 	Material->BlendMode = BLEND_Opaque;
 
@@ -186,7 +192,11 @@ struct FOwnMesh
 
 static bool RenderProbe(uint64 StableId, const TCHAR* Key, TArray<FColor>& OutPixels, bool& bOutDrawn, bool& bOutRead,
 	const FColor& VertexColour = FColor(255, 255, 255, 255), const FClearValueBinding& ClearValue = FClearValueBinding::Black,
-	const TOptional<FOwnMesh>& OwnMesh = {})
+	const TOptional<FOwnMesh>& OwnMesh = {}
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	, const TOptional<FVaCuusShaderDesc>& SecondDraw = {}
+#endif
+)
 {
 	bool bDrawn = false;
 	bool bRead = false;
@@ -205,7 +215,11 @@ static bool RenderProbe(uint64 StableId, const TCHAR* Key, TArray<FColor>& OutPi
 	}
 
 	ENQUEUE_RENDER_COMMAND(VaCuusMaterialSlotProbe)
-	([Desc, VertexColour, ClearValue, OwnMesh, &OutPixels, &bDrawn, &bRead](FRHICommandListImmediate& RHICmdList)
+	([Desc, VertexColour, ClearValue, OwnMesh, &OutPixels, &bDrawn, &bRead
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		, SecondDraw
+#endif
+	](FRHICommandListImmediate& RHICmdList)
 		{
 			const FIntPoint Extent = GBox;
 			const FRHITextureCreateDesc RTDesc = FRHITextureCreateDesc::Create2D(TEXT("VaCuusMaterialSlotRT"), Extent, PF_B8G8R8A8)
@@ -241,9 +255,32 @@ static bool RenderProbe(uint64 StableId, const TCHAR* Key, TArray<FColor>& OutPi
 				// clip mask in this document) — the PSO, the view UB and the parameters are
 				// all DrawMaterial's own.
 				VaCuusMaterialDraw::FPassState PassState;
+				bool bLoggedUnresolved = false;
+				const FMatrix44f Projection = VaCuusReplay::MakePixelToClipMatrix(Extent);
+				FRHIDepthStencilState* DepthStencil = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+				if (SecondDraw.IsSet())
+				{
+					RHICmdList.SetScissorRect(true, 0, 0, Extent.X / 2, Extent.Y);
+				}
+#endif
 				bDrawn = VaCuusMaterialDraw::DrawMaterial_RenderThread(RHICmdList, PassState, Extent,
-					VaCuusReplay::MakePixelToClipMatrix(Extent), Desc, VB, IB, Vertices.Num(), Indices.Num(),
-					TStaticDepthStencilState<false, CF_Always>::GetRHI(), 0);
+					Projection, Desc, VB, IB, Vertices.Num(), Indices.Num(), DepthStencil, 0, bLoggedUnresolved);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+				if (SecondDraw.IsSet())
+				{
+					if (bDrawn)
+					{
+						// D3D11 editor shader maps create separate RHI objects. Use the first draw's
+						// identical PS handle for both draws, as the cooked shader library does.
+						PassState.SharedPixelShaderForTest = PassState.BoundMaterialPS;
+						RHICmdList.SetScissorRect(true, Extent.X / 2, 0, Extent.X, Extent.Y);
+						bDrawn = VaCuusMaterialDraw::DrawMaterial_RenderThread(RHICmdList, PassState, Extent,
+							Projection, *SecondDraw, VB, IB, Vertices.Num(), Indices.Num(), DepthStencil, 0, bLoggedUnresolved);
+					}
+					RHICmdList.SetScissorRect(false, 0, 0, 0, 0);
+				}
+#endif
 			}
 			RHICmdList.EndRenderPass();
 			RHICmdList.Transition(FRHITransitionInfo(Target, ERHIAccess::RTV, ERHIAccess::CopySrc));
@@ -905,5 +942,278 @@ bool FVaCuusMaterialBoxRoundedSlotsTest::RunTest(const FString& Parameters)
 	ExpectUV(*this, Pixels, FIntPoint(128, 64), 0.5f, 0.5f);
 	return true;
 }
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+namespace VaCuusMaterialSlotTest
+{
+template <typename Expression>
+static Expression* AddExpression(UMaterial* Material)
+{
+	Expression* Node = NewObject<Expression>(Material);
+	Node->Material = Material;
+	Material->Expressions.Add(Node);
+	return Node;
+}
+
+static UMaterial* MakeLegacyUIProbe()
+{
+	UMaterial* Material = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
+	Material->MaterialDomain = MD_UI;
+	Material->BlendMode = BLEND_Opaque;
+	return Material;
+}
+
+static void ConnectCustomInput(UMaterialExpressionCustom* Custom, FName Name, UMaterialExpression* Node)
+{
+	FCustomInput& Input = Custom->Inputs.AddDefaulted_GetRef();
+	Input.InputName = Name;
+	Input.Input.Connect(0, Node);
+}
+
+static UMaterial* MakeVertexStageProbe(bool bSwapUV)
+{
+	UMaterial* Material = MakeLegacyUIProbe();
+	Material->NumCustomizedUVs = 1;
+	UMaterialExpressionTextureCoordinate* UV = AddExpression<UMaterialExpressionTextureCoordinate>(Material);
+	UMaterialExpressionCustom* VertexUV = AddExpression<UMaterialExpressionCustom>(Material);
+	VertexUV->OutputType = CMOT_Float2;
+	VertexUV->Code = bSwapUV ? TEXT("return UV.yx;") : TEXT("return UV.xy;");
+	ConnectCustomInput(VertexUV, TEXT("UV"), UV);
+	Material->CustomizedUVs[0].Connect(0, VertexUV);
+	Material->EmissiveColor.Connect(0, UV);
+	CompileProbeMaterial(Material);
+	return Material;
+}
+} // namespace VaCuusMaterialSlotTest
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusMaterialCompletePairlessMapTest, "VaCuus.Render.Decorator.MaterialCompletePairlessMap",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVaCuusMaterialCompletePairlessMapTest::RunTest(const FString& Parameters)
+{
+	using namespace VaCuusMaterialSlotTest;
+	if (GUsingNullRHI)
+	{
+		AddInfo(TEXT("Skipped: the preview material needs a real shader map"));
+		return true;
+	}
+
+	// The editor already loads UnrealEd. Look up its actual preview class without
+	// adding an UnrealEd dependency to VaCuusRender (PreviewMaterial.cpp:62,90).
+	UClass* PreviewClass = LoadClass<UMaterial>(nullptr, TEXT("/Script/UnrealEd.PreviewMaterial"));
+	if (!TestNotNull(TEXT("the editor's preview material class is loaded"), PreviewClass))
+	{
+		return false;
+	}
+	TStrongObjectPtr<UMaterial> Preview(MakeProbeMaterial(0, 1.0f, PreviewClass));
+	const FMaterialResource* Resource = Preview->GetMaterialResource(GMaxRHIFeatureLevel);
+	if (!TestNotNull(TEXT("the preview has a material resource"), Resource))
+	{
+		return false;
+	}
+
+	bool bComplete = false;
+	bool bHasVS = false;
+	bool bHasPS = false;
+	ENQUEUE_RENDER_COMMAND(VaCuusCheckCompletePreviewMap)(
+		[Resource, &bComplete, &bHasVS, &bHasPS](FRHICommandListImmediate&)
+		{
+			if (const FMaterialShaderMap* Map = Resource->GetRenderingThreadShaderMap())
+			{
+				bComplete = Resource->IsRenderingThreadShaderMapComplete();
+				bHasVS = Map->GetShader<FVaCuusMaterialVS>().IsValid();
+				bHasPS = Map->GetShader<FVaCuusMaterialPS>().IsValid();
+			}
+		});
+	FlushRenderingCommands();
+	if (!TestTrue(TEXT("the preview has a complete render shader map"), bComplete) ||
+		!TestFalse(TEXT("the complete map omits the plugin VS"), bHasVS) ||
+		!TestFalse(TEXT("the complete map omits the plugin PS"), bHasPS))
+	{
+		return false;
+	}
+
+	static const TCHAR* Key = TEXT("complete-pairless-probe");
+	TStrongObjectPtr<UVaCuusStyleSet> StyleSet(NewObject<UVaCuusStyleSet>(GetTransientPackage()));
+	StyleSet->Materials.Add(Key, Preview.Get());
+	ON_SCOPE_EXIT
+	{
+		FVaCuusStyleRegistry::UnregisterStyleSet(StyleSet.Get());
+		FlushRenderingCommands();
+		FVaCuusStyleRegistry::TickDeferredReleases_GameThread();
+	};
+	if (!TestEqual(TEXT("the UI preview registers"), FVaCuusStyleRegistry::RegisterStyleSet(StyleSet.Get()), 1))
+	{
+		return false;
+	}
+	// Registration pre-warms this map on the render thread, where the old lookup asserted.
+	FlushRenderingCommands();
+	const uint64* Id = FVaCuusStyleRegistry::GetSnapshot_GameThread()->KeyToId.Find(Key);
+	if (!TestNotNull(TEXT("registration publishes the preview ID"), Id))
+	{
+		return false;
+	}
+
+	const int64 Misses = VaCuusMaterialDraw::GetShaderMissCount();
+	TArray<FColor> Pixels;
+	bool bDrawn = false, bRead = false;
+	RenderProbe(*Id, Key, Pixels, bDrawn, bRead);
+	TestFalse(TEXT("a pair-less complete map skips the draw"), bDrawn);
+	TestTrue(TEXT("the skipped draw leaves the target readable"), bRead);
+	TestTrue(TEXT("the draw records a shader miss"), VaCuusMaterialDraw::GetShaderMissCount() > Misses);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusMaterialConsecutiveStagesTest, "VaCuus.Render.Decorator.MaterialConsecutiveStages",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVaCuusMaterialConsecutiveStagesTest::RunTest(const FString& Parameters)
+{
+	using namespace VaCuusMaterialSlotTest;
+	if (GUsingNullRHI)
+	{
+		AddInfo(TEXT("Skipped: consecutive shader stages need a real RHI readback"));
+		return true;
+	}
+
+	static const TCHAR* FirstKey = TEXT("vertex-stage-uv");
+	static const TCHAR* SecondKey = TEXT("vertex-stage-vu");
+	TStrongObjectPtr<UMaterial> First(MakeVertexStageProbe(false));
+	TStrongObjectPtr<UMaterial> Second(MakeVertexStageProbe(true));
+	TStrongObjectPtr<UVaCuusStyleSet> StyleSet(NewObject<UVaCuusStyleSet>(GetTransientPackage()));
+	StyleSet->Materials.Add(FirstKey, First.Get());
+	StyleSet->Materials.Add(SecondKey, Second.Get());
+	ON_SCOPE_EXIT
+	{
+		FVaCuusStyleRegistry::UnregisterStyleSet(StyleSet.Get());
+		FlushRenderingCommands();
+		FVaCuusStyleRegistry::TickDeferredReleases_GameThread();
+	};
+	if (!TestEqual(TEXT("both vertex-stage probes register"), FVaCuusStyleRegistry::RegisterStyleSet(StyleSet.Get()), 2))
+	{
+		return false;
+	}
+	const auto Snapshot = FVaCuusStyleRegistry::GetSnapshot_GameThread();
+	const uint64* FirstId = Snapshot->KeyToId.Find(FirstKey);
+	const uint64* SecondId = Snapshot->KeyToId.Find(SecondKey);
+	if (!TestNotNull(TEXT("the first probe ID is published"), FirstId) ||
+		!TestNotNull(TEXT("the second probe ID is published"), SecondId))
+	{
+		return false;
+	}
+	FlushRenderingCommands();
+
+	FVaCuusShaderDesc SecondDraw;
+	SecondDraw.Kind = EVaCuusShaderKind::Material;
+	SecondDraw.MaterialId = *SecondId;
+	SecondDraw.BuiltinKey = SecondKey;
+	SecondDraw.Dimensions = FVector2f(float(GBox.X), float(GBox.Y));
+
+	TArray<FColor> Pixels;
+	bool bDrawn = false, bRead = false;
+	if (!TestTrue(TEXT("both materials draw consecutively using one PS and one pass state"),
+		RenderProbe(*FirstId, FirstKey, Pixels, bDrawn, bRead, FColor::White, FClearValueBinding::Black, {}, SecondDraw)))
+	{
+		return false;
+	}
+	ExpectUV(*this, Pixels, FIntPoint(16, 64), 16.5f / GBox.X, 64.5f / GBox.Y);
+	ExpectUV(*this, Pixels, FIntPoint(240, 16), 16.5f / GBox.Y, 240.5f / GBox.X);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusMaterialViewProjectionTest, "VaCuus.Render.Decorator.MaterialViewProjection",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVaCuusMaterialViewProjectionTest::RunTest(const FString& Parameters)
+{
+	using namespace VaCuusMaterialSlotTest;
+	if (GUsingNullRHI)
+	{
+		AddInfo(TEXT("Skipped: synthetic view projection needs a real RHI readback"));
+		return true;
+	}
+
+	UMaterial* Probe = MakeLegacyUIProbe();
+	UMaterialExpressionCustom* Fill = AddExpression<UMaterialExpressionCustom>(Probe);
+	Fill->OutputType = CMOT_Float3;
+	Fill->Code = TEXT("return float3(Position.xy / float2(256.0, 128.0), saturate(0.25 + Depth * 0.01));");
+	ConnectCustomInput(Fill, TEXT("Position"), AddExpression<UMaterialExpressionWorldPosition>(Probe));
+	ConnectCustomInput(Fill, TEXT("Depth"), AddExpression<UMaterialExpressionPixelDepth>(Probe));
+	Probe->EmissiveColor.Connect(0, Fill);
+	CompileProbeMaterial(Probe);
+
+	TArray<FColor> Pixels;
+	if (!RenderMaterialBox(*this, VaCuusMaterialBox::FParams(), Pixels, Probe))
+	{
+		return false;
+	}
+	const int32 ExpectedBlue = FLinearColor(0.f, 0.f, 0.25f).ToFColor(true).B;
+	for (const FIntPoint P : {FIntPoint(16, 24), FIntPoint(128, 64), FIntPoint(240, 104)})
+	{
+		ExpectUV(*this, Pixels, P, (P.X + 0.5f) / GBox.X, (P.Y + 0.5f) / GBox.Y);
+		TestTrue(TEXT("PixelDepth reconstructs the UI plane at world Z = 0"),
+			FMath::Abs(int32(Pixels[P.Y * GBox.X + P.X].B) - ExpectedBlue) <= 3);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusMaterialVertexInterpolatorTest, "VaCuus.Render.Decorator.MaterialVertexInterpolator",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVaCuusMaterialVertexInterpolatorTest::RunTest(const FString& Parameters)
+{
+	using namespace VaCuusMaterialSlotTest;
+	if (GUsingNullRHI)
+	{
+		AddInfo(TEXT("Skipped: packed vertex interpolators need a real RHI readback"));
+		return true;
+	}
+
+	for (bool bReadSlateSlot : {false, true})
+	{
+		UMaterial* Probe = MakeLegacyUIProbe();
+		UMaterialExpressionTextureCoordinate* UV = AddExpression<UMaterialExpressionTextureCoordinate>(Probe);
+		UMaterialExpressionVertexInterpolator* Interpolator = AddExpression<UMaterialExpressionVertexInterpolator>(Probe);
+		Interpolator->Input.Connect(0, UV);
+		if (bReadSlateSlot)
+		{
+			// The translator puts the interpolator in the hole at index 0. An ordinary
+			// pixel read of Slate slot 1 must still see UV, even though raw slot 1 is tiling.
+			UMaterialExpressionTextureCoordinate* SlateUV = AddExpression<UMaterialExpressionTextureCoordinate>(Probe);
+			SlateUV->CoordinateIndex = 1;
+			UMaterialExpressionCustom* Fill = AddExpression<UMaterialExpressionCustom>(Probe);
+			Fill->OutputType = CMOT_Float3;
+			Fill->Code = TEXT("return float3(CustomUV, SlateUV.x);");
+			ConnectCustomInput(Fill, TEXT("CustomUV"), Interpolator);
+			ConnectCustomInput(Fill, TEXT("SlateUV"), SlateUV);
+			Probe->EmissiveColor.Connect(0, Fill);
+		}
+		else
+		{
+			Probe->EmissiveColor.Connect(0, Interpolator);
+		}
+		CompileProbeMaterial(Probe);
+
+		TArray<FColor> Pixels;
+		if (!RenderMaterialBox(*this, VaCuusMaterialBox::FParams(), Pixels, Probe))
+		{
+			return false;
+		}
+		for (const FIntPoint P : {FIntPoint(16, 24), FIntPoint(128, 64), FIntPoint(240, 104)})
+		{
+			const float U = (P.X + 0.5f) / GBox.X;
+			const float V = (P.Y + 0.5f) / GBox.Y;
+			ExpectUV(*this, Pixels, P, U, V);
+			if (bReadSlateSlot)
+			{
+				const int32 ExpectedBlue = FLinearColor(0.f, 0.f, U).ToFColor(true).B;
+				TestTrue(TEXT("the neighboring Slate slot retains its UV ramp"),
+					FMath::Abs(int32(Pixels[P.Y * GBox.X + P.X].B) - ExpectedBlue) <= 3);
+			}
+		}
+	}
+	return true;
+}
+#endif // UE_VERSION_OLDER_THAN(5, 0, 0)
 
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

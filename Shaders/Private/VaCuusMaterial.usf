@@ -187,7 +187,32 @@ void MainVS(
 	EvaluateVertexMaterialAttributes(VertexParameters);
 #endif
 	float2 CustomizedUVs[NUM_TEX_COORD_INTERPOLATORS];
+#if VACUUS_LEGACY_MATERIAL && NUM_CUSTOM_VERTEX_INTERPOLATORS
+	UNROLL
+	for (int CoordinateIndex = 0; CoordinateIndex < NUM_TEX_COORD_INTERPOLATORS; CoordinateIndex++)
+	{
+		CustomizedUVs[CoordinateIndex] = float2(0.0f, 0.0f);
+	}
+#endif
 	GetMaterialCustomizedUVs(VertexParameters, CustomizedUVs);
+#if VACUUS_LEGACY_MATERIAL && NUM_CUSTOM_VERTEX_INTERPOLATORS
+#if !NUM_CUSTOMIZED_UVS
+	// 4.27 can pack a custom interpolator into a hole below NUM_MATERIAL_TEXCOORDS
+	// (HLSLMaterialTranslator.cpp:1452). Fill ordinary Slate slots before those
+	// writes, then let the PS copy the resulting packed coordinates verbatim.
+	const float2 SlateSlots[8] =
+	{
+		VertexSlots[0] * VertexSlots[1], VertexSlots[0], VertexSlots[1], VertexSlots[3],
+		VertexSlots[4], VertexSlots[5], VertexSlots[6], VertexSlots[7]
+	};
+	UNROLL
+	for (int CoordinateIndex = 0; CoordinateIndex < NUM_TEX_COORD_INTERPOLATORS; CoordinateIndex++)
+	{
+		CustomizedUVs[CoordinateIndex] = SlateSlots[CoordinateIndex];
+	}
+#endif
+	GetCustomInterpolators(VertexParameters, CustomizedUVs);
+#endif
 	VACUUS_UV0(Out) = CustomizedUVs[0];
 #if NUM_TEX_COORD_INTERPOLATORS > 1
 	VACUUS_UV1(Out) = CustomizedUVs[1];
@@ -239,7 +264,7 @@ void MainPS(
 	// to the pixel grid divides by it, and dividing by 0..1 instead of by tens of pixels
 	// sends every sample somewhere else — the defect PR #1 fixed. The probes that see both
 	// tables are VaCuus.Render.Decorator.MaterialPixelSizeSlot and .MaterialCustomizedUVs.
-#if NUM_MATERIAL_TEXCOORDS
+#if NUM_MATERIAL_TEXCOORDS || (VACUUS_LEGACY_MATERIAL && NUM_CUSTOM_VERTEX_INTERPOLATORS)
 	float2 UVs[8];
 	UNROLL
 	for (int ZeroIndex = 0; ZeroIndex < 8; ZeroIndex++)
@@ -263,7 +288,13 @@ void MainPS(
 	UVs[7] = VACUUS_UV7(In);
 #endif
 
-#if NUM_CUSTOMIZED_UVS
+#if VACUUS_LEGACY_MATERIAL && NUM_CUSTOM_VERTEX_INTERPOLATORS
+	UNROLL
+	for (int CoordinateIndex = 0; CoordinateIndex < NUM_TEX_COORD_INTERPOLATORS; CoordinateIndex++)
+	{
+		MaterialParameters.TexCoords[CoordinateIndex] = UVs[CoordinateIndex];
+	}
+#elif NUM_CUSTOMIZED_UVS
 	UNROLL
 	for (int CoordinateIndex = 0; CoordinateIndex < NUM_MATERIAL_TEXCOORDS; CoordinateIndex++)
 	{
@@ -287,7 +318,7 @@ void MainPS(
 		MaterialParameters.TexCoords[CoordinateIndex] = Slots[CoordinateIndex];
 	}
 #endif
-#endif // NUM_MATERIAL_TEXCOORDS
+#endif // material texture coordinates or custom interpolators
 	MaterialParameters.VertexColor = In.Color;
 
 	// The 4-arg CalcMaterialParameters, not the Post variant: our SvPosition IS the view

@@ -9,7 +9,6 @@
 #include "VaCuusUIShaders.h"
 
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-#include "Misc/App.h"
 #include "RenderUtils.h"
 #else
 #include "GameTime.h"
@@ -73,8 +72,6 @@ namespace VaCuusMaterialDraw
 static std::atomic<int64> GDrawCount{0};		 // render thread writes, anyone reads
 static std::atomic<int64> GShaderMissCount{0};	 // render thread writes, anyone reads
 static std::atomic<int64> GUnresolvedCount{0};	 // render thread writes, anyone reads
-static TSet<uint64> GLoggedUnresolvedIds;		 // render thread only, latch
-static bool bLoggedShaderMissThisPass = false;	 // render thread only, reset per pass by the UB build
 
 bool IsEnabled()
 {
@@ -104,18 +101,17 @@ int64 GetUnresolvedCount()
 /**
  * The synthetic view UB — Slate's own recipe for drawing UI materials outside any scene
  * (SlateRHIRenderingPolicy.cpp:706-756), reproduced: ortho FViewMatrices whose
- * "projection" is the very pixel->clip matrix the pass draws with, the RT-sized view
- * rect, SetupCommonViewUniformBufferParameters over game show flags, then the two
+ * projection matches the replay pass in XY, with an invertible Z range on UE 4.27.
+ * Use the RT-sized view rect, game show flags and the two
  * patches Slate applies on top (noise textures; BufferToSceneTextureScale positive).
  * ONE UB per replay pass with material draws — built lazily by the first such draw.
  */
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 static void CreateMaterialView(FPassState& PassState, FIntPoint RTSize, const FMatrix44f& Projection)
 {
-	const float Time = float(FPlatformTime::Seconds() - GStartTime);
 	const FEngineShowFlags ShowFlags(ESFIM_Game);
 	FSceneViewFamily::ConstructionValues FamilyValues(nullptr, nullptr, ShowFlags);
-	FamilyValues.SetWorldTimes(Time, FApp::GetDeltaTime(), Time);
+	FamilyValues.SetWorldTimes(PassState.AppTime.WorldTime, PassState.AppTime.DeltaTime, PassState.AppTime.RealTime);
 	PassState.ViewFamily = MakeUnique<FSceneViewFamilyContext>(FamilyValues);
 
 	const FIntRect ViewRect(FIntPoint::ZeroValue, RTSize);
@@ -125,6 +121,10 @@ static void CreateMaterialView(FPassState& PassState, FIntPoint RTSize, const FM
 	Options.ViewOrigin = FVector::ZeroVector;
 	Options.ViewRotationMatrix = FMatrix::Identity;
 	Options.ProjectionMatrix = Projection;
+	// The raster projection pins z at 0.5. For the view, Slate's reversed-Z range of
+	// [-100, 100] keeps the same UI plane at 0.5 while allowing SceneView.cpp:487
+	// to reconstruct finite depth and MaterialTemplate.ush:2677 to reconstruct position.
+	Options.ProjectionMatrix.M[2][2] = -1.0f / 200.0f;
 	Options.BackgroundColor = FLinearColor::Black;
 	Options.OverlayColor = FLinearColor::White;
 	FSceneView* View = new FSceneView(Options);
@@ -202,29 +202,50 @@ static const FMaterial* WalkForShaders(FRHICommandListBase& RHICmdList, const FM
 	{
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 		const FMaterial* Candidate = Proxy->GetMaterialNoFallback(GMaxRHIFeatureLevel);
+		const FMaterialShaderMap* ShaderMap = Candidate && Candidate->GetMaterialDomain() == MD_UI
+			? Candidate->GetRenderingThreadShaderMap() : nullptr;
+		if (ShaderMap)
+		{
+			if (Candidate->IsRenderingThreadShaderMapComplete())
+			{
+				// Complete means all eligible stages are present. A preview resource may
+				// exclude this pair and TryGetShaders would assert (MaterialShared.cpp:2584).
+				OutVS = ShaderMap->GetShader<FVaCuusMaterialVS>();
+				OutPS = ShaderMap->GetShader<FVaCuusMaterialPS>();
+			}
+			else if (Candidate->ShouldCacheShaders(ShaderTypes, nullptr))
+			{
+				// Eligible incomplete maps can submit deferred compile jobs here.
+				FMaterialShaders Shaders;
+				if (Candidate->TryGetShaders(ShaderTypes, nullptr, Shaders))
+				{
+					Shaders.TryGetShader(SF_Vertex, OutVS);
+					Shaders.TryGetShader(SF_Pixel, OutPS);
+				}
+			}
+			if (OutVS.IsValid() && OutPS.IsValid())
+			{
+				Proxy->UpdateUniformExpressionCacheIfNeeded(GMaxRHIFeatureLevel);
+				InOutProxy = Proxy;
+				return Candidate;
+			}
+			OutVS.Reset();
+			OutPS.Reset();
+		}
 #else
 		const FMaterial* Candidate = Proxy->UpdateUniformExpressionCacheIfNeeded(RHICmdList, GMaxRHIFeatureLevel);
-#endif
 		FMaterialShaders Shaders;
-#if UE_VERSION_OLDER_THAN(5, 0, 0)
-		// TryGetShaders starts deferred compile jobs. Never ask 4.27 for this pair
-		// on the surface fallback, whose completed map cannot contain it.
-		if (Candidate && Candidate->GetMaterialDomain() == MD_UI && Candidate->TryGetShaders(ShaderTypes, nullptr, Shaders))
-#else
 		if (Candidate && Candidate->TryGetShaders(ShaderTypes, nullptr, Shaders))
-#endif
 		{
 			Shaders.TryGetShader(SF_Vertex, OutVS);
 			Shaders.TryGetShader(SF_Pixel, OutPS);
 			if (OutVS.IsValid() && OutPS.IsValid())
 			{
-#if UE_VERSION_OLDER_THAN(5, 0, 0)
-				Proxy->UpdateUniformExpressionCacheIfNeeded(GMaxRHIFeatureLevel);
-#endif
 				InOutProxy = Proxy;
 				return Candidate;
 			}
 		}
+#endif
 		Proxy = Proxy->GetFallback(GMaxRHIFeatureLevel);
 	}
 
@@ -234,7 +255,7 @@ static const FMaterial* WalkForShaders(FRHICommandListBase& RHICmdList, const FM
 bool DrawMaterial_RenderThread(FRHICommandList& RHICmdList, FPassState& PassState, FIntPoint RTSize,
 	const FMatrix44f& DrawMatrix, const FVaCuusShaderDesc& Desc,
 	VaCuusRHI::FVertexBuffer* VertexBuffer, VaCuusRHI::FIndexBuffer* IndexBuffer, int32 NumVertices, int32 NumIndices,
-	FRHIDepthStencilState* DepthStencilState, uint32 StencilRef)
+	FRHIDepthStencilState* DepthStencilState, uint32 StencilRef, bool& bLoggedUnresolved)
 {
 	check(IsInRenderingThread());
 
@@ -246,13 +267,12 @@ bool DrawMaterial_RenderThread(FRHICommandList& RHICmdList, FPassState& PassStat
 	{
 		// The unregistered-under-a-live-draw refusal the registry documents: the mirror
 		// dropped the id before the game-side root could drop the material, so this can
-		// only ever be an absent entry, never a dangling proxy. Latched per id — a
-		// forced-republishing view would otherwise repeat it every frame.
+		// only ever be an absent entry, never a dangling proxy. The live replay
+		// shader owns the warning latch and retires it with the handle.
 		GUnresolvedCount.fetch_add(1, std::memory_order_relaxed);
-		bool bAlreadyLogged = false;
-		GLoggedUnresolvedIds.Add(StableId, &bAlreadyLogged);
-		if (!bAlreadyLogged)
+		if (!bLoggedUnresolved)
 		{
+			bLoggedUnresolved = true;
 			UE_LOG(LogVaCuus, Warning,
 				TEXT("DrawShader: style key '%s' (id %llu) is no longer registered — the decorator draws nothing. ")
 				TEXT("Live documents keep their compiled keys until they restyle or reload"),
@@ -265,15 +285,12 @@ bool DrawMaterial_RenderThread(FRHICommandList& RHICmdList, FPassState& PassStat
 	if (!PassState.View)
 	{
 		CreateMaterialView(PassState, RTSize, VaCuusReplay::MakePixelToClipMatrix(RTSize));
-		bLoggedShaderMissThisPass = false;
 	}
 #else
 	if (!PassState.ViewUB.IsValid())
 	{
-		// First material draw of this pass: build the pass's one view UB, and reset the
-		// per-pass shader-miss latch with it (the two have the same lifetime).
+		// First material draw of this pass: build the pass's one view UB.
 		PassState.ViewUB = CreateViewUniformBuffer(RTSize, VaCuusReplay::MakePixelToClipMatrix(RTSize));
-		bLoggedShaderMissThisPass = false;
 	}
 
 #endif
@@ -288,12 +305,11 @@ bool DrawMaterial_RenderThread(FRHICommandList& RHICmdList, FPassState& PassStat
 		// does naturally once the shader map lands. The registration-time pre-warm
 		// exists to make this window end before the first draw.
 		GShaderMissCount.fetch_add(1, std::memory_order_relaxed);
-		if (!bLoggedShaderMissThisPass)
+		if (!PassState.bLoggedShaderMiss)
 		{
-			bLoggedShaderMissThisPass = true;
+			PassState.bLoggedShaderMiss = true;
 			UE_LOG(LogVaCuus, Verbose,
-				TEXT("DrawShader: no FVaCuusMaterialVS/PS pair down the proxy chain for '%s' yet (shader map still ")
-				TEXT("compiling?) — draw skipped this pass"),
+				TEXT("DrawShader: no FVaCuusMaterialVS/PS pair down the proxy chain for '%s' — draw skipped this pass"),
 				*Key);
 		}
 		return false;
@@ -306,9 +322,25 @@ bool DrawMaterial_RenderThread(FRHICommandList& RHICmdList, FPassState& PassStat
 	// material shader map, cached by the engine's PSO cache like any other. N
 	// consecutive draws with one material bind once (the PassState memo); the caller
 	// invalidates ITS pipeline memo after us (EBoundPS::Material in ReplayCommands).
-	if (PassState.BoundMaterialPS != PixelShader.GetPixelShader() || PassState.BoundDepthStencil != DepthStencilState)
+	FRHIVertexShader* VertexShaderRHI = VertexShader.GetVertexShader();
+	FRHIPixelShader* PixelShaderRHI = PixelShader.GetPixelShader();
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR && UE_VERSION_OLDER_THAN(5, 0, 0)
+	if (PassState.SharedPixelShaderForTest)
 	{
-		PassState.BoundMaterialPS = PixelShader.GetPixelShader();
+		if (!ensureMsgf(PassState.SharedPixelShaderForTest->GetHash() == PixelShaderRHI->GetHash(),
+			TEXT("The consecutive-stage test must supply identical pixel shader code")))
+		{
+			return false;
+		}
+		PixelShaderRHI = PassState.SharedPixelShaderForTest;
+	}
+#endif
+	// Cooked shader libraries deduplicate stages independently (ShaderCodeLibrary.cpp:948,1065).
+	if (PassState.BoundMaterialVS != VertexShaderRHI || PassState.BoundMaterialPS != PixelShaderRHI ||
+		PassState.BoundDepthStencil != DepthStencilState)
+	{
+		PassState.BoundMaterialVS = VertexShaderRHI;
+		PassState.BoundMaterialPS = PixelShaderRHI;
 		PassState.BoundDepthStencil = DepthStencilState;
 		PassState.BoundStencilRef = int64(StencilRef);
 
@@ -322,8 +354,8 @@ bool DrawMaterial_RenderThread(FRHICommandList& RHICmdList, FPassState& PassStat
 		// paint outside the scroll container every other draw in the frame respects.
 		GraphicsPSOInit.DepthStencilState = DepthStencilState;
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GVaCuusVertexDeclaration.VertexDeclarationRHI;
-		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShaderRHI;
+		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShaderRHI;
 		GraphicsPSOInit.PrimitiveType = PT_TriangleList;
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 		SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit);
@@ -354,18 +386,18 @@ bool DrawMaterial_RenderThread(FRHICommandList& RHICmdList, FPassState& PassStat
 				FMath::Max(Desc.Dimensions.X, 1.0f), FMath::Max(Desc.Dimensions.Y, 1.0f))
 			: FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-		VertexShader->SetParameters(RHICmdList, VertexShader.GetVertexShader(), *PassState.View, Proxy, *Material, DrawMatrix, PaintBoxPx, PaintBox);
-		PixelShader->SetParameters(RHICmdList, PixelShader.GetPixelShader(), *PassState.View, Proxy, *Material);
+		VertexShader->SetParameters(RHICmdList, VertexShaderRHI, *PassState.View, Proxy, *Material, DrawMatrix, PaintBoxPx, PaintBox);
+		PixelShader->SetParameters(RHICmdList, PixelShaderRHI, *PassState.View, Proxy, *Material);
 	}
 #else
 		FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
 		VertexShader->SetParameters(BatchedParameters, PassState.ViewUB, DrawMatrix, PaintBoxPx, PaintBox);
-		RHICmdList.SetBatchedShaderParameters(VertexShader.GetVertexShader(), BatchedParameters);
+		RHICmdList.SetBatchedShaderParameters(VertexShaderRHI, BatchedParameters);
 	}
 	{
 		FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
 		PixelShader->SetParameters(BatchedParameters, PassState.ViewUB, Proxy, *Material);
-		RHICmdList.SetBatchedShaderParameters(PixelShader.GetPixelShader(), BatchedParameters);
+		RHICmdList.SetBatchedShaderParameters(PixelShaderRHI, BatchedParameters);
 	}
 
 #endif
@@ -392,7 +424,7 @@ void PreWarmProxy_RenderThread(FRHICommandListImmediate& RHICmdList, const FMate
 	// draw-time Verbose miss means the map landed in between; a draw-time miss after a
 	// "not yet" is the transient surviving pre-warm.
 	UE_LOG(LogVaCuus, Verbose, TEXT("Style pre-warm: material shader pair %s at registration (proxy %p)"),
-		Material ? TEXT("READY") : TEXT("not compiled yet — first draws may skip until the map lands"),
+		Material ? TEXT("READY") : TEXT("unavailable — first draws may skip"),
 		static_cast<const void*>(Proxy));
 }
 } // namespace VaCuusMaterialDraw

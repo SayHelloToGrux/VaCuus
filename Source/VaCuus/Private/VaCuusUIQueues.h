@@ -10,7 +10,8 @@
 
 #include "Misc/EngineVersionComparison.h"
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-#include "VaCuusLegacyEngineCompat.h" // TSpscQueue/TMpscQueue
+#include "HAL/CriticalSection.h"
+#include "VaCuusLegacyEngineCompat.h" // TSpscQueue/TMpscQueue, FVaCuusLegacyAppTime
 #else
 #include "Containers/SpscQueue.h"
 #endif
@@ -395,4 +396,9 @@ struct FVaCuusUIQueues
 {
 	FVaCuusCommandQueue Commands;
 	FVaCuusInputQueue Input;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	FCriticalSection AppTimeGuard;
+	FVaCuusLegacyAppTime PendingAppTime;
+	FVaCuusLegacyAppTime FrameAppTime;
+#endif
 };

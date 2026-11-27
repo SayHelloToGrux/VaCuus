@@ -33,6 +33,11 @@ float3 rgb = (fill * inner * 0.85 + gold * ring) / max(a, 1e-4);
 return float4(rgb, a);
 """
 
+def require(success, operation):
+    if not success:
+        raise RuntimeError(operation + " failed for " + PATH)
+
+
 lib = unreal.MaterialEditingLibrary
 assets = unreal.EditorAssetLibrary
 engine_prefix = "4.27." if LEGACY else "5.6."
@@ -41,12 +46,12 @@ if not PROBE and not unreal.SystemLibrary.get_engine_version().startswith(engine
 if assets.does_asset_exist(PATH):
     if PROBE:
         raise RuntimeError("Probe package already exists; refusing to replace unrelated content")
-    assets.delete_asset(PATH)
+    require(assets.delete_asset(PATH), "delete_asset")
 
 mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
     NAME, DIRECTORY, unreal.Material, unreal.MaterialFactoryNew()
 )
-assert mat is not None, "create_asset failed"
+require(mat is not None, "create_asset")
 mat.set_editor_property("material_domain", unreal.MaterialDomain.MD_UI)
 mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
 uv = lib.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -600, -100)
@@ -63,16 +68,16 @@ for name in ("UV", "N"):
     pin.set_editor_property("input_name", name)
     inputs.append(pin)
 shader.set_editor_property("inputs", inputs)
-assert lib.connect_material_expressions(uv, "", shader, "UV")
-assert lib.connect_material_expressions(normalized, "", shader, "N")
+require(lib.connect_material_expressions(uv, "", shader, "UV"), "connect_material_expressions")
+require(lib.connect_material_expressions(normalized, "", shader, "N"), "connect_material_expressions")
 for channels, prop in [((True, True, True, False), unreal.MaterialProperty.MP_EMISSIVE_COLOR),
                        ((False, False, False, True), unreal.MaterialProperty.MP_OPACITY)]:
     mask = lib.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -100, 0)
     for channel, enabled in zip("rgba", channels):
         mask.set_editor_property(channel, enabled)
-    assert lib.connect_material_expressions(shader, "", mask, "")
-    assert lib.connect_material_property(mask, "", prop)
+    require(lib.connect_material_expressions(shader, "", mask, ""), "connect_material_expressions")
+    require(lib.connect_material_property(mask, "", prop), "connect_material_property")
 lib.recompile_material(mat)
 if not PROBE:
-    assert assets.save_asset(PATH, only_if_is_dirty=False), "save_asset failed"
+    require(assets.save_asset(PATH, only_if_is_dirty=False), "save_asset")
 unreal.log("VaCuus material-box demo graph authored successfully")

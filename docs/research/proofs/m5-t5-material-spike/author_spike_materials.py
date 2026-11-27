@@ -47,12 +47,17 @@ MD_SURFACE = unreal.MaterialDomain.MD_SURFACE
 VECTOR_RGB = "" if unreal.SystemLibrary.get_engine_version().startswith("4.27.") else "RGB"
 
 
+def require(success, operation, full):
+    if not success:
+        raise RuntimeError(operation + " failed for " + full)
+
+
 def new_material(name, domain, blend_mode):
     full = ROOT + "/" + name
     if unreal.EditorAssetLibrary.does_asset_exist(full):
-        unreal.EditorAssetLibrary.delete_asset(full)
+        require(unreal.EditorAssetLibrary.delete_asset(full), "delete_asset", full)
     mat = asset_tools.create_asset(name, ROOT, unreal.Material, unreal.MaterialFactoryNew())
-    assert mat is not None, "create_asset failed for " + full
+    require(mat is not None, "create_asset", full)
     mat.set_editor_property("material_domain", domain)
     mat.set_editor_property("blend_mode", blend_mode)
     return mat, full
@@ -60,9 +65,8 @@ def new_material(name, domain, blend_mode):
 
 def finish(mat, full):
     lib.recompile_material(mat)
-    ok = unreal.EditorAssetLibrary.save_asset(full, only_if_is_dirty=False)
-    unreal.log("authored {}: {}".format(full, ok))
-    assert ok, "save_asset failed for " + full
+    require(unreal.EditorAssetLibrary.save_asset(full, only_if_is_dirty=False), "save_asset", full)
+    unreal.log("authored {}".format(full))
 
 
 def vector_param(mat, name, rgba, x, y):
@@ -82,23 +86,23 @@ def scalar_param(mat, name, value, x, y):
 # --- M_VaCuusSpike_Opaque: flat green slab, no opacity input (BLEND_OPAQUE ignores it).
 mat, full = new_material("M_VaCuusSpike_Opaque", MD_UI, unreal.BlendMode.BLEND_OPAQUE)
 color = vector_param(mat, "SpikeColor", (0.02, 0.22, 0.07, 1.0), -500, 0)
-assert lib.connect_material_property(color, VECTOR_RGB, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+require(lib.connect_material_property(color, VECTOR_RGB, unreal.MaterialProperty.MP_EMISSIVE_COLOR), "connect_material_property", full)
 finish(mat, full)
 
 # --- M_VaCuusSpike_Translucent: orange, text legible through it at alpha 0.55.
 mat, full = new_material("M_VaCuusSpike_Translucent", MD_UI, unreal.BlendMode.BLEND_TRANSLUCENT)
 color = vector_param(mat, "SpikeColor", (1.0, 0.35, 0.05, 1.0), -500, 0)
 alpha = scalar_param(mat, "SpikeScalar", 0.55, -500, 250)
-assert lib.connect_material_property(color, VECTOR_RGB, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-lib.connect_material_property(alpha, "", unreal.MaterialProperty.MP_OPACITY)
+require(lib.connect_material_property(color, VECTOR_RGB, unreal.MaterialProperty.MP_EMISSIVE_COLOR), "connect_material_property", full)
+require(lib.connect_material_property(alpha, "", unreal.MaterialProperty.MP_OPACITY), "connect_material_property", full)
 finish(mat, full)
 
 # --- M_VaCuusSpike_Additive: blue glow at full strength, destination text survives.
 mat, full = new_material("M_VaCuusSpike_Additive", MD_UI, unreal.BlendMode.BLEND_ADDITIVE)
 color = vector_param(mat, "SpikeColor", (0.05, 0.35, 0.9, 1.0), -500, 0)
 alpha = scalar_param(mat, "SpikeScalar", 1.0, -500, 250)
-assert lib.connect_material_property(color, VECTOR_RGB, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-lib.connect_material_property(alpha, "", unreal.MaterialProperty.MP_OPACITY)
+require(lib.connect_material_property(color, VECTOR_RGB, unreal.MaterialProperty.MP_EMISSIVE_COLOR), "connect_material_property", full)
+require(lib.connect_material_property(alpha, "", unreal.MaterialProperty.MP_OPACITY), "connect_material_property", full)
 finish(mat, full)
 
 # --- M_VaCuusSpike_MID: tex * tint, both drivable from a UMaterialInstanceDynamic.
@@ -111,11 +115,11 @@ if default_tex:
     tex.set_editor_property("texture", default_tex)
 tint = vector_param(mat, "SpikeColor", (1.0, 1.0, 1.0, 1.0), -700, 150)
 mul = lib.create_material_expression(mat, unreal.MaterialExpressionMultiply, -350, 0)
-lib.connect_material_expressions(tex, "RGB", mul, "A")
-assert lib.connect_material_expressions(tint, VECTOR_RGB, mul, "B")
+require(lib.connect_material_expressions(tex, "RGB", mul, "A"), "connect_material_expressions", full)
+require(lib.connect_material_expressions(tint, VECTOR_RGB, mul, "B"), "connect_material_expressions", full)
 alpha = scalar_param(mat, "SpikeScalar", 0.7, -700, 380)
-lib.connect_material_property(mul, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-lib.connect_material_property(alpha, "", unreal.MaterialProperty.MP_OPACITY)
+require(lib.connect_material_property(mul, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR), "connect_material_property", full)
+require(lib.connect_material_property(alpha, "", unreal.MaterialProperty.MP_OPACITY), "connect_material_property", full)
 finish(mat, full)
 
 # --- M_VaCuusSpike_Anim: frac(u*4 + t*0.5) sweeps a two-colour stripe. Time is the
@@ -131,30 +135,30 @@ mask.set_editor_property("r", True)
 mask.set_editor_property("g", False)
 mask.set_editor_property("b", False)
 mask.set_editor_property("a", False)
-lib.connect_material_expressions(uv, "", mask, "")
+require(lib.connect_material_expressions(uv, "", mask, ""), "connect_material_expressions", full)
 stripes = lib.create_material_expression(mat, unreal.MaterialExpressionMultiply, -700, -100)
 stripes.set_editor_property("const_b", 4.0)
-lib.connect_material_expressions(mask, "", stripes, "A")
+require(lib.connect_material_expressions(mask, "", stripes, "A"), "connect_material_expressions", full)
 time = lib.create_material_expression(mat, unreal.MaterialExpressionTime, -1100, 150)
 speed = lib.create_material_expression(mat, unreal.MaterialExpressionMultiply, -900, 150)
 speed.set_editor_property("const_b", 0.5)
-lib.connect_material_expressions(time, "", speed, "A")
+require(lib.connect_material_expressions(time, "", speed, "A"), "connect_material_expressions", full)
 phase = lib.create_material_expression(mat, unreal.MaterialExpressionAdd, -550, 0)
-lib.connect_material_expressions(stripes, "", phase, "A")
-lib.connect_material_expressions(speed, "", phase, "B")
+require(lib.connect_material_expressions(stripes, "", phase, "A"), "connect_material_expressions", full)
+require(lib.connect_material_expressions(speed, "", phase, "B"), "connect_material_expressions", full)
 frac = lib.create_material_expression(mat, unreal.MaterialExpressionFrac, -400, 0)
-lib.connect_material_expressions(phase, "", frac, "")
+require(lib.connect_material_expressions(phase, "", frac, ""), "connect_material_expressions", full)
 warm = lib.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -400, -250)
 warm.set_editor_property("constant", unreal.LinearColor(1.0, 0.15, 0.05, 1.0))
 cool = lib.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -400, 250)
 cool.set_editor_property("constant", unreal.LinearColor(0.05, 0.2, 1.0, 1.0))
 lerp = lib.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -200, 0)
-lib.connect_material_expressions(warm, "", lerp, "A")
-lib.connect_material_expressions(cool, "", lerp, "B")
-lib.connect_material_expressions(frac, "", lerp, "Alpha")
+require(lib.connect_material_expressions(warm, "", lerp, "A"), "connect_material_expressions", full)
+require(lib.connect_material_expressions(cool, "", lerp, "B"), "connect_material_expressions", full)
+require(lib.connect_material_expressions(frac, "", lerp, "Alpha"), "connect_material_expressions", full)
 alpha = scalar_param(mat, "SpikeScalar", 0.85, -200, 380)
-lib.connect_material_property(lerp, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-lib.connect_material_property(alpha, "", unreal.MaterialProperty.MP_OPACITY)
+require(lib.connect_material_property(lerp, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR), "connect_material_property", full)
+require(lib.connect_material_property(alpha, "", unreal.MaterialProperty.MP_OPACITY), "connect_material_property", full)
 finish(mat, full)
 
 # --- M_VaCuusSpike_WrongDomain: MD_SURFACE and empty. The refusal fixture.

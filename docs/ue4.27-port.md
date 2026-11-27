@@ -15,8 +15,10 @@ UE 4.27 and on an Oculus 4.27 fork.
   graph as the UE5 preset, authored by `Tools/ue427_author_world_panel_material.py`.
 - Data binding from UPROPERTY structs, model write events (`OnModelWrite`), live reload in the editor.
 - UI-domain Unreal material fills through `decorator: shader(<key>)` and `material-box(...)`.
-  On 4.27 the replayer supplies a synthetic Slate-style scene view and binds both shader stages
-  with 4.27's material parameter APIs. The same shader-pair lookup requests deferred compilations.
+  On 4.27 the replayer uses an invertible orthographic scene view and binds both shader stages.
+  It looks up complete shader maps directly and requests deferred compilation for eligible
+  incomplete maps. The game thread supplies the application clocks and delta, and the legacy
+  shader carries custom vertex interpolators alongside the Slate texture coordinates.
   `Tools/ue427_author_materials.py` recreates the demo and test materials under `Content/UE4`.
 - LDR backdrop blur through `backdrop-filter: blur(...)` in the screen renderer.
   The 4.27 Slate callback builds and executes an RDG graph from the window's RHI texture.
@@ -24,7 +26,7 @@ UE 4.27 and on an Oculus 4.27 fork.
   composite passes. The custom drawer receives the full backbuffer bounds from 4.27 Slate.
   The bounded-copy fallback uses a raster blit for sampleable Vulkan backbuffers because
   4.27 Vulkan swapchain images do not carry transfer-source usage.
-- Development automation tests for the core, world-panel renderer, and editor live reload.
+- Development automation tests for the core, material decorators, world-panel renderer, and editor live reload.
   The 4.27 harness matches quoted warning and error text through `AddExpectedError`. Its GPU
   probes use 4.27's texture-staging API and respect the mapped row pitch.
 - Screen documents through `UVaCuusWidget` (UMG), `SVaCuusWidget`, and `VaCuusSlateView`.
@@ -168,6 +170,17 @@ accept instead (for example a raw object pointer instead of `TObjectPtr`).
   - the `FontGlyph` member-count guard in `FontFaceHandleDefault.cpp` is C++20-only.
 
 ## Verification on 4.27
+
+- Material review. Win64 editor and Quest arm64 linked with zero errors and no new
+  VaCuus warnings. All 29 Win64 D3D11 cases passed. New GPU probes cover a complete
+  preview-material shader map missing the VaCuus pair, consecutive draws with a shared
+  pixel shader and distinct vertex shaders, the depth and world-position outputs of the
+  synthetic view, and a custom vertex interpolator. The shared pipeline cache now keys
+  both shader stages. The shared missing-material warning expires with the replay entry,
+  and Python authoring executes its connections and saves under optimized Python as well.
+  The inspected `.work/evidence/rv02-material.png` shows translucent, additive, opaque,
+  and textured cells, the stripe pattern, and the gold nine-slice borders. Quest Vulkan
+  runtime pixels and cooked shader permutations remain unverified.
 
 - Full-port demo stage. The Win64 editor and Quest arm64 game targets built with zero
   errors and no new VaCuus warnings. All 21 game smoke cases passed across the initial

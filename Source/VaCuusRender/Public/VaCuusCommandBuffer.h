@@ -450,6 +450,11 @@ struct FVaCuusCommandBuffer
 	/** View size the frame was laid out for, in pixels. */
 	FIntPoint ViewSize = FIntPoint::ZeroValue;
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	/** App clocks for replay. Excluded from the frame-change hash. */
+	FVaCuusLegacyAppTime AppTime;
+#endif
+
 	TArray<FVaCuusCommand> Commands;
 
 	/** Geometry first seen this frame, keyed by handle. */
@@ -559,9 +564,16 @@ struct FVaCuusCommandBuffer
 
 namespace VaCuusLayout
 {
-constexpr bool bBufferHasExactlyThirteenMembers =
+constexpr bool bBufferHasExpectedMembers =
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// AppTime is sampled after publication is decided. Animated materials already
+	// force publishes, so it does not contribute to the content hash or traffic.
+	bTakesInitialisers<FVaCuusCommandBuffer, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny> &&
+	!bTakesInitialisers<FVaCuusCommandBuffer, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny>;
+#else
 	bTakesInitialisers<FVaCuusCommandBuffer, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny> &&
 	!bTakesInitialisers<FVaCuusCommandBuffer, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny>;
+#endif
 } // namespace VaCuusLayout
 
 inline bool FVaCuusCommandBuffer::HasResourceTraffic() const
@@ -581,7 +593,7 @@ inline bool FVaCuusCommandBuffer::HasResourceTraffic() const
 	// pair landed (10 -> 12), the count bumped in the same change that extended the return
 	// each time, and again when NewExternalTextures landed (12 -> 13) — exactly the ceremony
 	// this assert exists to force.
-	static_assert(VaCuusLayout::bBufferHasExactlyThirteenMembers,
+	static_assert(VaCuusLayout::bBufferHasExpectedMembers,
 		"FVaCuusCommandBuffer gained or lost a member. If it is a resource array (a new handle map or "
 		"release list), add it to HasResourceTraffic() or the idle gate will withhold frames that carry "
 		"it. If it is frame content the replayer draws from, add it to VaCuusHashFrameContent() too. "

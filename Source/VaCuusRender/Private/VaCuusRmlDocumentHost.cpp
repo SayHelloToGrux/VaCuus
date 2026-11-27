@@ -713,6 +713,9 @@ void FVaCuusRmlDocumentHost::RecordAndPublishFrame()
 	const bool bPublished = Buffer.IsValid();
 	if (bPublished)
 	{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		Buffer->AppTime = FVaCuusUIThread::GetAppTime_UIThread();
+#endif
 		// Straight from the UI thread to the render thread: FRenderThreadCommandPipe
 		// has no game-thread requirement, and the sink is a thread-safe shared ptr
 		// captured by value, so it outlives the enqueue no matter what the game thread

@@ -193,20 +193,28 @@ namespace VaCuusMaterialDraw
  * Per-replay-pass state the material path keeps on the caller's stack: the synthetic
  * view uniform buffer, built LAZILY by the first material draw of the pass (a pass with
  * no material draws pays nothing) and shared by the rest — ONE UB per pass, the cost
- * the spike priced. Also the bound-PS memo that keeps N consecutive draws with the same
- * material at one PSO bind.
+ * the spike priced. The bound VS and PS keep consecutive draws with the same pipeline
+ * at one PSO bind.
  */
 struct FPassState
 {
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
+	FVaCuusLegacyAppTime AppTime;
 	TUniquePtr<FSceneViewFamilyContext> ViewFamily;
 	FSceneView* View = nullptr;
 #else
 	TUniformBufferRef<FViewUniformShaderParameters> ViewUB;
 #endif
 
-	/** The material PS bound by the previous material draw of this pass, if any. */
+	/** RHI stages of the currently bound material pipeline. */
+	FRHIVertexShader* BoundMaterialVS = nullptr;
 	FRHIPixelShader* BoundMaterialPS = nullptr;
+	bool bLoggedShaderMiss = false;
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR && UE_VERSION_OLDER_THAN(5, 0, 0)
+	/** Emulates the cooked library's sharing of identical PS handles in an editor draw. */
+	FRHIPixelShader* SharedPixelShaderForTest = nullptr;
+#endif
 
 	/**
 	 * The depth-stencil state and reference the previous material draw of this pass bound
@@ -221,6 +229,14 @@ struct FPassState
 	 */
 	FRHIDepthStencilState* BoundDepthStencil = nullptr;
 	int64 BoundStencilRef = -1;
+
+	void InvalidatePipeline()
+	{
+		BoundMaterialVS = nullptr;
+		BoundMaterialPS = nullptr;
+		BoundDepthStencil = nullptr;
+		BoundStencilRef = -1;
+	}
 };
 
 /** The tier's master switch: vacuus.MaterialDecorators (default 1 since Task 5b). Any thread. */
@@ -264,7 +280,7 @@ bool IsForcedRepublishEnabled();
 bool DrawMaterial_RenderThread(FRHICommandList& RHICmdList, FPassState& PassState, FIntPoint RTSize,
 	const FMatrix44f& DrawMatrix, const FVaCuusShaderDesc& Desc,
 	VaCuusRHI::FVertexBuffer* VertexBuffer, VaCuusRHI::FIndexBuffer* IndexBuffer, int32 NumVertices, int32 NumIndices,
-	FRHIDepthStencilState* DepthStencilState, uint32 StencilRef);
+	FRHIDepthStencilState* DepthStencilState, uint32 StencilRef, bool& bLoggedUnresolved);
 
 /**
  * RENDER THREAD, at registration (the style registry's pre-warm hook, Task 5b.2): run

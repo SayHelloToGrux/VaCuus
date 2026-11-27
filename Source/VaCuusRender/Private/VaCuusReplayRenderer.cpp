@@ -843,7 +843,7 @@ void FVaCuusReplayRenderer::UploadNewResources(FRHICommandList& RHICmdList, cons
 	// compiled — but the map does not need to care).
 	for (const TPair<FVaCuusShaderHandle, FVaCuusShaderDesc>& Pair : Buffer.NewShaders)
 	{
-		Shaders.Add(Pair.Key, Pair.Value);
+		Shaders.Add(Pair.Key, FReplayShader{Pair.Value});
 	}
 
 	// Engine textures: the "upload" is an id, and there is deliberately nothing to create.
@@ -1035,7 +1035,7 @@ void FVaCuusReplayRenderer::ReplayCommands(FRHICommandList& RHICmdList, const FV
 		// (its VS differs too) bound inside DrawMaterial_RenderThread, so its enum value
 		// here means "something else is bound now" — it never binds through this lambda,
 		// it only forces the next UI/Gradient draw to rebind. Same-material runs are
-		// deduplicated by the material path's own memo (FPassState::BoundMaterialPS).
+		// deduplicated by the material path's own VS/PS memo.
 		enum class EBoundPS : uint8
 		{
 			None,
@@ -1048,6 +1048,9 @@ void FVaCuusReplayRenderer::ReplayCommands(FRHICommandList& RHICmdList, const FV
 
 		// The material path's per-pass state: one lazy view UB + the bound-material memo.
 		VaCuusMaterialDraw::FPassState MaterialPassState;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		MaterialPassState.AppTime = Buffer.AppTime;
+#endif
 
 		// The stencil value protocol, and the enable flag EnableClipMask toggles. BeginPass()
 		// matches the render pass's own stencil clear to 0 just above.
@@ -1097,8 +1100,7 @@ void FVaCuusReplayRenderer::ReplayCommands(FRHICommandList& RHICmdList, const FV
 
 				// The memos must invalidate each other: a material draw after this bind
 				// is under OUR pipeline now, whatever material was bound before it.
-				MaterialPassState.BoundMaterialPS = nullptr;
-				MaterialPassState.BoundStencilRef = -1;
+				MaterialPassState.InvalidatePipeline();
 				return;
 			}
 
@@ -1269,11 +1271,12 @@ void FVaCuusReplayRenderer::ReplayCommands(FRHICommandList& RHICmdList, const FV
 					// passes one (geometry.Render(offset, {}, shader),
 					// DecoratorShader.cpp:61-65 and the gradient equivalents), and the
 					// gradient PS samples nothing.
-					const FVaCuusShaderDesc* Desc = Shaders.Find(Command.Shader);
-					if (!ensureMsgf(Desc, TEXT("DrawShader references unknown shader handle %llu"), Command.Shader))
+					FReplayShader* Shader = Shaders.Find(Command.Shader);
+					if (!ensureMsgf(Shader, TEXT("DrawShader references unknown shader handle %llu"), Command.Shader))
 					{
 						break;
 					}
+					const FVaCuusShaderDesc* Desc = &Shader->Desc;
 					const FGeometry* Geo = Geometry.Find(Command.Geometry);
 					if (!ensureMsgf(Geo, TEXT("DrawShader references unknown geometry handle %llu"), Command.Geometry))
 					{
@@ -1301,7 +1304,8 @@ void FVaCuusReplayRenderer::ReplayCommands(FRHICommandList& RHICmdList, const FV
 
 						const bool bDrawn = VaCuusMaterialDraw::DrawMaterial_RenderThread(RHICmdList, MaterialPassState,
 							RTSize, Translate * CurrentTransform * Projection, *Desc,
-							Geo->VB, Geo->IB, Geo->NumVertices, Geo->NumIndices, ContentDSState(), ContentRef());
+							Geo->VB, Geo->IB, Geo->NumVertices, Geo->NumIndices, ContentDSState(), ContentRef(),
+							Shader->bLoggedUnresolvedMaterial);
 						if (bDrawn)
 						{
 							BoundPS = EBoundPS::Material;
@@ -1537,8 +1541,7 @@ void FVaCuusReplayRenderer::ReplayCommands(FRHICommandList& RHICmdList, const FV
 						BoundPS = EBoundPS::None;
 						BoundDS = EBoundDS::None;
 						BoundStencilRef = -1;
-						MaterialPassState.BoundMaterialPS = nullptr;
-						MaterialPassState.BoundStencilRef = -1;
+						MaterialPassState.InvalidatePipeline();
 					}
 
 					// The ref carries the WRITE value here, not the test value: SO_Replace writes

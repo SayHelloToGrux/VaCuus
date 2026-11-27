@@ -543,7 +543,12 @@ private:
 	 * resource with the deferred-release discipline, because a desc retired early would
 	 * strand a later command's Shader handle exactly like a dropped texture.
 	 */
-	TMap<FVaCuusShaderHandle, FVaCuusShaderDesc> Shaders;
+	struct FReplayShader
+	{
+		FVaCuusShaderDesc Desc;
+		bool bLoggedUnresolvedMaterial = false;
+	};
+	TMap<FVaCuusShaderHandle, FReplayShader> Shaders;
 
 	/**
 	 * Textures BeginAsyncTextureUploads() created and whose payload it took, held until the

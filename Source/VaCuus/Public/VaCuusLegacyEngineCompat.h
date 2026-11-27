@@ -45,6 +45,14 @@ using FVector3f = FVector;
 using FVector4f = FVector4;
 using FMatrix44f = FMatrix;
 
+/** UE 4.27 app clocks sampled as a unit on the game thread. */
+struct FVaCuusLegacyAppTime
+{
+	float WorldTime = 0.0f;
+	float DeltaTime = 0.0f;
+	float RealTime = 0.0f;
+};
+
 namespace UE
 {
 namespace Slate

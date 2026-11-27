@@ -9,6 +9,7 @@
 #include "HAL/Event.h"
 #include "HAL/PlatformTLS.h"
 #include "HAL/Runnable.h"
+#include "Misc/EngineVersionComparison.h"
 #include "Templates/SharedPointer.h"
 
 #include <atomic>
@@ -19,6 +20,9 @@ class FVaCuusEngine;
 class IVaCuusDocumentHost;
 class UScriptStruct;
 struct FVaCuusInputEvent;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+struct FVaCuusLegacyAppTime;
+#endif
 struct FVaCuusUICommand;
 struct FVaCuusUIQueues;
 struct FVaCuusViewStatus;
@@ -432,6 +436,11 @@ public:
 	static bool ReleaseTexturesForView(uint32 ViewId, const FString& Source);
 
 	static IVaCuusScriptHost* GetActiveScriptHost();
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	/** The game-thread app time snapshot consumed at the start of this UI frame. */
+	static FVaCuusLegacyAppTime GetAppTime_UIThread();
+#endif
 
 	//~ Begin FRunnable interface
 	/** Asks the worker to leave its loop and wakes it. Idempotent, and safe after it exited. */

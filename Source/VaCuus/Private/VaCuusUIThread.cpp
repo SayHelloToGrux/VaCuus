@@ -23,6 +23,10 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/RunnableThread.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Misc/App.h"
+#include "Misc/ScopeLock.h"
+#endif
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
@@ -44,6 +48,17 @@
 
 namespace
 {
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+FVaCuusLegacyAppTime CaptureAppTime_GameThread()
+{
+	check(IsInGameThread());
+	// Match the game and real clocks Slate captures before handing off its draw
+	// command (SlateRHIRenderer.cpp:1329-1331). Game time honors a fixed tick rate.
+	return {float(FApp::GetCurrentTime() - GStartTime), float(FApp::GetDeltaTime()),
+		float(FPlatformTime::Seconds() - GStartTime)};
+}
+#endif
+
 /**
  * OS id of the live UI thread, or 0 when there is none. Mirrors the engine's own
  * GGameThreadId / GRenderThreadId so IsInUIThread() needs no instance and costs a
@@ -631,6 +646,14 @@ void FVaCuusUIThread::Stop()
 
 void FVaCuusUIThread::Trigger()
 {
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	if (IsInGameThread())
+	{
+		const FVaCuusLegacyAppTime AppTime = CaptureAppTime_GameThread();
+		FScopeLock Lock(&Queues->AppTimeGuard);
+		Queues->PendingAppTime = AppTime;
+	}
+#endif
 	// The event is auto-reset, so it is a binary latch: N triggers arriving while a
 	// frame is in flight wake the worker exactly once. In inline mode nothing waits
 	// on it; the owner calls RunFrameInline() instead.
@@ -1074,6 +1097,14 @@ IVaCuusScriptHost* FVaCuusUIThread::GetActiveScriptHost()
 	return GVaCuusActiveScriptHost;
 }
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+FVaCuusLegacyAppTime FVaCuusUIThread::GetAppTime_UIThread()
+{
+	check(IsInUIThread());
+	return GVaCuusActiveUIThread ? GVaCuusActiveUIThread->Queues->FrameAppTime : FVaCuusLegacyAppTime{};
+}
+#endif
+
 bool FVaCuusUIThread::Init()
 {
 	// Runs on the worker thread (or, in inline mode, on the game thread inside the
@@ -1320,6 +1351,20 @@ void FVaCuusUIThread::RunFrame()
 	// Everything below is UI-thread-affine; assert it up front so the first
 	// accidental cross-thread call is caught here rather than inside RmlUi.
 	check(IsInUIThread());
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	if (bInlineMode)
+	{
+		Queues->FrameAppTime = CaptureAppTime_GameThread();
+	}
+	else
+	{
+		// A coalesced wake consumes the latest game tick. Every view recorded by
+		// this UI frame carries the same pair of clocks and delta to replay.
+		FScopeLock Lock(&Queues->AppTimeGuard);
+		Queues->FrameAppTime = Queues->PendingAppTime;
+	}
+#endif
 
 	// Commands first, then input: a view that was registered, resized or reloaded by
 	// this frame's commands receives this frame's input against its new state, never
