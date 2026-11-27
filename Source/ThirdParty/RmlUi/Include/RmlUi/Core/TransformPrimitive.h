@@ -153,6 +153,12 @@ namespace Transforms {
     @see Rml::Transform
     @see Rml::PropertyParserTransform
  */
+// VaCuus UE 4.27 port: MSVC C4582/C4583 (union member constructor/destructor not implicitly called)
+// are errors in UE 4.27 TUs (WindowsPlatformCompilerSetup.h); the union below is intentional.
+#if defined(_MSC_VER)
+	#pragma warning(push)
+	#pragma warning(disable : 4582 4583)
+#endif
 struct RMLUICORE_API TransformPrimitive {
 	enum Type {
 		MATRIX2D,
@@ -229,5 +235,8 @@ struct RMLUICORE_API TransformPrimitive {
 		Transforms::DecomposedMatrix4 decomposed_matrix_4;
 	};
 };
+#if defined(_MSC_VER)
+	#pragma warning(pop)
+#endif
 
 } // namespace Rml

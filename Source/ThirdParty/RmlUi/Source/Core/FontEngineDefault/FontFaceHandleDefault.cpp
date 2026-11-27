@@ -1,5 +1,6 @@
 #include "FontFaceHandleDefault.h"
-#include "../../../Include/RmlUi/Core/Math.h" // VaCuus patch #15 (VENDORED_TAG.txt)
+#include "../../../Include/RmlUi/Core/Math.h"
+#include <type_traits> // VaCuus patch #15 (VENDORED_TAG.txt)
 #include "../../../Include/RmlUi/Core/Profiling.h"
 #include "../../../Include/RmlUi/Core/StringUtilities.h"
 #include "../../../Include/RmlUi/Core/StyleTypes.h"
@@ -493,11 +494,16 @@ namespace FontGlyphMemberCount {
 		template <typename T>
 		operator T() const;
 	};
+#if defined(__cpp_concepts)
 	template <typename G>
 	concept TakesSeven = requires { G{AnyMember{}, AnyMember{}, AnyMember{}, AnyMember{}, AnyMember{}, AnyMember{}, AnyMember{}}; };
 	template <typename G>
 	concept TakesEight = requires { G{AnyMember{}, AnyMember{}, AnyMember{}, AnyMember{}, AnyMember{}, AnyMember{}, AnyMember{}, AnyMember{}}; };
 	static_assert(TakesSeven<FontGlyph> && !TakesEight<FontGlyph>, "FontGlyph's member count changed: carry the member in WeakCopy, then update this.");
+#else
+	// C++17 builds (UE 4.27) skip this maintainer guard: MSVC's C++17 aggregate rules do not answer it
+	// the same way. The C++20 build (UE5) still enforces it, which is where FontGlyph changes land.
+#endif
 } // namespace FontGlyphMemberCount
 
 } // namespace Rml
