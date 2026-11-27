@@ -72,7 +72,7 @@ struct FVaCuusBundleMount
 /** The published lookup: mounted records in MOUNT ORDER. First hit wins (spec M6 2(d)). Immutable once published. */
 struct FVaCuusBundleLookup
 {
-	TArray<TSharedRef<FVaCuusBundleMount>> Mounts;
+	TArray<TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>> Mounts;
 };
 
 /**
@@ -134,7 +134,7 @@ public:
 #endif
 
 	/** The current immutable lookup (may be null when nothing is mounted). Any thread. */
-	static TSharedPtr<const FVaCuusBundleLookup> GetLookup();
+	static TSharedPtr<const FVaCuusBundleLookup, ESPMode::ThreadSafe> GetLookup();
 
 	/**
 	 * True when any MOUNTED bundle serves RelativePath (normalized here). Any thread.
@@ -144,7 +144,7 @@ public:
 	static bool ContainsPath(const FString& RelativePath, FString* OutBundleName = nullptr);
 
 	/** Every record, mounted or retained -- the teardown serving line and vacuus.DumpBundle read these. Any thread. */
-	static TArray<TSharedRef<FVaCuusBundleMount>> GetAllRecords();
+	static TArray<TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>> GetAllRecords();
 
 	/**
 	 * Drops the lookup and every retained record. FVaCuusModule::ShutdownModule only,

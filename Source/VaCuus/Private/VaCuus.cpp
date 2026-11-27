@@ -14,6 +14,10 @@
 
 #include "Engine/World.h"
 #include "HAL/PlatformProcess.h"
+#if WITH_EDITOR && UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "FVaCuusModule"
 
@@ -41,6 +45,15 @@ void FVaCuusModule::StartupModule()
 	// IPluginManager::FindPlugin() and GetEnabledPlugins(), and the first load happens
 	// on the UI thread.
 	VaCuusContentPaths::GetDocumentRoots();
+
+#if WITH_EDITOR && UE_VERSION_OLDER_THAN(5, 0, 0)
+	FString Commandlet;
+	if (FParse::Value(FCommandLine::Get(), TEXT("run="), Commandlet) &&
+		(Commandlet.Equals(TEXT("Cook"), ESearchCase::IgnoreCase) || Commandlet.Equals(TEXT("CookCommandlet"), ESearchCase::IgnoreCase)))
+	{
+		VaCuusBundlePack::RegisterLegacyCookDependencies();
+	}
+#endif
 
 #if !UE_BUILD_SHIPPING
 	// CALLED FROM HERE, not from inside BuildDocumentRoots(), for two reasons. The scan must

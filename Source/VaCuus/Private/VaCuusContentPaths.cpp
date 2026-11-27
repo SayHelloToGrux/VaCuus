@@ -370,14 +370,14 @@ static bool ReadBundleHead(const FString& VfsPath, uint8* Head, int32& OutNumRea
 		return false;
 	}
 
-	const TSharedPtr<const FVaCuusBundleLookup> Lookup = FVaCuusBundleMountTable::GetLookup();
+	const TSharedPtr<const FVaCuusBundleLookup, ESPMode::ThreadSafe> Lookup = FVaCuusBundleMountTable::GetLookup();
 	if (!Lookup)
 	{
 		return false;
 	}
 
 	const FString NormalizedPath = VaCuusBundleFormat::NormalizePath(VfsPath);
-	for (const TSharedRef<FVaCuusBundleMount>& Mount : Lookup->Mounts)
+	for (const TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>& Mount : Lookup->Mounts)
 	{
 		if (Mount->BundleName != BundleName)
 		{

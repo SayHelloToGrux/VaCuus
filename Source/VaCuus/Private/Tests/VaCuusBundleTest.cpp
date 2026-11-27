@@ -1,7 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
+#include "VaCuusTestCompat.h"
 // UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 #include "Misc/AutomationTest.h"
 
@@ -144,7 +144,7 @@ bool FVaCuusBundleFormatTest::RunTest(const FString& Parameters)
 	{
 		TArray<uint8> Corrupted = Bytes;
 		Corrupted[0] = 0xFE;
-		AddExpectedErrorPlain(TEXT("does not match this build's"), EAutomationExpectedErrorFlags::Contains, 1);
+		VaCuusExpectMessage(*this, TEXT("does not match this build's"), ELogVerbosity::Error, 1);
 
 		FMemoryReader Reader(Corrupted);
 		FCookedIndex Read;
@@ -166,7 +166,7 @@ bool FVaCuusBundleFormatTest::RunTest(const FString& Parameters)
 		Corrupted[53] = 0xFF;
 		Corrupted[54] = 0xFF;
 		Corrupted[55] = 0x7F;
-		AddExpectedErrorPlain(TEXT("cooked index is corrupt"), EAutomationExpectedErrorFlags::Contains, 1);
+		VaCuusExpectMessage(*this, TEXT("cooked index is corrupt"), ELogVerbosity::Error, 1);
 
 		FMemoryReader Reader(Corrupted);
 		FCookedIndex Read;
@@ -181,25 +181,25 @@ bool FVaCuusBundleFormatTest::RunTest(const FString& Parameters)
 	//     expectation it matches, so shared fragments ("the bundle is refused") would
 	//     miscount across the five refusals below. ---
 	{
-		AddExpectedErrorPlain(TEXT("('spills.rml') spans"), EAutomationExpectedErrorFlags::Contains, 1);
+		VaCuusExpectMessage(*this, TEXT("('spills.rml') spans"), ELogVerbosity::Error, 1);
 		TArray<FVaCuusBundleEntry> Bad;
 		Bad.Add(FVaCuusBundleEntry{TEXT("spills.rml"), 64, 65});
 		TestFalse(TEXT("An entry spilling past the payload refuses"), ValidateEntries(Bad, 128, TEXT("bounds")));
 	}
 	{
-		AddExpectedErrorPlain(TEXT("('negative.rml') spans"), EAutomationExpectedErrorFlags::Contains, 1);
+		VaCuusExpectMessage(*this, TEXT("('negative.rml') spans"), ELogVerbosity::Error, 1);
 		TArray<FVaCuusBundleEntry> Bad;
 		Bad.Add(FVaCuusBundleEntry{TEXT("negative.rml"), -64, 10});
 		TestFalse(TEXT("A negative offset refuses"), ValidateEntries(Bad, 128, TEXT("bounds")));
 	}
 	{
-		AddExpectedErrorPlain(TEXT("is not 64-byte aligned"), EAutomationExpectedErrorFlags::Contains, 1);
+		VaCuusExpectMessage(*this, TEXT("is not 64-byte aligned"), ELogVerbosity::Error, 1);
 		TArray<FVaCuusBundleEntry> Bad;
 		Bad.Add(FVaCuusBundleEntry{TEXT("askew.rml"), 32, 10});
 		TestFalse(TEXT("A misaligned offset refuses"), ValidateEntries(Bad, 128, TEXT("bounds")));
 	}
 	{
-		AddExpectedErrorPlain(TEXT("duplicates the path"), EAutomationExpectedErrorFlags::Contains, 1);
+		VaCuusExpectMessage(*this, TEXT("duplicates the path"), ELogVerbosity::Error, 1);
 		TArray<FVaCuusBundleEntry> Bad;
 		Bad.Add(FVaCuusBundleEntry{TEXT("twice.rml"), 0, 10});
 		Bad.Add(FVaCuusBundleEntry{TEXT("twice.rml"), 64, 10});
@@ -207,7 +207,7 @@ bool FVaCuusBundleFormatTest::RunTest(const FString& Parameters)
 	}
 	{
 		// An overflowing Offset+Size must refuse through the subtraction form, not wrap.
-		AddExpectedErrorPlain(TEXT("('overflow.rml') spans"), EAutomationExpectedErrorFlags::Contains, 1);
+		VaCuusExpectMessage(*this, TEXT("('overflow.rml') spans"), ELogVerbosity::Error, 1);
 		TArray<FVaCuusBundleEntry> Bad;
 		Bad.Add(FVaCuusBundleEntry{TEXT("overflow.rml"), 64, MAX_int64 - 32});
 		TestFalse(TEXT("An overflowing span refuses instead of wrapping"), ValidateEntries(Bad, 128, TEXT("bounds")));
@@ -296,7 +296,7 @@ bool FVaCuusBundleMountTest::RunTest(const FString& Parameters)
 
 	// --- The serving counters: the observability the M==0 gate stands on. ---
 	{
-		const TSharedPtr<const FVaCuusBundleLookup> Lookup = FVaCuusBundleMountTable::GetLookup();
+		const TSharedPtr<const FVaCuusBundleLookup, ESPMode::ThreadSafe> Lookup = FVaCuusBundleMountTable::GetLookup();
 		if (TestTrue(TEXT("Lookup is published"), Lookup.IsValid()) &&
 			TestEqual(TEXT("Two bundles mounted"), Lookup->Mounts.Num(), 2))
 		{
@@ -311,10 +311,8 @@ bool FVaCuusBundleMountTest::RunTest(const FString& Parameters)
 
 	// --- The miss Warning names every probed bundle (the silent-miss killer). ---
 	{
-		AddExpectedMessagePlain(TEXT("'vacuus_nowhere.rml' is in NO mounted bundle (probed: <TestBundleA>, <TestBundleB>)"),
-			ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-		AddExpectedMessagePlain(TEXT("Failed to open file 'vacuus_nowhere.rml'"),
-			ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		VaCuusExpectMessage(*this, TEXT("'vacuus_nowhere.rml' is in NO mounted bundle (probed: <TestBundleA>, <TestBundleB>)"), ELogVerbosity::Warning, 1);
+		VaCuusExpectMessage(*this, TEXT("Failed to open file 'vacuus_nowhere.rml'"), ELogVerbosity::Warning, 1);
 		TestEqual(TEXT("A miss still misses (loose fallback found nothing)"),
 			FileInterface.Open(ToRmlPath(TEXT("vacuus_nowhere.rml"))), Rml::FileHandle(0));
 	}
@@ -355,8 +353,7 @@ bool FVaCuusBundleMountTest::RunTest(const FString& Parameters)
 				// A and B are still mounted, so the fallback open below is a bundle
 				// miss first -- the Warning is the design working, and it is expected
 				// rather than silenced.
-				AddExpectedMessagePlain(TEXT("'vacuus_bundle_prec_probe.tmptest' is in NO mounted bundle"),
-					ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+				VaCuusExpectMessage(*this, TEXT("'vacuus_bundle_prec_probe.tmptest' is in NO mounted bundle"), ELogVerbosity::Warning, 1);
 
 				const Rml::FileHandle Fallback = FileInterface.Open(ToRmlPath(ProbeName));
 				if (TestTrue(TEXT("The probe still opens unmounted"), Fallback != Rml::FileHandle(0)))
@@ -400,7 +397,7 @@ bool FVaCuusBundleUnmountRaceTest::RunTest(const FString& Parameters)
 
 	// A 256 KiB entry whose every byte is predictable from its offset, so validation
 	// is exact and any read of freed/reused memory is overwhelmingly likely to differ.
-	constexpr int32 EntrySize = 256 * 1024;
+	static constexpr int32 EntrySize = 256 * 1024;
 	TArray<uint8> Pattern;
 	Pattern.SetNumUninitialized(EntrySize);
 	for (int32 Index = 0; Index < EntrySize; ++Index)
@@ -491,8 +488,7 @@ bool FVaCuusBundleUnmountRaceTest::RunTest(const FString& Parameters)
 		Iterations.load(std::memory_order_relaxed) >= IterationsBeforeUnmount + 25);
 
 	// The converse: the record only OUTLIVES the lookup, it is not still in it.
-	AddExpectedMessagePlain(TEXT("Failed to open file 'race_payload.bin'"),
-		ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("Failed to open file 'race_payload.bin'"), ELogVerbosity::Warning, 1);
 	TestEqual(TEXT("A NEW open after the unmount misses"),
 		FileInterface.Open(ToRmlPath(TEXT("race_payload.bin"))), Rml::FileHandle(0));
 
@@ -576,10 +572,10 @@ bool FVaCuusBundleRoundTripTest::RunTest(const FString& Parameters)
 	GConfig->SetBool(TEXT("VaCuus"), TEXT("bPackPluginDemos"), false, GGameIni);
 	if (TestTrue(TEXT("Pack-on-demand mounts with the default setting"), FVaCuusBundleMountTable::MountPackedOnDemand()))
 	{
-		const TSharedPtr<const FVaCuusBundleLookup> DefaultLookup = FVaCuusBundleMountTable::GetLookup();
+		const TSharedPtr<const FVaCuusBundleLookup, ESPMode::ThreadSafe> DefaultLookup = FVaCuusBundleMountTable::GetLookup();
 		if (TestTrue(TEXT("one mount"), DefaultLookup.IsValid() && DefaultLookup->Mounts.Num() == 1))
 		{
-			const TSharedRef<FVaCuusBundleMount> DefaultMount = DefaultLookup->Mounts[0];
+			const TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe> DefaultMount = DefaultLookup->Mounts[0];
 			TestNull(TEXT("by default a plugin DEMO document is not packed"), DefaultMount->FindEntry(TEXT("m1_hud.rml")));
 			TestNotNull(TEXT("the base stylesheet is"), DefaultMount->FindEntry(TEXT("m5hud/vacuus-base.rcss")));
 			TestNotNull(TEXT("and so is the default font"), DefaultMount->FindEntry(TEXT("fonts/latolatin-regular.ttf")));
@@ -601,12 +597,12 @@ bool FVaCuusBundleRoundTripTest::RunTest(const FString& Parameters)
 		FVaCuusBundleMountTable::UnmountAll();
 	};
 
-	const TSharedPtr<const FVaCuusBundleLookup> Lookup = FVaCuusBundleMountTable::GetLookup();
+	const TSharedPtr<const FVaCuusBundleLookup, ESPMode::ThreadSafe> Lookup = FVaCuusBundleMountTable::GetLookup();
 	if (!TestTrue(TEXT("The lookup holds the on-demand mount"), Lookup.IsValid() && Lookup->Mounts.Num() == 1))
 	{
 		return false;
 	}
-	const TSharedRef<FVaCuusBundleMount> Mount = Lookup->Mounts[0];
+	const TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe> Mount = Lookup->Mounts[0];
 
 	TestTrue(TEXT("The real tree packed something"), Mount->Entries.Num() > 0);
 	TestTrue(TEXT("The pack carries the shipped HUD document"), Mount->FindEntry(TEXT("m1_hud.rml")) != nullptr);
@@ -668,4 +664,3 @@ bool FVaCuusBundleRoundTripTest::RunTest(const FString& Parameters)
 #endif	  // WITH_EDITOR
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

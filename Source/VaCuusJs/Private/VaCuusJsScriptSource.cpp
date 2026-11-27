@@ -56,10 +56,10 @@ bool ReadScriptByVfsPath(const FString& VfsPath, FString& OutSource, FString* Ou
 	// from two different generations of the same tree.
 	if (FPaths::IsRelative(VfsPath))
 	{
-		if (const TSharedPtr<const FVaCuusBundleLookup> Lookup = FVaCuusBundleMountTable::GetLookup())
+		if (const TSharedPtr<const FVaCuusBundleLookup, ESPMode::ThreadSafe> Lookup = FVaCuusBundleMountTable::GetLookup())
 		{
 			const FString NormalizedPath = VaCuusBundleFormat::NormalizePath(VfsPath);
-			for (const TSharedRef<FVaCuusBundleMount>& Mount : Lookup->Mounts)
+			for (const TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>& Mount : Lookup->Mounts)
 			{
 				const FVaCuusBundleEntry* Entry = Mount->FindEntry(NormalizedPath);
 				if (Entry == nullptr)
@@ -89,7 +89,7 @@ bool ReadScriptByVfsPath(const FString& VfsPath, FString& OutSource, FString* Ou
 				// reads never touch the Rml file interface. Say WHICH bundles were
 				// probed, at Warning, before the loose read below.
 				TArray<FString> ProbedNames;
-				for (const TSharedRef<FVaCuusBundleMount>& Mount : Lookup->Mounts)
+				for (const TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>& Mount : Lookup->Mounts)
 				{
 					ProbedNames.Add(Mount->BundleName);
 				}

@@ -1128,7 +1128,6 @@ bool FVaCuusLiveReloadWatcherEventTest::RunTest(const FString& Parameters)
  * nothing mounted must produce NO shadow line. Without that half this test would pass against
  * an implementation that warned unconditionally.
  */
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusLiveReloadBundleShadowTest, "VaCuus.LiveReload.BundleShadow",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1218,5 +1217,4 @@ bool FVaCuusLiveReloadBundleShadowTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-#endif // Bundle packing and mounting
 #endif	// WITH_DEV_AUTOMATION_TESTS

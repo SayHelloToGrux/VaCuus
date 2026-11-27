@@ -6,14 +6,7 @@
 
 #include "Misc/EngineVersionComparison.h"
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-// UE 4.27 has no BLAKE3. The content hash is only computed when a bundle is packed at cook time,
-// which the 4.27 build does not do (docs/ue4.27-port.md); this keeps the index type and its zero value.
-struct FBlake3Hash
-{
-	uint8 Bytes[32] = {};
-	uint8 (&GetBytes())[32] { return Bytes; }
-	const uint8 (&GetBytes() const)[32] { return Bytes; }
-};
+#include "VaCuusLegacyBlake3.h"
 #else
 #include "Hash/Blake3.h"
 #endif
@@ -190,6 +183,9 @@ VACUUS_API TArray<FSourceFile> EnumerateShippedTree(
  */
 VACUUS_API bool Pack(TArray<FSourceFile> Files, VaCuusBundleFormat::FCookedIndex& OutIndex, TArray64<uint8>& OutPayload,
 	FString* OutError = nullptr);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+void RegisterLegacyCookDependencies();
+#endif
 }	 // namespace VaCuusBundlePack
 #endif	  // WITH_EDITOR
 
@@ -235,8 +231,10 @@ public:
 	//~ Begin UObject
 	VACUUS_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
-	// UE 4.27: cook-time packing is UE5-only (the 4.27 build serves documents loose).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	VACUUS_API virtual void PreSave(const ITargetPlatform* TargetPlatform) override;
+	VACUUS_API virtual void ClearAllCachedCookedPlatformData() override;
+#else
 	VACUUS_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	VACUUS_API virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
 	VACUUS_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& Context) override;
@@ -262,7 +260,8 @@ private:
 	 * Cook-only state -- deliberately NOT UPROPERTYs (see the class comment). During a
 	 * cook save these are transient: PreSave fills, Serialize writes (three times, all
 	 * from this one pack -- Object.h:272-274 warns Serialize runs thrice per object in
-	 * SavePackage, which is exactly why the pack is in PreSave), PostSaveRoot clears.
+	 * SavePackage, which is exactly why the pack is in PreSave). The cooker clears
+	 * the transients after saving.
 	 * During a cooked LOAD they are the loaded data the mount table consumes.
 	 */
 	VaCuusBundleFormat::FCookedIndex CookedIndex;
@@ -272,5 +271,8 @@ private:
 #if WITH_EDITOR
 	/** PreSave's pack (cooking only): enumerate + pack the loose tree into the members above. */
 	void PackForCook();
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	bool bPackedForCook = false;
+#endif
 #endif
 };

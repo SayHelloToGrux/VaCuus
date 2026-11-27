@@ -15,6 +15,9 @@
 #endif
 
 #if WITH_EDITOR
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Serialization/CustomVersion.h"
+#endif
 #if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "Cooker/CookDependency.h"
 // UE::Cook::FCookDependencyContext, complete (HashBundleTree below calls Update and
@@ -419,7 +422,6 @@ bool Pack(TArray<FSourceFile> Files, VaCuusBundleFormat::FCookedIndex& OutIndex,
 	// entry's offset/size fields (so "ab"+"c" cannot collide with "a"+"bc"), then the
 	// blob itself. Surfaced by vacuus.DumpBundle so the determinism observable
 	// persists into the field (spec M6 2(c)).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	FBlake3 Hasher;
 	for (const FVaCuusBundleEntry& Entry : OutIndex.Entries)
 	{
@@ -433,7 +435,6 @@ bool Pack(TArray<FSourceFile> Files, VaCuusBundleFormat::FCookedIndex& OutIndex,
 		Hasher.Update(OutPayload.GetData(), OutPayload.Num());
 	}
 	OutIndex.ContentHash = Hasher.Finalize();
-#endif
 
 	return true;
 }
@@ -553,8 +554,11 @@ void UVaCuusBundle::Serialize(FArchive& Ar)
 		// per cooking target, so a multi-platform cook diverges correctly (Win64
 		// maps, Linux/macOS inherit Generic's false and cook inline).
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-		// UE 4.27: no SerializeWithFlags; the bundle is never cooked there (docs/ue4.27-port.md).
+		const uint32 SavedFlags = Payload.GetBulkDataFlags();
+		const bool bMapped = Ar.CookingTarget()->SupportsFeature(ETargetPlatformFeatures::MemoryMappedFiles);
+		Payload.SetBulkDataFlags(bMapped ? (BULKDATA_Force_NOT_InlinePayload | BULKDATA_MemoryMappedPayload) : BULKDATA_ForceInlinePayload);
 		Payload.Serialize(Ar, this);
+		Payload.ResetBulkDataFlags(SavedFlags);
 #else
 		const bool bMapped = Ar.CookingTarget()->SupportsFeature(ETargetPlatformFeatures::MemoryMappedFiles);
 		Payload.SerializeWithFlags(Ar, this,
@@ -581,7 +585,49 @@ void UVaCuusBundle::Serialize(FArchive& Ar)
 
 #if WITH_EDITOR
 
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+void UVaCuusBundle::PreSave(const ITargetPlatform* TargetPlatform)
+{
+	Super::PreSave(TargetPlatform);
+	if (TargetPlatform)
+	{
+		bPackedForCook = true;
+		PackForCook();
+	}
+}
+
+void UVaCuusBundle::ClearAllCachedCookedPlatformData()
+{
+	if (bPackedForCook)
+	{
+		CookedIndex.Reset();
+		Payload.RemoveBulkData();
+		bPackedForCook = false;
+	}
+	Super::ClearAllCachedCookedPlatformData();
+}
+
+void VaCuusBundlePack::RegisterLegacyCookDependencies()
+{
+	VaCuusBundleFormat::FCookedIndex Index;
+	TArray64<uint8> Payload;
+	FString Error;
+	if (!Pack(EnumerateShippedTree(), Index, Payload, &Error))
+	{
+		UE_LOG(LogVaCuus, Error, TEXT("Could not fingerprint the VaCuus bundle cook inputs: %s"), *Error);
+		return;
+	}
+
+	// The 4.27 cooker compares all registered custom version keys against the previous
+	// sandbox's metadata. A changed tree invalidates the target's entire cook sandbox.
+	// No package calls UsingCustomVersion for this key.
+	uint32 Digest[4];
+	FMemory::Memcpy(Digest, Index.ContentHash.GetBytes(), sizeof(Digest));
+	static const FCustomVersionRegistration CookInputs(FGuid(Digest[0], Digest[1], Digest[2], Digest[3]),
+		VaCuusBundleFormat::Version, TEXT("VaCuusBundleTree"));
+	UE_LOG(LogVaCuus, Display, TEXT("VaCuus bundle cook inputs: %s"), *VaCuusBundleFormat::HashToHex(Index.ContentHash));
+}
+#else
 void UVaCuusBundle::PreSave(FObjectPreSaveContext SaveContext)
 {
 	Super::PreSave(SaveContext);

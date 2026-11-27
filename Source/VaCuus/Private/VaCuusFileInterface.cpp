@@ -67,7 +67,7 @@ struct FOpenFile
 	 * one, mid-read -- is what actually frees the bytes (spec M6 section 4; the
 	 * unmount-race test observes exactly this).
 	 */
-	TSharedPtr<FVaCuusBundleMount> Mount;
+	TSharedPtr<FVaCuusBundleMount, ESPMode::ThreadSafe> Mount;
 };
 
 FOpenFile* ToFile(Rml::FileHandle File)
@@ -104,7 +104,7 @@ FVaCuusFileInterface::~FVaCuusFileInterface()
 	// single-RmlUi-session (packaged) process, the reconciliation's venue: the automation
 	// suite runs many sessions, and there the per-interface totals reset per session
 	// while the script-serving statics are process-monotonic.
-	for (const TSharedRef<FVaCuusBundleMount>& Record : FVaCuusBundleMountTable::GetAllRecords())
+	for (const TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>& Record : FVaCuusBundleMountTable::GetAllRecords())
 	{
 		UE_LOG(LogVaCuus, Log, TEXT("  bundle '%s' served %llu open(s)"), *Record->BundleName,
 			static_cast<uint64>(Record->ServedOpens.load(std::memory_order_relaxed)));
@@ -123,10 +123,10 @@ Rml::FileHandle FVaCuusFileInterface::Open(const Rml::String& Path)
 	// (and live reload) is preserved exactly where it matters.
 	if (FPaths::IsRelative(RequestedPath))
 	{
-		if (const TSharedPtr<const FVaCuusBundleLookup> Lookup = FVaCuusBundleMountTable::GetLookup())
+		if (const TSharedPtr<const FVaCuusBundleLookup, ESPMode::ThreadSafe> Lookup = FVaCuusBundleMountTable::GetLookup())
 		{
 			const FString NormalizedPath = VaCuusBundleFormat::NormalizePath(RequestedPath);
-			for (const TSharedRef<FVaCuusBundleMount>& Mount : Lookup->Mounts)
+			for (const TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>& Mount : Lookup->Mounts)
 			{
 				const FVaCuusBundleEntry* Entry = Mount->FindEntry(NormalizedPath);
 				if (Entry == nullptr)
@@ -155,7 +155,7 @@ Rml::FileHandle FVaCuusFileInterface::Open(const Rml::String& Path)
 				// fallback usually means the pack missed a file -- say WHICH bundles
 				// were probed, at Warning, before quietly serving from disk.
 				TArray<FString> ProbedNames;
-				for (const TSharedRef<FVaCuusBundleMount>& Mount : Lookup->Mounts)
+				for (const TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>& Mount : Lookup->Mounts)
 				{
 					ProbedNames.Add(Mount->BundleName);
 				}

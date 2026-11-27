@@ -26,7 +26,7 @@ namespace VaCuusBundleMountPrivate
 static FCriticalSection GLock;
 
 /** The immutable published lookup; replaced whole on every mount/unmount (the snapshot pattern, spec M6 section 4). */
-static TSharedPtr<const FVaCuusBundleLookup> GLookup;
+static TSharedPtr<const FVaCuusBundleLookup, ESPMode::ThreadSafe> GLookup;
 
 /**
  * Every record that ever stole a payload region, PLUS the currently-mounted transient
@@ -34,7 +34,7 @@ static TSharedPtr<const FVaCuusBundleLookup> GLookup;
  * so the record is the only thing that can ever serve that asset again (spec M6 2(b)).
  * Transient records leave on unmount: nothing was stolen and a re-pack is cheap.
  */
-static TArray<TSharedRef<FVaCuusBundleMount>> GRecords;
+static TArray<TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>> GRecords;
 
 static bool IsMountedLocked(const FString& BundleName)
 {
@@ -42,7 +42,7 @@ static bool IsMountedLocked(const FString& BundleName)
 	{
 		return false;
 	}
-	for (const TSharedRef<FVaCuusBundleMount>& Mount : GLookup->Mounts)
+	for (const TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>& Mount : GLookup->Mounts)
 	{
 		if (Mount->BundleName == BundleName)
 		{
@@ -52,16 +52,16 @@ static bool IsMountedLocked(const FString& BundleName)
 	return false;
 }
 
-static TSharedRef<FVaCuusBundleMount>* FindRecordLocked(const FString& BundleName)
+static TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>* FindRecordLocked(const FString& BundleName)
 {
 	return GRecords.FindByPredicate(
-		[&BundleName](const TSharedRef<FVaCuusBundleMount>& Record) { return Record->BundleName == BundleName; });
+		[&BundleName](const TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>& Record) { return Record->BundleName == BundleName; });
 }
 
 /** Publishes a new lookup = the current one plus Mount at the end (mount order; first hit wins). */
-static void PublishMountLocked(const TSharedRef<FVaCuusBundleMount>& Mount)
+static void PublishMountLocked(const TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>& Mount)
 {
-	TSharedRef<FVaCuusBundleLookup> NewLookup = MakeShared<FVaCuusBundleLookup>();
+	TSharedRef<FVaCuusBundleLookup, ESPMode::ThreadSafe> NewLookup = MakeShared<FVaCuusBundleLookup, ESPMode::ThreadSafe>();
 	if (GLookup.IsValid())
 	{
 		NewLookup->Mounts = GLookup->Mounts;
@@ -71,7 +71,7 @@ static void PublishMountLocked(const TSharedRef<FVaCuusBundleMount>& Mount)
 }
 
 /** Builds the lookup/entry map shared by both mount paths, and the one mount log line. */
-static void FinishAndPublishLocked(const TSharedRef<FVaCuusBundleMount>& Mount)
+static void FinishAndPublishLocked(const TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>& Mount)
 {
 	Mount->PathToEntry.Reserve(Mount->Entries.Num());
 	for (int32 EntryIndex = 0; EntryIndex < Mount->Entries.Num(); ++EntryIndex)
@@ -132,7 +132,7 @@ bool FVaCuusBundleMountTable::MountBundle(UVaCuusBundle* Bundle)
 		return true;
 	}
 
-	if (TSharedRef<FVaCuusBundleMount>* Retained = FindRecordLocked(BundleName))
+	if (TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>* Retained = FindRecordLocked(BundleName))
 	{
 		// The re-mount path the steal-once rule forces: the region was stolen into
 		// this record on the first mount and CANNOT be stolen again, so the record is
@@ -206,15 +206,11 @@ bool FVaCuusBundleMountTable::MountBundle(UVaCuusBundle* Bundle)
 		return false;
 	}
 
-	TSharedRef<FVaCuusBundleMount> Mount = MakeShared<FVaCuusBundleMount>();
+	TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe> Mount = MakeShared<FVaCuusBundleMount, ESPMode::ThreadSafe>();
 	Mount->BundleName = BundleName;
 	Mount->Provenance = Bundle->SourceNote;
 	Mount->ContentHashHex = VaCuusBundleFormat::HashToHex(CookedIndex.ContentHash);
-#if UE_VERSION_OLDER_THAN(5, 0, 0)
-	Mount->bMemoryMapped = false; // UE 4.27's FOwnedBulkDataPtr does not say; nothing on 4.27 mounts a bundle
-#else
-	Mount->bMemoryMapped = OwnedRegion.IsValid() && OwnedRegion->IsDataMemoryMapped();
-#endif
+	Mount->bMemoryMapped = OwnedRegion.IsValid() && OwnedRegion->GetMappedRegion() != nullptr;
 	Mount->Base = Base;
 	Mount->PayloadSize = BulkSize;
 	Mount->Entries = CookedIndex.Entries;
@@ -270,21 +266,21 @@ bool FVaCuusBundleMountTable::MountTransient(const FString& Name, const FString&
 	// up fresh loose edits, so the stale record leaves the lookup and the list. Any
 	// open handle still holds its own reference to the old record -- the bytes
 	// outlive the replacement, exactly as they outlive an unmount.
-	if (TSharedRef<FVaCuusBundleMount>* Existing = FindRecordLocked(Name))
+	if (TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>* Existing = FindRecordLocked(Name))
 	{
 		UE_LOG(LogVaCuus, Log, TEXT("Transient bundle '%s' is being replaced by a fresh pack"), *Name);
-		const TSharedRef<FVaCuusBundleMount> Old = *Existing;
+		const TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe> Old = *Existing;
 		GRecords.Remove(Old);
 		if (GLookup.IsValid())
 		{
-			TSharedRef<FVaCuusBundleLookup> NewLookup = MakeShared<FVaCuusBundleLookup>();
+			TSharedRef<FVaCuusBundleLookup, ESPMode::ThreadSafe> NewLookup = MakeShared<FVaCuusBundleLookup, ESPMode::ThreadSafe>();
 			NewLookup->Mounts = GLookup->Mounts;
 			NewLookup->Mounts.Remove(Old);
 			GLookup = NewLookup;
 		}
 	}
 
-	TSharedRef<FVaCuusBundleMount> Mount = MakeShared<FVaCuusBundleMount>();
+	TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe> Mount = MakeShared<FVaCuusBundleMount, ESPMode::ThreadSafe>();
 	Mount->BundleName = Name;
 	Mount->Provenance = Provenance;
 	Mount->ContentHashHex = VaCuusBundleFormat::HashToHex(Index.ContentHash);
@@ -347,10 +343,10 @@ bool FVaCuusBundleMountTable::UnmountBundle(const FString& BundleName)
 		return false;
 	}
 
-	TSharedRef<FVaCuusBundleLookup> NewLookup = MakeShared<FVaCuusBundleLookup>();
+	TSharedRef<FVaCuusBundleLookup, ESPMode::ThreadSafe> NewLookup = MakeShared<FVaCuusBundleLookup, ESPMode::ThreadSafe>();
 	NewLookup->Mounts = GLookup->Mounts;
 	const int32 NumRemoved = NewLookup->Mounts.RemoveAll(
-		[&BundleName](const TSharedRef<FVaCuusBundleMount>& Mount) { return Mount->BundleName == BundleName; });
+		[&BundleName](const TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>& Mount) { return Mount->BundleName == BundleName; });
 	if (NumRemoved == 0)
 	{
 		return false;
@@ -364,9 +360,9 @@ bool FVaCuusBundleMountTable::UnmountBundle(const FString& BundleName)
 	// before the Remove: TArray::Remove asserts on an element reference aliasing the
 	// array being modified (Array.h:2196), and FindRecordLocked returns exactly that.
 	bool bTransient = false;
-	if (const TSharedRef<FVaCuusBundleMount>* RecordPtr = FindRecordLocked(BundleName))
+	if (const TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>* RecordPtr = FindRecordLocked(BundleName))
 	{
-		const TSharedRef<FVaCuusBundleMount> Record = *RecordPtr;
+		const TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe> Record = *RecordPtr;
 		bTransient = !Record->OwnedRegion.IsValid();
 		if (bTransient)
 		{
@@ -392,7 +388,7 @@ int32 FVaCuusBundleMountTable::UnmountAll()
 		{
 			return 0;
 		}
-		for (const TSharedRef<FVaCuusBundleMount>& Mount : GLookup->Mounts)
+		for (const TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>& Mount : GLookup->Mounts)
 		{
 			Names.Add(Mount->BundleName);
 		}
@@ -406,7 +402,7 @@ int32 FVaCuusBundleMountTable::UnmountAll()
 	return NumUnmounted;
 }
 
-TSharedPtr<const FVaCuusBundleLookup> FVaCuusBundleMountTable::GetLookup()
+TSharedPtr<const FVaCuusBundleLookup, ESPMode::ThreadSafe> FVaCuusBundleMountTable::GetLookup()
 {
 	using namespace VaCuusBundleMountPrivate;
 	FScopeLock Lock(&GLock);
@@ -415,14 +411,14 @@ TSharedPtr<const FVaCuusBundleLookup> FVaCuusBundleMountTable::GetLookup()
 
 bool FVaCuusBundleMountTable::ContainsPath(const FString& RelativePath, FString* OutBundleName)
 {
-	const TSharedPtr<const FVaCuusBundleLookup> Lookup = GetLookup();
+	const TSharedPtr<const FVaCuusBundleLookup, ESPMode::ThreadSafe> Lookup = GetLookup();
 	if (!Lookup.IsValid())
 	{
 		return false;
 	}
 
 	const FString NormalizedPath = VaCuusBundleFormat::NormalizePath(RelativePath);
-	for (const TSharedRef<FVaCuusBundleMount>& Mount : Lookup->Mounts)
+	for (const TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>& Mount : Lookup->Mounts)
 	{
 		if (Mount->FindEntry(NormalizedPath) != nullptr)
 		{
@@ -436,7 +432,7 @@ bool FVaCuusBundleMountTable::ContainsPath(const FString& RelativePath, FString*
 	return false;
 }
 
-TArray<TSharedRef<FVaCuusBundleMount>> FVaCuusBundleMountTable::GetAllRecords()
+TArray<TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>> FVaCuusBundleMountTable::GetAllRecords()
 {
 	using namespace VaCuusBundleMountPrivate;
 	FScopeLock Lock(&GLock);
@@ -598,13 +594,13 @@ static struct FVaCuusBundleEnableBinder
  */
 static void DumpBundles()
 {
-	const TArray<TSharedRef<FVaCuusBundleMount>> Records = FVaCuusBundleMountTable::GetAllRecords();
-	const TSharedPtr<const FVaCuusBundleLookup> Lookup = FVaCuusBundleMountTable::GetLookup();
+	const TArray<TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>> Records = FVaCuusBundleMountTable::GetAllRecords();
+	const TSharedPtr<const FVaCuusBundleLookup, ESPMode::ThreadSafe> Lookup = FVaCuusBundleMountTable::GetLookup();
 	const int32 NumMounted = Lookup.IsValid() ? Lookup->Mounts.Num() : 0;
 
 	UE_LOG(LogVaCuus, Display, TEXT("DumpBundle: %d record(s), %d mounted"), Records.Num(), NumMounted);
 
-	for (const TSharedRef<FVaCuusBundleMount>& Record : Records)
+	for (const TSharedRef<FVaCuusBundleMount, ESPMode::ThreadSafe>& Record : Records)
 	{
 		const bool bMounted = Lookup.IsValid() && Lookup->Mounts.Contains(Record);
 		UE_LOG(LogVaCuus, Display, TEXT("  '%s' [%s]: %d entries, %lld bytes, %s, hash %s, served %llu open(s)"),

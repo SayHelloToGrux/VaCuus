@@ -1,7 +1,6 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
 // UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "Misc/AutomationTest.h"
 #include "VaCuusBundle.h"
 #include "VaCuusBundleMount.h"
@@ -238,11 +237,11 @@ bool FVaCuusVectorLimitsTest::RunTest(const FString& Parameters)
 	if (!TestTrue(TEXT("initialized"), Fixture.Init())) return false;
 	Fixture.Load("<svg style=\"width:4097px\"><rect width=\"16\" height=\"16\"/></svg><lottie src=\"animation.json\" style=\"width:4097px\"/>");
 	auto Oversized = Fixture.Frame();
-	TestTrue(TEXT("oversized vectors allocate no bitmap"), Oversized && Oversized->NewTextures.IsEmpty());
+	TestTrue(TEXT("oversized vectors allocate no bitmap"), Oversized && Oversized->NewTextures.Num() == 0);
 	AddExpectedError(TEXT("Could not construct the lottie animation"), EAutomationExpectedErrorFlags::Contains, 2);
 	Fixture.Load("<lottie src=\"invalid.json\"/><lottie src=\"zero-rate.json\"/>");
 	auto Invalid = Fixture.Frame();
-	TestTrue(TEXT("malformed JSON and zero frame rate allocate no bitmap"), !Invalid || Invalid->NewTextures.IsEmpty());
+	TestTrue(TEXT("malformed JSON and zero frame rate allocate no bitmap"), !Invalid || Invalid->NewTextures.Num() == 0);
 	Fixture.Close();
 	return true;
 }
@@ -285,4 +284,3 @@ bool FVaCuusLottieCostTest::RunTest(const FString& Parameters)
 	return true;
 }
 #endif
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

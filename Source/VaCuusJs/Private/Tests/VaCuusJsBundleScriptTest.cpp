@@ -1,7 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
+#include "VaCuusTestCompat.h"
 // UE 4.27: the automation suite targets UE5 APIs and is not built on UE 4.x (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 #include "Misc/AutomationTest.h"
 
@@ -100,8 +100,7 @@ bool FVaCuusJsBundleScriptTest::RunTest(const FString& Parameters)
 	// Warning names the probed bundle, and the serve lands in the LOOSE tally the
 	// teardown line prints. Occurrence count 1 is load-bearing: the unmounted loose
 	// leg below runs the same read with no mounts, and a second firing would fail it.
-	AddExpectedMessagePlain(TEXT("is in NO mounted bundle (probed: <TestJsBundle>)"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("is in NO mounted bundle (probed: <TestJsBundle>)"), ELogVerbosity::Warning, 1);
 	{
 		FString MountedLooseSource;
 		FString MountedLooseServedFrom;
@@ -147,4 +146,3 @@ bool FVaCuusJsBundleScriptTest::RunTest(const FString& Parameters)
 }
 
 #endif	  // WITH_DEV_AUTOMATION_TESTS
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

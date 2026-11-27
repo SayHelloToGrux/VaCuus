@@ -37,16 +37,18 @@ UE 4.27 and on an Oculus 4.27 fork.
   x64 Visual Studio 2022 Developer PowerShell, run `Tools/ue427_build_quickjs.ps1` with
   `-IntermediateDirectory` pointing to a scratch directory. The archive targets Unreal's default
   dynamic release CRT.
+- Cooking and mounting `UVaCuusBundle` assets. The 4.27 cook uses the legacy `PreSave` target
+  platform argument and releases the staging data through `ClearAllCachedCookedPlatformData`.
+  The portable unkeyed BLAKE3 implementation produces the same 32-byte index hash as UE5.
+  Set `[VaCuus] BundleAssetPath` in `DefaultGame.ini` and include that asset's directory in
+  `DirectoriesToAlwaysCook`. The cooked game mounts the bundle from the game-instance subsystem.
 
 ## What is not built on 4.27
 
 Each of these is compiled out whole on 4.x; UE5 builds them as before.
 
-- **Cook-time bundle packing** (BLAKE3, cook dependencies, `PreSave`/`OnCookEvent`). Documents are served
-  as loose files; `UVaCuusBundle` and the mount table exist but nothing mounts on 4.27.
 - **The demos and their console commands** (`VaCuusRender.cpp` keeps only the module, plus `VaCuusWorldDemo.cpp`).
-- **Deferred automation cases** stay guarded with the corresponding demo,
-  and bundle implementations. Cases that require parallel RHI upload, world-panel mip
+- **Deferred automation cases** stay guarded with the corresponding demos. Cases that require parallel RHI upload, world-panel mip
   generation, or the UE5 automation log category filter also remain guarded.
 
 ## Behaviour differences on 4.27
@@ -58,6 +60,12 @@ Each of these is compiled out whole on 4.x; UE5 builds them as before.
 - **Virtual keyboard**: VaCuus uses the platform's native predicate by default. On 4.27,
   `vacuus.AllowVirtualKeyboard 1` also enables VaCuus's keyboard route for desktop testing.
   Win64's generic platform text field does not display an OS keyboard.
+- **Bundle cook dependencies**: the 4.27 `Cook` commandlet fingerprints the shipped tree at
+  startup. Stock 4.27 compares the fingerprint with its saved cook metadata. A changed tree
+  invalidates the target's entire iterative cook sandbox because the legacy cooker has no
+  per-package external file dependencies. Use the commandlet for iterative cooks. Native
+  in-editor cooks do not register this dependency and retain their payload until repack or GC.
+  The launcher Win64 target reports memory mapping disabled, so its cooked bundle is resident.
 - **`FUtf8String` / `FAnsiString` properties** (UE5 types) are not bound.
 - **The world subsystem's begin-play hook** subscribes to `UWorld::OnWorldBeginPlay` (4.27's
   `UWorldSubsystem` has no `OnWorldBeginPlay`).
@@ -158,6 +166,17 @@ accept instead (for example a raw object pointer instead of `TObjectPtr`).
   - the `FontGlyph` member-count guard in `FontFaceHandleDefault.cpp` is C++20-only.
 
 ## Verification on 4.27
+
+- Full-port bundle stage. An unchanged iterative cook kept the existing bundle. Editing only
+  the loose JavaScript changed the tree fingerprint, invalidated the sandbox, and repacked the
+  bundle. A packaged Win64 Development game mounted it and rendered the bundled document.
+  `UnrealPak -List` and the staged filesystem confirmed the proof RML and JavaScript had no
+  standalone copies. The game served five document/resource opens and one script read from the
+  bundle, with zero loose reads. The edited script logged its new marker in the packaged game.
+  `.work/evidence/06-cooked-bundle.png` shows the bundled script's text over the game scene.
+  All 15 focused editor tests passed, including internal pack, mount, unmount race, live-reload
+  shadowing, script reads, vector resources, and the official BLAKE3 unkeyed vectors. The Win64
+  editor and game builds had zero errors and no new VaCuus warnings.
 
 - Full-port JavaScript stage. All 80 focused Win64 editor tests passed. The Win64 editor and
   Quest arm64 game target built with zero errors and no new VaCuus warnings. The tests cover
