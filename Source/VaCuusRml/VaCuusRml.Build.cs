@@ -1,7 +1,15 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 
 using UnrealBuildTool;
+#if UE_5_0_OR_LATER
 using EpicGames.Core;
+#else
+// UE 4.27: FileReference/DirectoryReference live in Tools.DotNETCommon (EpicGames.Core is
+// the UE5 name of the same assembly). UBT defines UE_4_xx_OR_LATER / UE_5_x_OR_LATER for
+// rules files, which is what every #if in these Build.cs files keys on.
+using Tools.DotNETCommon;
+using System.Linq;
+#endif
 using System.IO;
 
 public class VaCuusRml : ModuleRules
@@ -47,23 +55,40 @@ public class VaCuusRml : ModuleRules
 		PluginDescriptor Descriptor = PluginDescriptor.FromFile(DescriptorFile);
 		if (!Descriptor.SupportsTargetPlatform(Target.Platform))
 		{
+#if UE_5_0_OR_LATER
 			string Declared = string.Join(", ", Descriptor.GetSupportedTargetPlatformNames() ?? new string[0]);
-			throw new BuildException(
-				$"VaCuus does not support {Target.Platform}. VaCuus.uplugin declares SupportedTargetPlatforms " +
-				$"= [{Declared}], and the plugin has never been built or run anywhere else. You are seeing this " +
-				$"message -- rather than the plugin quietly vanishing, which is what happens without a module " +
-				$"dependency -- because one of your modules depends on a VaCuus module, which makes UBT compile " +
-				$"part of the plugin even after dropping it for {Target.Platform}. Drop the dependency for this " +
-				$"platform, or ask for the platform.");
+#else
+			// UE 4.27: no GetSupportedTargetPlatformNames(); the same names come from the list.
+			string Declared = Descriptor.SupportedTargetPlatforms == null ? "" :
+				string.Join(", ", Descriptor.SupportedTargetPlatforms.Select(P => P.ToString()));
+#endif
+			// string.Format rather than $"...": UBT 4.27 compiles rules with C# 5, which has no
+			// string interpolation. Same message on every engine.
+			throw new BuildException(string.Format(
+				"VaCuus does not support {0}. VaCuus.uplugin declares SupportedTargetPlatforms " +
+				"= [{1}], and the plugin has never been built or run anywhere else. You are seeing this " +
+				"message -- rather than the plugin quietly vanishing, which is what happens without a module " +
+				"dependency -- because one of your modules depends on a VaCuus module, which makes UBT compile " +
+				"part of the plugin even after dropping it for {0}. Drop the dependency for this " +
+				"platform, or ask for the platform.", Target.Platform, Declared));
 		}
 
 		PCHUsage = PCHUsageMode.NoPCHs;
 		bUseUnity = false;
+#if UE_5_0_OR_LATER
 		CppCompileWarningSettings.UndefinedIdentifierWarningLevel = WarningLevel.Off;
 		CppCompileWarningSettings.ShadowVariableWarningLevel = WarningLevel.Off;
 		bWarningsAsErrors = false;
-		bEnableExceptions = false;
 		CppStandard = CppStandardVersion.Cpp20;
+#else
+		// UE 4.27: the warning switches sit directly on ModuleRules (no CppCompileWarningSettings,
+		// no bWarningsAsErrors), and C++17 is the newest standard UBT 4.27 offers
+		// (CppStandardVersion.Latest is also -std=c++17 on Android). RmlUi needs no more than C++17.
+		bEnableUndefinedIdentifierWarnings = false;
+		ShadowVariableWarningLevel = WarningLevel.Off;
+		CppStandard = CppStandardVersion.Cpp17;
+#endif
+		bEnableExceptions = false;
 
 		string RmlRoot = Path.Combine(ModuleDirectory, "../ThirdParty/RmlUi");
 

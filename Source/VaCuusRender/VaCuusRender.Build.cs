@@ -90,6 +90,14 @@ public class VaCuusRender : ModuleRules
 	public VaCuusRender(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+#if !UE_5_0_OR_LATER
+		// UE 4.27 defaults modules to C++14; the plugin's code is C++17 (UE5 builds it as C++20).
+		CppStandard = CppStandardVersion.Cpp17;
+		// UE 4.27: the UE5-only sources (screen host, glass, material tier, demos) are compiled out
+		// whole, which puts the version macro's include ahead of their own header; UBT 4.27's
+		// first-include check would refuse that.
+		bEnforceIWYU = false;
+#endif
 
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core",

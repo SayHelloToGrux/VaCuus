@@ -7,6 +7,12 @@ public class VaCuus : ModuleRules
 	public VaCuus(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+#if !UE_5_0_OR_LATER
+		// UE 4.27 defaults modules to C++14; the plugin's code is C++17 (UE5 builds it as C++20).
+		CppStandard = CppStandardVersion.Cpp17;
+		// UE5 adds a module's Internal/ folder to the include path of same-plugin dependents; 4.27 does not.
+		PublicIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Internal"));
+#endif
 
 		PublicDependencyModuleNames.AddRange(new string[] {
 			// EMouseCursor::Type is part of the published interactive snapshot

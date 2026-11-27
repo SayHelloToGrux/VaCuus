@@ -7,6 +7,10 @@ public class VaCuusEditor : ModuleRules
 	public VaCuusEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+#if !UE_5_0_OR_LATER
+		// UE 4.27 defaults modules to C++14; the plugin's code is C++17 (UE5 builds it as C++20).
+		CppStandard = CppStandardVersion.Cpp17;
+#endif
 
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core",

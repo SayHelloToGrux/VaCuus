@@ -12,17 +12,31 @@ public class VaCuusJs : ModuleRules
 		// is plain C).
 		PCHUsage = PCHUsageMode.NoPCHs;
 		bUseUnity = false;
+#if UE_5_0_OR_LATER
 		CppCompileWarningSettings.UndefinedIdentifierWarningLevel = WarningLevel.Off;
 		CppCompileWarningSettings.ShadowVariableWarningLevel = WarningLevel.Off;
 		bWarningsAsErrors = false;
-		bEnableExceptions = false;
 		CppStandard = CppStandardVersion.Cpp20;
+#else
+		// UE 4.27: the warning switches sit directly on ModuleRules (no CppCompileWarningSettings,
+		// no bWarningsAsErrors), and C++17 is the newest standard UBT 4.27 offers
+		// (CppStandardVersion.Latest is also -std=c++17 on Android). The QuickJS glue needs no more than C++17.
+		bEnableUndefinedIdentifierWarnings = false;
+		ShadowVariableWarningLevel = WarningLevel.Off;
+		CppStandard = CppStandardVersion.Cpp17;
+#endif
+		bEnableExceptions = false;
 
 		// The relay .c TUs in Private/Gen (see gen_relays.sh). Upstream builds C11
 		// with GNU extensions (quickjs-ng CMakeLists.txt:9-11); UBT's C11 is strict
 		// -std=c11 (ClangToolChain.cs:559-561), which clang accepts for these
 		// sources with warnings, and warnings are not errors here.
+#if UE_5_0_OR_LATER
 		CStandard = CStandardVersion.C11;
+#else
+		// UE 4.27 has no CStandard. Its Android toolchain compiles .c as `-x c` with no -std,
+		// i.e. clang's default gnu11 -- upstream's own C11 + GNU extensions.
+#endif
 
 		// PRIVATE include path, deliberately: upstream static-build declarations hide
 		// JS_* symbol visibility, so nothing outside this module could link against
@@ -37,6 +51,13 @@ public class VaCuusJs : ModuleRules
 		// USING_QJS_SHARED: this is a static-style embed; the Win32 JS_EXTERN
 		// branch degrades to nothing without them, and the non-Win32 branch also requires BUILDING_QJS_SHARED.
 		PrivateDefinitions.Add("_GNU_SOURCE");
+#if UE_5_0_OR_LATER
+		PrivateDefinitions.Add("VACUUS_WITH_JS=1");
+#else
+		// UE 4.27: JavaScript is not built (docs/ue4.27-port.md). The module stays, empty, so the
+		// descriptor is the same on both engines; every source in it is behind VACUUS_WITH_JS.
+		PrivateDefinitions.Add("VACUUS_WITH_JS=0");
+#endif
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			PrivateDefinitions.Add("WIN32_LEAN_AND_MEAN");
