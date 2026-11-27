@@ -42,14 +42,17 @@ UE 4.27 and on an Oculus 4.27 fork.
   The portable unkeyed BLAKE3 implementation produces the same 32-byte index hash as UE5.
   Set `[VaCuus] BundleAssetPath` in `DefaultGame.ini` and include that asset's directory in
   `DirectoriesToAlwaysCook`. The cooked game mounts the bundle from the game-instance subsystem.
+- Demo commands for the screen HUD, inputs, models, scripting, glass, UI materials, engine textures,
+  vectors, localization, catalog, UMG, and world panels. `vacuus.M5MatSpike` loads the 4.27 materials
+  under `/VaCuus/UE4`. `vacuus.Bundle.CreateAsset` defaults to `/VaCuus/UE4/Bundles/DevUIBundle`, which
+  `Tools/ue427_author_demo_bundle.py` also authors. Generate the catalog documents and art with
+  `Tools/gen_catalog_art.py` before running the catalog commands.
 
 ## What is not built on 4.27
 
-Each of these is compiled out whole on 4.x; UE5 builds them as before.
-
-- **The demos and their console commands** (`VaCuusRender.cpp` keeps only the module, plus `VaCuusWorldDemo.cpp`).
-- **Deferred automation cases** stay guarded with the corresponding demos. Cases that require parallel RHI upload, world-panel mip
-  generation, or the UE5 automation log category filter also remain guarded.
+- **`vacuus.WorldDemo.Mips`** is guarded on 4.27 because the world renderer uses a single-mip target.
+- **Automation cases** requiring parallel RHI upload, world-panel mip generation, or the UE5
+  automation log category filter remain guarded.
 
 ## Behaviour differences on 4.27
 
@@ -166,6 +169,20 @@ accept instead (for example a raw object pointer instead of `TObjectPtr`).
   - the `FontGlyph` member-count guard in `FontFaceHandleDefault.cpp` is C++20-only.
 
 ## Verification on 4.27
+
+- Full-port demo stage. The Win64 editor and Quest arm64 game targets built with zero
+  errors and no new VaCuus warnings. All 21 game smoke cases passed across the initial
+  sweep and the focused rerun. The world demo reported its render-target copy and
+  applied the decode setting. The interactive world demo passed all 16 input
+  assertions. The full test sweep reported 350 passes and one RefHud timing failure
+  while game smokes were running. The same test passed on its own. The opt-in
+  `Proof.LiveReload.PIE` test passed with an external stylesheet edit. The inspected
+  before and after screenshots show the HUD's background changing to navy.
+  Under `.work/evidence`, `07-demo-glass.png` shows the rounded and square blur panes
+  and a sharp control. `07-demo-material.png` shows the four material cells and rounded
+  nine-slice borders. `07-demo-textures.png` shows both live scene captures and the
+  blue static icon. `07-demo-umg.png` and `07-demo-world.png` show the HUD composited
+  on screen and on the world panel.
 
 - Full-port bundle stage. An unchanged iterative cook kept the existing bundle. Editing only
   the loose JavaScript changed the tree fingerprint, invalidated the sandbox, and repacked the

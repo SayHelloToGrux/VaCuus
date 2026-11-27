@@ -1,10 +1,8 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
-// UE 4.27: not built there -- the screen Slate host, glass, UE materials in documents and the demos are UE5-only (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-
 #include "VaCuusDefines.h"
 #include "VaCuusDemoModel.h"
+#include "VaCuusEngineCompat.h"
 #include "VaCuusInteractiveSnapshot.h"
 #include "VaCuusView.h"
 #include "VaCuusWorldComponent.h"
@@ -338,7 +336,7 @@ static void SpawnPanel(FIntPoint Size, float Scale, FString DocumentPath, bool b
 
 			// Clamped, not trusted -- the value came from a document expression (the
 			// M4 driver's argument verbatim).
-			GState->Model.Ammo = FMath::Max(0, FMath::RoundToInt32(Value.Number));
+			GState->Model.Ammo = FMath::Max(0, VaCuusCompat::RoundToInt32(Value.Number));
 			++GState->NumAcceptedWrites;
 			UE_LOG(LogVaCuus, Display,
 				TEXT("vacuus.M5World: accepted routed write Ammo = %d (write #%llu); the next pump echoes it back"),
@@ -1006,6 +1004,7 @@ static void SetDecode(const TArray<FString>& Args)
 		});
 }
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 static void SetMips(const TArray<FString>& Args)
 {
 	if (Args.Num() < 1)
@@ -1028,6 +1027,7 @@ static void SetMips(const TArray<FString>& Args)
 				Component->GetRenderTarget() ? Component->GetRenderTarget()->GetNumMips() : 0);
 		});
 }
+#endif
 
 static void Shot(const TArray<FString>& Args)
 {
@@ -1096,11 +1096,13 @@ static FAutoConsoleCommand GDecodeCommand(
 	TEXT("Set the live panel MID's VaCuusDecodeSRGB scalar (<0|1> [delaySeconds]) — the WS-GAMMA A/B knob."),
 	FConsoleCommandWithArgsDelegate::CreateStatic(&SetDecode));
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 static FAutoConsoleCommand GMipsCommand(
 	TEXT("vacuus.WorldDemo.Mips"),
 	TEXT("Set the live panel's bGenerateMips (<0|1> [delaySeconds]) — the minification A/B knob: 0 restores the ")
 	TEXT("single-mip strobe, 1 restores the chain."),
 	FConsoleCommandWithArgsDelegate::CreateStatic(&SetMips));
+#endif
 
 static FAutoConsoleCommand GShotCommand(
 	TEXT("vacuus.WorldDemo.Shot"),
@@ -1112,4 +1114,3 @@ static FAutoConsoleCommand GStatsCommand(
 	TEXT("Print the live panel's sink counters: buffers arrived, copies issued, extent skips (WS-COPY-COST)."),
 	FConsoleCommandWithArgsDelegate::CreateStatic(&Stats));
 }	 // namespace VaCuusWorldDemo
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

@@ -275,7 +275,6 @@ void UVaCuusWidget::RetireView()
 	OwningSubsystem = nullptr;
 }
 
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 namespace VaCuusUMGDemo
 {
 /**
@@ -406,6 +405,5 @@ static FAutoConsoleCommand GToggleCommand(
 	FConsoleCommandDelegate::CreateStatic(&Toggle));
 }	 // namespace VaCuusUMGDemo
 
-#endif // UMG demo
 
 #undef LOCTEXT_NAMESPACE

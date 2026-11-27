@@ -1,12 +1,11 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 
 #include "Misc/EngineVersionComparison.h"
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "SVaCuusWidget.h"
-#endif
 #include "VaCuusContentPaths.h"
 #include "VaCuusDefines.h"
 #include "VaCuusDemoModel.h"
+#include "VaCuusEngineCompat.h"
 #include "VaCuusRefHudModel.h"
 #include "VaCuusTexDemoModel.h"
 #include "VaCuusTextureRegistry.h"
@@ -15,9 +14,7 @@
 #include "VaCuusReplayRenderer.h"
 #include "VaCuusStats.h"
 #include "VaCuusRmlDocumentHost.h"
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "VaCuusSlateElement.h"
-#endif
 #include "VaCuusStyleSet.h"
 #include "VaCuusSubsystem.h"
 #include "VaCuusTranslation.h"
@@ -60,8 +57,6 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
 /** The M5 acceptance demo's world-quad half (plan Task 9.1), defined in VaCuusWorldDemo.cpp (same module). */
-// UE 4.27: the demos and their console commands are UE5-only (docs/ue4.27-port.md).
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 namespace VaCuusWorldDemo
 {
 void SpawnM5HudQuad(const TCHAR* DocumentVfsPath, float DelaySeconds);
@@ -890,7 +885,7 @@ static void StartModelDriver(UVaCuusView* View)
 
 			// Clamped, not trusted: the value came from a document expression, and a HUD that
 			// can be clicked into negative ammo is a HUD that can be clicked into anything.
-			GState->DemoModel.Ammo = FMath::Max(0, FMath::RoundToInt32(Value.Number));
+			GState->DemoModel.Ammo = FMath::Max(0, VaCuusCompat::RoundToInt32(Value.Number));
 			UE_LOG(LogVaCuus, Display,
 				TEXT("vacuus.M4Demo: accepted routed write Ammo = %d; the next UpdateModel echoes it back through binding"),
 				GState->DemoModel.Ammo);
@@ -1182,24 +1177,30 @@ static void Toggle(const TCHAR* DocumentVfsPath)
 	// forced-republish remedy keeping the anim cell's Time-driven material moving.
 	if (FCString::Strcmp(GDocumentVfsPath, GM5MatSpikeVfsPath) == 0)
 	{
-		static const TPair<const TCHAR*, const TCHAR*> DemoMaterials[] = {
-			{TEXT("spike-translucent"), TEXT("/VaCuus/Spike/M_VaCuusSpike_Translucent.M_VaCuusSpike_Translucent")},
-			{TEXT("spike-additive"), TEXT("/VaCuus/Spike/M_VaCuusSpike_Additive.M_VaCuusSpike_Additive")},
-			{TEXT("spike-opaque"), TEXT("/VaCuus/Spike/M_VaCuusSpike_Opaque.M_VaCuusSpike_Opaque")},
-			{TEXT("spike-mid"), TEXT("/VaCuus/Spike/M_VaCuusSpike_MID.M_VaCuusSpike_MID")},
-			{TEXT("spike-anim"), TEXT("/VaCuus/Spike/M_VaCuusSpike_Anim.M_VaCuusSpike_Anim")},
-			{TEXT("demo-box"), TEXT("/VaCuus/Demo/M_VaCuusDemo_RoundedBox.M_VaCuusDemo_RoundedBox")}};
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#define VACUUS_MATERIAL_DEMO_ROOT TEXT("/VaCuus/UE4")
+#else
+#define VACUUS_MATERIAL_DEMO_ROOT TEXT("/VaCuus")
+#endif
+		static const struct { const TCHAR* Key; const TCHAR* Path; } DemoMaterials[] = {
+			{TEXT("spike-translucent"), VACUUS_MATERIAL_DEMO_ROOT TEXT("/Spike/M_VaCuusSpike_Translucent.M_VaCuusSpike_Translucent")},
+			{TEXT("spike-additive"), VACUUS_MATERIAL_DEMO_ROOT TEXT("/Spike/M_VaCuusSpike_Additive.M_VaCuusSpike_Additive")},
+			{TEXT("spike-opaque"), VACUUS_MATERIAL_DEMO_ROOT TEXT("/Spike/M_VaCuusSpike_Opaque.M_VaCuusSpike_Opaque")},
+			{TEXT("spike-mid"), VACUUS_MATERIAL_DEMO_ROOT TEXT("/Spike/M_VaCuusSpike_MID.M_VaCuusSpike_MID")},
+			{TEXT("spike-anim"), VACUUS_MATERIAL_DEMO_ROOT TEXT("/Spike/M_VaCuusSpike_Anim.M_VaCuusSpike_Anim")},
+			{TEXT("demo-box"), VACUUS_MATERIAL_DEMO_ROOT TEXT("/Demo/M_VaCuusDemo_RoundedBox.M_VaCuusDemo_RoundedBox")}};
+#undef VACUUS_MATERIAL_DEMO_ROOT
 
 		UVaCuusStyleSet* StyleSet = NewObject<UVaCuusStyleSet>(GetTransientPackage(), TEXT("VaCuusM5MatDemoStyleSet"));
-		for (const TPair<const TCHAR*, const TCHAR*>& Pair : DemoMaterials)
+		for (const auto& Pair : DemoMaterials)
 		{
-			if (UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, Pair.Value))
+			if (UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, Pair.Path))
 			{
 				StyleSet->Materials.Add(Pair.Key, Material);
 			}
 			else
 			{
-				UE_LOG(LogVaCuus, Warning, TEXT("vacuus.M5MatSpike: '%s' did not load; its cell will refuse"), Pair.Value);
+				UE_LOG(LogVaCuus, Warning, TEXT("vacuus.M5MatSpike: '%s' did not load; its cell will refuse"), Pair.Path);
 			}
 		}
 
@@ -1303,7 +1304,7 @@ static FString DescribeRectFlags(EVaCuusRectFlags Flags)
 		Names.Add(TEXT("TextInput"));
 	}
 
-	return Names.IsEmpty() ? FString(TEXT("None")) : FString::Join(Names, TEXT("|"));
+	return Names.Num() == 0 ? FString(TEXT("None")) : FString::Join(Names, TEXT("|"));
 }
 
 /**
@@ -1333,7 +1334,7 @@ static FString DescribeNavDirections(EVaCuusNavDirection Directions)
 		Names.Add(TEXT("Right"));
 	}
 
-	return Names.IsEmpty() ? FString(TEXT("none")) : FString::Join(Names, TEXT("|"));
+	return Names.Num() == 0 ? FString(TEXT("none")) : FString::Join(Names, TEXT("|"));
 }
 
 /**
@@ -2650,7 +2651,7 @@ static UTexture2D* MakeTexDemoIcon()
 	// the round trip is identity.
 	Texture->SRGB = true;
 
-	FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
+	FTexture2DMipMap& Mip = VaCuusCompat::GetPlatformData(*Texture)->Mips[0];
 	uint8* Pixels = static_cast<uint8*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
 	for (int32 Y = 0; Y < Size; ++Y)
 	{
@@ -3250,7 +3251,7 @@ static void ClickElement(const FString& ElementId, uint32 WantedViewId)
 			}
 		}
 		UE_LOG(LogVaCuus, Error, TEXT("vacuus.Click '%s': %s; views on screen:%s"), *ElementId,
-			Candidates.IsEmpty() ? TEXT("no screen view matches") : TEXT("more than one screen view -- pass a view id"),
+			Candidates.Num() == 0 ? TEXT("no screen view matches") : TEXT("more than one screen view -- pass a view id"),
 			Ids.IsEmpty() ? TEXT(" none") : *Ids);
 		return;
 	}
@@ -3307,7 +3308,6 @@ static FAutoConsoleCommand GHitCommand(
 	TEXT("focusable, text-input. Optional [delaySeconds]. The pass-through assertion."),
 	FConsoleCommandWithArgsDelegate::CreateStatic(&HitTest));
 } // namespace VaCuusM1HUD
-#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 class FVaCuusRenderModule : public IModuleInterface
 {
@@ -3347,9 +3347,7 @@ public:
 		// FVaCuusStyleRegistry::Shutdown_GameThread(), clearing the hooks installed
 		// above before this module's code can unload. (The spike's static RHI buffer
 		// refs retired with the spike; the production material path holds none.)
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 		VaCuusM1HUD::TearDown();
-#endif
 	}
 	//~ End IModuleInterface
 };

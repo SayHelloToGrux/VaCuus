@@ -59,7 +59,12 @@ namespace VaCuusBundleCreateCommand
  */
 static void CreateBundleAsset(const TArray<FString>& Args)
 {
-	const FString PackagePath = Args.Num() > 0 ? Args[0] : TEXT("/VaCuus/Bundles/DevUIBundle");
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	const TCHAR* DefaultPackagePath = TEXT("/VaCuus/UE4/Bundles/DevUIBundle");
+#else
+	const TCHAR* DefaultPackagePath = TEXT("/VaCuus/Bundles/DevUIBundle");
+#endif
+	const FString PackagePath = Args.Num() > 0 ? Args[0] : DefaultPackagePath;
 
 	if (!FPackageName::IsValidLongPackageName(PackagePath))
 	{
@@ -106,8 +111,13 @@ static void CreateBundleAsset(const TArray<FString>& Args)
 
 static FAutoConsoleCommand GCreateBundleAssetCommand(
 	TEXT("vacuus.Bundle.CreateAsset"),
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	TEXT("Create and save a UVaCuusBundle marker asset at the given long package path. The default is the plugin's ")
+	TEXT("/VaCuus/UE4/Bundles/DevUIBundle. The asset packs the loose DevUI tree when cooked."),
+#else
 	TEXT("Create and save a UVaCuusBundle marker asset at the given long package path (default ")
 	TEXT("/VaCuus/Bundles/DevUIBundle). The asset packs the loose DevUI tree when cooked; an editor save carries ")
 	TEXT("only provenance."),
+#endif
 	FConsoleCommandWithArgsDelegate::CreateStatic(&CreateBundleAsset));
 }	 // namespace VaCuusBundleCreateCommand

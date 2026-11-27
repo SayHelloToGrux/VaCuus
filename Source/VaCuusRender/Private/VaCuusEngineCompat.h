@@ -6,6 +6,7 @@
 #include "Misc/EngineVersionComparison.h"
 #include "VaCuusLegacyEngineCompat.h"
 
+#include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/NavigationConfig.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -50,6 +51,24 @@ using FVaCuusDrawPassInputs = ICustomSlateElement::FDrawPassInputs;
 
 namespace VaCuusCompat
 {
+inline int32 RoundToInt32(double Value)
+{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	return static_cast<int32>(FMath::RoundToDouble(Value));
+#else
+	return FMath::RoundToInt32(Value);
+#endif
+}
+
+inline FTexturePlatformData* GetPlatformData(UTexture2D& Texture)
+{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	return Texture.PlatformData;
+#else
+	return Texture.GetPlatformData();
+#endif
+}
+
 inline const TCHAR* VirtualKeyboardOverrideName()
 {
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
