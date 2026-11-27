@@ -4,7 +4,6 @@ import hashlib
 import json
 import msvcrt
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 
@@ -37,7 +36,15 @@ def main():
     loose.write_bytes(b"// BUNDLE_REVISION_A")
     asset = root / "Content" / "Manual" / "DevUIBundle.uasset"
     asset.parent.mkdir()
-    shutil.copyfile(plugin / "Content/UE4/Bundles/DevUIBundle.uasset", asset)
+    # The 4.27 marker is not shipped with the plugin (a second discoverable marker would make
+    # UE5 cooks pack the DevUI tree twice). Author one in the disposable project instead.
+    author_log = root / "00-author.log"
+    subprocess.run([str(args.editor.resolve()), str(project),
+                    "-ExecCmds=vacuus.Bundle.CreateAsset /Game/Manual/DevUIBundle;Quit",
+                    "-nohmd", "-nosound", "-unattended", "-nopause", "-nosplash", "-RenderOffscreen",
+                    "-abslog=" + str(author_log)], cwd=root, stdout=subprocess.DEVNULL, timeout=600)
+    if not asset.exists():
+        raise RuntimeError("Could not author the bundle marker: " + str(author_log))
     source_hash = hashlib.sha256(asset.read_bytes()).digest()
     cooked = root / "Saved/Cooked/WindowsNoEditor/BundleTest/Content/Manual/DevUIBundle.uexp"
 

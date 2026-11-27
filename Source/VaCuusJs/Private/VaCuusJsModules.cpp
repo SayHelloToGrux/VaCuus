@@ -75,10 +75,21 @@ namespace VaCuusJsModulesInternal
 {
 static bool IsRootRelative(const FString& Path)
 {
-	// A drive prefix can appear even after collapsing "directory/..". Reject
-	// colon anywhere so neither drive-qualified names nor device streams pass.
-	return !Path.IsEmpty() && FPaths::IsRelative(Path) &&
-		!Path.StartsWith(TEXT("\\")) && !Path.Contains(TEXT(":"));
+	if (Path.IsEmpty() || !FPaths::IsRelative(Path) || Path.StartsWith(TEXT("\\")))
+	{
+		return false;
+	}
+#if PLATFORM_WINDOWS
+	// A drive prefix can appear even after collapsing "directory/..". On Windows a
+	// colon anywhere also names an alternate data stream, so reject it outright.
+	// POSIX file systems treat ':' as an ordinary character: "icons/theme:dark.js"
+	// is a legal in-root import there and in a packed bundle key.
+	if (Path.Contains(TEXT(":")))
+	{
+		return false;
+	}
+#endif
+	return true;
 }
 
 static bool CanonicalizeImport(const FString& Path, FString& OutCanonical)

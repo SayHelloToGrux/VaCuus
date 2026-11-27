@@ -599,4 +599,45 @@ bool FVaCuusJsModuleRootedTest::RunTest(const FString& /*Parameters*/)
 }
 #endif // PLATFORM_WINDOWS
 
+#if !PLATFORM_WINDOWS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusJsModulePosixColonTest, "VaCuus.Js.Modules.PosixColonImport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/** ':' is an ordinary file-name character on POSIX: an in-root import containing it must load. */
+bool FVaCuusJsModulePosixColonTest::RunTest(const FString& /*Parameters*/)
+{
+	using namespace VaCuusJsModuleTest;
+
+	FJsTestFixture Fixture;
+	if (!Fixture.HasDocumentRoot())
+	{
+		AddInfo(TEXT("Skipped: no DevUI root exists on disk to plant test inputs"));
+		return true;
+	}
+	if (!Fixture.Create(*this) || !Fixture.Plant(*this, TEXT("theme:dark.js"), TEXT("globalThis.colonRan = true;")) ||
+		!Fixture.Plant(*this, TEXT("colon.mjs"), TEXT("import './theme:dark.js'; globalThis.colonEntryRan = true;")))
+	{
+		return false;
+	}
+
+	FDomTestRig Rig;
+	if (const FDomTestRig::EBoot Boot = Rig.Boot(*this); Boot != FDomTestRig::EBoot::Ok)
+	{
+		return Boot == FDomTestRig::EBoot::Skip;
+	}
+	FJsDocProbeHost* Probe = nullptr;
+	const FString Markup = FString::Printf(TEXT("<rml><head><script src=\"%s\"></script></head><body/></rml>"),
+		*Fixture.VfsPath(TEXT("colon.mjs")));
+	const uint32 ViewId = AddSeamViewWithDocument(Rig, Probe, TEXT("JsModColon"), *Markup);
+	if (!TestTrue(TEXT("UI frames ran"), PumpRealFrames(*Rig.Thread, 2)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("The colon-named dependency ran"), Rig.Eval(ViewId, "globalThis.colonRan"), FString(TEXT("true")));
+	TestEqual(TEXT("The importing entry ran"), Rig.Eval(ViewId, "globalThis.colonEntryRan"), FString(TEXT("true")));
+	TestEqual(TEXT("No module error surfaced"), ReadErrorCount(Rig), uint64(0));
+	return true;
+}
+#endif // !PLATFORM_WINDOWS
+
 #endif	  // WITH_DEV_AUTOMATION_TESTS

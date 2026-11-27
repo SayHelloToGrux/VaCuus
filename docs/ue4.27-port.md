@@ -56,7 +56,9 @@ UE 4.27 and on an Oculus 4.27 fork.
 - Demo commands for the screen HUD, inputs, models, scripting, glass, UI materials, engine textures,
   vectors, localization, catalog, UMG, and world panels. `vacuus.M5MatSpike` loads the 4.27 materials
   under `/VaCuus/UE4`. `vacuus.Bundle.CreateAsset` defaults to `/VaCuus/UE4/Bundles/DevUIBundle`, which
-  `Tools/ue427_author_demo_bundle.py` also authors. Generate the catalog documents and art with
+  `Tools/ue427_author_demo_bundle.py` also authors. That 4.27 marker is **not shipped** with the plugin:
+  a second discoverable `UVaCuusBundle` in plugin content would make a broad UE5 cook (`-CookAll`, or an
+  always-cook of `/VaCuus`) pack the DevUI tree twice. Create it on the 4.27 host when the demos need it. Generate the catalog documents and art with
   `Tools/gen_catalog_art.py` before running the catalog commands.
 
 ## What is not built on 4.27
