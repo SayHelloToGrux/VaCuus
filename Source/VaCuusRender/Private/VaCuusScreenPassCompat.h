@@ -14,11 +14,6 @@
 #include "ShaderParameterStruct.h"
 #include "VaCuusLegacyRHICompat.h"
 
-inline FRDGTextureRef RegisterExternalTexture(FRDGBuilder& GraphBuilder, FRHITexture* Texture, const TCHAR* Name)
-{
-	return GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Texture, Name));
-}
-
 // The 4.27 renderer's private screen-pass helper requires a renderer FViewInfo.
 // Slate's custom drawer has only the window texture and the rectangle to draw.
 class FVaCuusLegacyScreenVS : public FGlobalShader
@@ -31,6 +26,13 @@ public:
 		SHADER_PARAMETER(FVector4, ScreenRectUVScaleBias)
 	END_SHADER_PARAMETER_STRUCT()
 };
+
+namespace VaCuusScreenPass
+{
+inline FRDGTextureRef RegisterExternalTexture(FRDGBuilder& GraphBuilder, FRHITexture* Texture, const TCHAR* Name)
+{
+	return GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Texture, Name));
+}
 
 struct FScreenPassViewInfo {};
 using FScreenPassVS = FVaCuusLegacyScreenVS;
@@ -65,18 +67,34 @@ template <typename TPixelShader>
 void AddDrawScreenPass(FRDGBuilder& GraphBuilder, FRDGEventName&& Name, FScreenPassViewInfo,
 	const FScreenPassTextureViewport& Output, const FScreenPassTextureViewport& Input,
 	const TShaderMapRef<FScreenPassVS>& VertexShader, const TShaderMapRef<TPixelShader>& PixelShader,
-	FRHIBlendState* BlendState, typename TPixelShader::FParameters* Parameters)
+	FRHIBlendState* BlendState, typename TPixelShader::FParameters* Parameters,
+	const TOptional<FIntRect>& OutputClipRect = {})
 {
+	FIntRect DrawRect = Output.Rect;
+	DrawRect.Clip(FIntRect(FIntPoint::ZeroValue, Output.Extent));
+	if (OutputClipRect.IsSet())
+	{
+		DrawRect.Clip(OutputClipRect.GetValue());
+	}
+	if (DrawRect.Area() <= 0)
+	{
+		return;
+	}
+
+	// Keep the original input-to-output mapping when only part of the output is visible.
+	const FVector2D InputStep(float(Input.Rect.Width()) / Output.Rect.Width(), float(Input.Rect.Height()) / Output.Rect.Height());
+	const FVector2D InputInvExtent(1.0f / Input.Extent.X, 1.0f / Input.Extent.Y);
+	const FVector2D UVScale = FVector2D(DrawRect.Size()) * InputStep * InputInvExtent;
+	const FVector2D UVBias = (FVector2D(Input.Rect.Min) + FVector2D(DrawRect.Min - Output.Rect.Min) * InputStep) * InputInvExtent;
+
 	ClearUnusedGraphResources(PixelShader, Parameters);
 	FScreenPassVS::FParameters VSParameters;
-	VSParameters.ScreenRectUVScaleBias = FVector4(
-		float(Input.Rect.Width()) / Input.Extent.X, float(Input.Rect.Height()) / Input.Extent.Y,
-		float(Input.Rect.Min.X) / Input.Extent.X, float(Input.Rect.Min.Y) / Input.Extent.Y);
+	VSParameters.ScreenRectUVScaleBias = FVector4(UVScale.X, UVScale.Y, UVBias.X, UVBias.Y);
 
 	GraphBuilder.AddPass(Forward<FRDGEventName>(Name), Parameters, ERDGPassFlags::Raster,
-		[Output, VertexShader, PixelShader, BlendState, Parameters, VSParameters](FRHICommandListImmediate& RHICmdList)
+		[DrawRect, VertexShader, PixelShader, BlendState, Parameters, VSParameters](FRHICommandListImmediate& RHICmdList)
 		{
-			RHICmdList.SetViewport(Output.Rect.Min.X, Output.Rect.Min.Y, 0.0f, Output.Rect.Max.X, Output.Rect.Max.Y, 1.0f);
+			RHICmdList.SetViewport(DrawRect.Min.X, DrawRect.Min.Y, 0.0f, DrawRect.Max.X, DrawRect.Max.Y, 1.0f);
 			FGraphicsPipelineStateInitializer Pipeline;
 			RHICmdList.ApplyCachedRenderTargets(Pipeline);
 			Pipeline.BlendState = BlendState;
@@ -103,6 +121,18 @@ void AddDrawScreenPass(FRDGBuilder& GraphBuilder, FRDGEventName&& Name, FScreenP
 		PixelShader, TStaticBlendState<>::GetRHI(), Parameters);
 }
 
+} // namespace VaCuusScreenPass
 #else
 #include "ScreenPass.h"
+
+namespace VaCuusScreenPass
+{
+using ::AddDrawScreenPass;
+using ::FScreenPassTextureViewport;
+using ::FScreenPassTextureViewportParameters;
+using ::FScreenPassViewInfo;
+using ::FScreenPassVS;
+using ::GetScreenPassTextureViewportParameters;
+using ::RegisterExternalTexture;
+} // namespace VaCuusScreenPass
 #endif

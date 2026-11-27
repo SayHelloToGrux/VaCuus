@@ -23,6 +23,11 @@
 #include "Widgets/SWindow.h"
 
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
+#include "Widgets/SViewport.h"
+#include "VaCuusSubsystem.h"
+
 static TAutoConsoleVariable<int32> CVarVaCuusAllowVirtualKeyboard(
 	VaCuusCompat::VirtualKeyboardOverrideName(), 0,
 	TEXT("Use VaCuus's virtual keyboard input path on platforms where it is not enabled by default."));
@@ -495,6 +500,33 @@ int32 SVaCuusWidget::PaintViewElement(const FGeometry& AllottedGeometry, FSlateW
 	// (FDrawPassInputs::ElementsOffset), mirroring the Slate blur pass.
 	const FIntRect DestRect = ComputeWindowRect(AllottedGeometry);
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	FVaCuusLegacyDrawContext Context;
+	Context.DestRect = DestRect;
+	if (const SWindow* RenderWindow = OutDrawElements.GetRenderWindow())
+	{
+		Context.bOutputIsHDRDisplay = RenderWindow->GetIsHDR();
+	}
+
+	// Use this view's viewport so embedded PIE cannot read the surrounding editor.
+	// SWidget::Paint records paint-space geometry (SWidget.cpp:1389) before
+	// SViewport paints its overlay children (SViewport.cpp:148).
+	if (IsInGameThread())
+	{
+		const UVaCuusView* LocalView = View.Get();
+		const UVaCuusSubsystem* Subsystem = LocalView ? LocalView->GetTypedOuter<UVaCuusSubsystem>() : nullptr;
+		const UGameInstance* GameInstance = Subsystem ? Subsystem->GetGameInstance() : nullptr;
+		UGameViewportClient* GameViewport = GameInstance ? GameInstance->GetGameViewportClient() : nullptr;
+		if (GameViewport && GameViewport->GetWindow().Get() == OutDrawElements.GetPaintWindow())
+		{
+			if (const TSharedPtr<SViewport> ViewportWidget = GameViewport->GetGameViewportWidget())
+			{
+				Context.SceneViewRect = ComputeWindowRect(ViewportWidget->GetPaintSpaceGeometry());
+			}
+		}
+	}
+#endif
+
 	// THE GAME-THREAD HDR MIRROR (M5 Exp-GLASS-HDR-DETECT's shipped answer). Under HDR
 	// composite the elements texture carries no scene at all and the render thread has no
 	// in-band way to know: bOutputIsHDRDisplay is reset false for the SDR elements pass
@@ -508,9 +540,15 @@ int32 SVaCuusWidget::PaintViewElement(const FGeometry& AllottedGeometry, FSlateW
 	const bool bGlassAllowed = HDROutputCVar == nullptr || HDROutputCVar->GetInt() == 0;
 
 	ENQUEUE_RENDER_COMMAND(VaCuusSetDestRect)(
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		[LocalElement = Element, Context, bGlassAllowed](FRHICommandListImmediate&)
+		{
+			LocalElement->SetLegacyDrawContext_RenderThread(Context);
+#else
 		[LocalElement = Element, DestRect, bGlassAllowed](FRHICommandListImmediate&)
 		{
 			LocalElement->SetDestRect_RenderThread(DestRect);
+#endif
 			LocalElement->SetGlassAllowed_RenderThread(bGlassAllowed);
 		});
 

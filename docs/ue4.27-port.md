@@ -22,10 +22,12 @@ UE 4.27 and on an Oculus 4.27 fork.
   `Tools/ue427_author_materials.py` recreates the demo and test materials under `Content/UE4`.
 - LDR backdrop blur through `backdrop-filter: blur(...)` in the screen renderer.
   The 4.27 Slate callback builds and executes an RDG graph from the window's RHI texture.
-  A plugin vertex shader supplies the source and destination rectangles for copy, blur, and
-  composite passes. The custom drawer receives the full backbuffer bounds from 4.27 Slate.
-  The bounded-copy fallback uses a raster blit for sampleable Vulkan backbuffers because
-  4.27 Vulkan swapchain images do not carry transfer-source usage.
+  The custom drawer uses the game viewport's paint rectangle when it belongs to the paint
+  window. The output clips to the actual target extent and preserves the surviving source
+  coordinates. Glass requires a confirmed LDR scene region. D3D11 can copy a bounded region
+  from a target without an SRV. Vulkan uses a raster fallback for sampleable targets and
+  keeps ordinary UI compositing when glass cannot read the source. The composite follows
+  the target's sRGB write encoding and 4.27 Slate's display-gamma policy.
 - Development automation tests for the core, material decorators, world-panel renderer, and editor live reload.
   The 4.27 harness matches quoted warning and error text through `AddExpectedError`. Its GPU
   probes use 4.27's texture-staging API and respect the mapped row pitch.
@@ -52,6 +54,8 @@ UE 4.27 and on an Oculus 4.27 fork.
 
 ## What is not built on 4.27
 
+- **Legacy screen drawing on GLES or a multiview texture array** is guarded. The custom
+  drawer requires a single 2D layer and does not apply the GLES vertical-axis convention.
 - **`vacuus.WorldDemo.Mips`** is guarded on 4.27 because the world renderer uses a single-mip target.
 - **Automation cases** requiring parallel RHI upload or world-panel mip generation remain guarded.
 
@@ -170,6 +174,15 @@ accept instead (for example a raw object pointer instead of `TObjectPtr`).
   - the `FontGlyph` member-count guard in `FontFaceHandleDefault.cpp` is C++20-only.
 
 ## Verification on 4.27
+
+- Glass review. All 26 Win64 glass and composite cases passed with zero build errors
+  and no new VaCuus warnings. The D3D11 probe exercised a target with SRV creation
+  disabled, HDR suppression, the multiview array guard, inset scene bounds, offscreen
+  cropping, and both sRGB and editor float output. `VaCuusGlassBlurTargetTest.cpp` compiled
+  as a standalone UE5.8.4 non-unity translation unit. The Quest arm64 target linked
+  with zero errors. The inspected `.work/evidence/rv03-glass.png` shows the public screen
+  widget using the D3D11 bounded copy path for two blur panes and a sharp control.
+  Vulkan and the native Quest compositor remain unverified at runtime.
 
 - Material review. Win64 editor and Quest arm64 linked with zero errors and no new
   VaCuus warnings. All 29 Win64 D3D11 cases passed. New GPU probes cover a complete

@@ -14,6 +14,19 @@
 
 struct FVaCuusCommandBuffer;
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+struct FVaCuusLegacyDrawContext
+{
+	FIntRect DestRect = FIntRect(0, 0, 0, 0);
+	// Paint-space pixels. A missing scene rect disables backdrop blur.
+	TOptional<FIntRect> SceneViewRect;
+	TOptional<FIntRect> ClipRect;
+	FIntPoint ElementsOffset = FIntPoint::ZeroValue;
+	float Opacity = 1.0f;
+	bool bOutputIsHDRDisplay = false;
+};
+#endif
+
 /**
  * ICustomSlateElement that puts recorded UI frames on screen: replays the
  * pending command buffers into the replayer's persistent RT, runs the M5 glass
@@ -82,7 +95,8 @@ public:
 	// (VaCuusEngineCompat.h hotspot 1); field reads go through VaCuusCompat accessors.
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 	virtual void DrawRenderThread(FRHICommandListImmediate& RHICmdList, const void* InWindowBackBuffer) override;
-	void Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVaCuusDrawPassInputs& Inputs);
+	void DrawRenderThread(FRHICommandListImmediate& RHICmdList, const void* InWindowBackBuffer, const FVaCuusLegacyDrawContext& Context);
+	void SetLegacyDrawContext_RenderThread(const FVaCuusLegacyDrawContext& Context);
 #else
 	virtual void Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVaCuusDrawPassInputs& Inputs) override;
 #endif
@@ -99,8 +113,14 @@ private:
 	/** Queue length that triggers the inline backlog consume in SetPendingBuffer_RenderThread. */
 	static constexpr int32 MaxPendingBuffers = 4;
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	void Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVaCuusDrawPassInputs& Inputs);
+	FVaCuusLegacyDrawContext LegacyDrawContext;
+	bool bLoggedUnsupportedGlassSource = false;
+#endif
+
 	/** Adds the downsample -> blur -> masked-draw chain for the current glass list. */
-	void AddGlassPasses(FRDGBuilder& GraphBuilder, const FVaCuusDrawPassInputs& Inputs);
+	void AddGlassPasses(FRDGBuilder& GraphBuilder, const FVaCuusDrawPassInputs& Inputs, const FIntRect& PaintDestRect);
 
 	/** (Re)creates VB/IB pairs for the current glass entries (mask geometry or generated quads). */
 	void RefreshGlassDrawResources(FRHICommandList& RHICmdList);
@@ -110,8 +130,10 @@ private:
 	/** Recorded frames awaiting replay, oldest first (see SetPendingBuffer_RenderThread). */
 	TArray<TUniquePtr<FVaCuusCommandBuffer>> PendingBuffers;
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	/** Composite destination in window-space pixels; empty until the first paint. */
 	FIntRect DestRect = FIntRect(0, 0, 0, 0);
+#endif
 
 	/**
 	 * The glass list + its cross-buffer maps, living here beside DestRect because both

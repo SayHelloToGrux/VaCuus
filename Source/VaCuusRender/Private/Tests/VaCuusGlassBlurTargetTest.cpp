@@ -3,6 +3,7 @@
 #include "Misc/AutomationTest.h"
 
 #include "VaCuusDefines.h"
+#include "VaCuusLegacyRHICompat.h"
 #include "VaCuusUIShaders.h"
 
 #include "VaCuusScreenPassCompat.h"
@@ -61,7 +62,7 @@ static FCaseResult RunCase(FRHICommandListImmediate& RHICmdList, const TArray<ui
 	Result.Divisor = Plan.Divisor;
 
 	FRDGBuilder GraphBuilder(RHICmdList);
-	FRDGTextureRef Source = RegisterExternalTexture(GraphBuilder, SourceRHI, TEXT("VaCuusGlassBlurTargetSource"));
+	FRDGTextureRef Source = VaCuusScreenPass::RegisterExternalTexture(GraphBuilder, SourceRHI, TEXT("VaCuusGlassBlurTargetSource"));
 	const FRDGTextureDesc TargetDesc = FRDGTextureDesc::Create2D(Plan.TargetSize, PF_FloatRGBA, FClearValueBinding::Black,
 		TexCreate_RenderTargetable | TexCreate_ShaderResource);
 	FRDGTextureRef TargetA = GraphBuilder.CreateTexture(TargetDesc, TEXT("VaCuusGlassBlurTargetA"));

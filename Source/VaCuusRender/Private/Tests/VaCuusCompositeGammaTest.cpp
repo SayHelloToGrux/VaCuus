@@ -94,7 +94,7 @@ static FCaseResult RunCase(FRHICommandListImmediate& RHICmdList, const FLinearCo
 		TEXT("VaCuusCompositeGammaOutput"));
 
 	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
-	TShaderMapRef<FScreenPassVS> VertexShader(ShaderMap);
+	TShaderMapRef<VaCuusScreenPass::FScreenPassVS> VertexShader(ShaderMap);
 	FVaCuusCompositePS::FPermutationDomain Permutation;
 	Permutation.Set<FVaCuusCompositePS::FLinearOutput>(bLinearOutput);
 	TShaderMapRef<FVaCuusCompositePS> PixelShader(ShaderMap, Permutation);
@@ -107,8 +107,8 @@ static FCaseResult RunCase(FRHICommandListImmediate& RHICmdList, const FLinearCo
 	// Default (opaque overwrite) blend: the property under test is the PS's decode,
 	// not the production blend state, and an overwrite makes the readback the shader's
 	// verbatim output.
-	AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("VaCuusCompositeGammaCase"), FScreenPassViewInfo(),
-		FScreenPassTextureViewport(Output), FScreenPassTextureViewport(Input), VertexShader, PixelShader, Parameters);
+	VaCuusScreenPass::AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("VaCuusCompositeGammaCase"), VaCuusScreenPass::FScreenPassViewInfo(),
+		VaCuusScreenPass::FScreenPassTextureViewport(Output), VaCuusScreenPass::FScreenPassTextureViewport(Input), VertexShader, PixelShader, Parameters);
 
 	FRHIGPUTextureReadback Readback(TEXT("VaCuusCompositeGammaReadback"));
 	AddEnqueueCopyPass(GraphBuilder, &Readback, Output);

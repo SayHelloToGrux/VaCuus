@@ -19,8 +19,12 @@
 struct FVaCuusDrawPassInputs
 {
 	class FRDGTexture* OutputTexture = nullptr;
-	FIntRect SceneViewRect;
+	FIntRect DestRect = FIntRect(0, 0, 0, 0);
+	FIntRect SceneViewRect = FIntRect(0, 0, 0, 0);
 	FVector2D ElementsOffset = FVector2D::ZeroVector;
+	TOptional<FIntRect> ClipRect;
+	ETextureCreateFlags OutputTextureFlags = TexCreate_None;
+	uint32 OutputSampleCount = 1;
 	bool bOutputIsHDRDisplay = false;
 };
 #else

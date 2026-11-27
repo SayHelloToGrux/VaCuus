@@ -8,6 +8,8 @@
 #include "VaCuusUIShaders.h"
 
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Engine/Engine.h"
+#include "HAL/IConsoleManager.h"
 #include "RenderUtils.h"
 #else
 #include "GlobalRenderResources.h"
@@ -70,7 +72,11 @@ void FVaCuusSlateElement::SetPendingBuffer_RenderThread(FRHICommandListImmediate
 void FVaCuusSlateElement::SetDestRect_RenderThread(const FIntRect& InDestRect)
 {
 	check(IsInRenderingThread());
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	LegacyDrawContext.DestRect = InDestRect;
+#else
 	DestRect = InDestRect;
+#endif
 }
 
 void FVaCuusSlateElement::SetGlassAllowed_RenderThread(bool bInAllowed)
@@ -105,21 +111,78 @@ void FVaCuusSlateElement::ReleaseResources_RenderThread()
 }
 
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
+void FVaCuusSlateElement::SetLegacyDrawContext_RenderThread(const FVaCuusLegacyDrawContext& Context)
+{
+	check(IsInRenderingThread());
+	LegacyDrawContext = Context;
+}
+
 void FVaCuusSlateElement::DrawRenderThread(FRHICommandListImmediate& RHICmdList, const void* InWindowBackBuffer)
 {
-	// SlateRHIRenderingPolicy passes the address of FSlateBackBuffer's texture ref,
-	// after ending its pass. Finish our graph before Slate starts drawing again.
-	const FTexture2DRHIRef& BackBuffer = *static_cast<const FTexture2DRHIRef*>(InWindowBackBuffer);
-	if (!BackBuffer.IsValid())
+	DrawRenderThread(RHICmdList, InWindowBackBuffer, LegacyDrawContext);
+}
+
+void FVaCuusSlateElement::DrawRenderThread(FRHICommandListImmediate& RHICmdList, const void* InWindowBackBuffer,
+	const FVaCuusLegacyDrawContext& Context)
+{
+	check(IsInRenderingThread());
+	// SlateRHIRenderingPolicy.cpp:1212-1221 passes the address of the texture ref after
+	// ending its pass. Finish our graph before Slate starts drawing again.
+	if (!InWindowBackBuffer)
 	{
+		return;
+	}
+	FRHITexture* BackBuffer = static_cast<const FTexture2DRHIRef*>(InWindowBackBuffer)->GetReference();
+	if (!BackBuffer)
+	{
+		return;
+	}
+
+	// OculusHMD.cpp:1529 can return a multiview array through this same 2D ref.
+	// Neither the composite nor the mask draw selects an array layer.
+	if (BackBuffer->GetTexture2DArray() || !BackBuffer->GetTexture2D())
+	{
+		static bool bLoggedArrayTarget = false;
+		if (!bLoggedArrayTarget)
+		{
+			bLoggedArrayTarget = true;
+			UE_LOG(LogVaCuus, Display, TEXT("VaCuus screen draw skipped: the UE 4.27 drawer requires a single-layer 2D target (mobile multiview is unsupported)"));
+		}
+		return;
+	}
+
+	// Android GLES can supply a renderbuffer (AndroidOpenGL.cpp:367-377) and Slate
+	// may flip placement independently of the callback (SlateRHIRenderingPolicy.cpp:317-326,677).
+	if (IsOpenGLPlatform(GMaxRHIShaderPlatform))
+	{
+		static bool bLoggedGLTarget = false;
+		if (!bLoggedGLTarget)
+		{
+			bLoggedGLTarget = true;
+			UE_LOG(LogVaCuus, Display, TEXT("VaCuus screen draw skipped: UE 4.27 OpenGL ES targets are unsupported"));
+		}
 		return;
 	}
 
 	FRDGBuilder GraphBuilder(RHICmdList);
 	FVaCuusDrawPassInputs Inputs;
-	Inputs.OutputTexture = RegisterExternalTexture(GraphBuilder, BackBuffer, TEXT("VaCuusSlateBackBuffer"));
-	Inputs.SceneViewRect = FIntRect(FIntPoint::ZeroValue, BackBuffer->GetSizeXY());
-	// A float backbuffer can be SDR. Use the widget's game-thread HDR mirror.
+	Inputs.OutputTextureFlags = BackBuffer->GetFlags();
+	Inputs.OutputSampleCount = BackBuffer->GetNumSamples();
+	Inputs.OutputTexture = VaCuusScreenPass::RegisterExternalTexture(GraphBuilder, BackBuffer, TEXT("VaCuusSlateBackBuffer"));
+	Inputs.DestRect = Context.DestRect;
+	Inputs.ElementsOffset = FVector2D(Context.ElementsOffset);
+	Inputs.bOutputIsHDRDisplay = Context.bOutputIsHDRDisplay;
+	if (Context.SceneViewRect.IsSet())
+	{
+		const FIntRect& SceneRect = Context.SceneViewRect.GetValue();
+		Inputs.SceneViewRect = FIntRect(SceneRect.Min + Context.ElementsOffset, SceneRect.Max + Context.ElementsOffset);
+	}
+	if (Context.ClipRect.IsSet())
+	{
+		const FIntRect& ClipRect = Context.ClipRect.GetValue();
+		Inputs.ClipRect = FIntRect(ClipRect.Min + Context.ElementsOffset, ClipRect.Max + Context.ElementsOffset);
+	}
+
 	Draw_RenderThread(GraphBuilder, Inputs);
 	GraphBuilder.SetTextureAccessFinal(Inputs.OutputTexture, ERHIAccess::RTV);
 	GraphBuilder.Execute();
@@ -134,6 +197,17 @@ void FVaCuusSlateElement::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVa
 	FRDGTexture* OutputTexture = VaCuusCompat::GetOutputTexture(Inputs);
 	const FVector2f ElementsOffset = VaCuusCompat::GetElementsOffset(Inputs);
 	const bool bHDRDisplayOutput = VaCuusCompat::IsHDRDisplayOutput(Inputs);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	const FIntRect& PaintDestRect = Inputs.DestRect;
+	// SlateRHIRenderer.cpp:797-813 may pass the UI-only HDR composition texture,
+	// which has no scene even when the texture itself is LDR.
+	static const auto* HDROutputCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.EnableHDROutput"));
+	const bool bCanDrawGlass = !bHDRDisplayOutput && (!HDROutputCVar || !HDROutputCVar->GetValueOnRenderThread()) &&
+		Inputs.SceneViewRect.Width() > 0 && Inputs.SceneViewRect.Height() > 0;
+#else
+	const FIntRect& PaintDestRect = DestRect;
+	const bool bCanDrawGlass = !bHDRDisplayOutput;
+#endif
 
 	if (PendingBuffers.Num() > 0)
 	{
@@ -207,7 +281,7 @@ void FVaCuusSlateElement::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVa
 	}
 
 	FRHITexture* OutputRT = Replayer.GetOutputRT();
-	if (!OutputRT || !OutputTexture || DestRect.Area() <= 0)
+	if (!OutputRT || !OutputTexture || PaintDestRect.Area() <= 0)
 	{
 		// Nothing replayed yet (or torn down): draw nothing this frame.
 		return;
@@ -221,10 +295,10 @@ void FVaCuusSlateElement::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVa
 	// output: the game-thread mirror (SetGlassAllowed_RenderThread) is the shipped
 	// discriminator, with bOutputIsHDRDisplay honored as the belt for the non-composite
 	// HDR case where it still reads true.
-	if (bGlassAllowed && !bHDRDisplayOutput && GlassDistiller.GetEntries().Num() > 0 &&
+	if (bGlassAllowed && bCanDrawGlass && GlassDistiller.GetEntries().Num() > 0 &&
 		GlassDistiller.GetViewSize().X > 0 && GlassDistiller.GetViewSize().Y > 0)
 	{
-		AddGlassPasses(GraphBuilder, Inputs);
+		AddGlassPasses(GraphBuilder, Inputs, PaintDestRect);
 	}
 
 	// Composite scope: graph-build cost of the composite section (registration,
@@ -246,17 +320,26 @@ void FVaCuusSlateElement::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVa
 	// tracked (RHICommandList.cpp:2128-2132). Registered here and nowhere else in the
 	// graph, so the early return that would drop the flag never fires (RenderGraphUtils.h:273-276).
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-	FRDGTextureRef UITexture = RegisterExternalTexture(GraphBuilder, OutputRT, TEXT("VaCuusUIRT"));
+	FRDGTextureRef UITexture = VaCuusScreenPass::RegisterExternalTexture(GraphBuilder, OutputRT, TEXT("VaCuusUIRT"));
 #else
-	FRDGTextureRef UITexture = RegisterExternalTexture(GraphBuilder, OutputRT, TEXT("VaCuusUIRT"),
+	FRDGTextureRef UITexture = VaCuusScreenPass::RegisterExternalTexture(GraphBuilder, OutputRT, TEXT("VaCuusUIRT"),
 		ERDGTextureFlags::ForceImmediateFirstBarrier);
 #endif
 
 	// DestRect is window-space; the elements texture may host the window at an
 	// offset (same convention as the Slate post-process blur pass).
 	const FIntPoint Offset(FMath::RoundToInt(ElementsOffset.X), FMath::RoundToInt(ElementsOffset.Y));
-	const FIntRect OutputRect(DestRect.Min + Offset, DestRect.Max + Offset);
+	const FIntRect OutputRect(PaintDestRect.Min + Offset, PaintDestRect.Max + Offset);
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// SlateRHIRenderingPolicy.cpp:602-605 forces gamma 1 for a non-editor SDR
+	// PF_FloatRGBA target. An sRGB attachment already encodes its shader output.
+	const EPixelFormat OutputFormat = OutputTexture->Desc.Format;
+	const float DisplayGamma = (!GIsEditor && OutputFormat == PF_FloatRGBA && !bHDRDisplayOutput)
+		? 1.0f
+		: (GEngine ? GEngine->GetDisplayGamma() : 2.2f);
+	const bool bLinearOutput = DisplayGamma == 1.0f || EnumHasAnyFlags(Inputs.OutputTextureFlags, TexCreate_SRGB);
+#else
 	// The PF_FloatRGBA permutation (M6, spec §3.2): a float elements texture holds
 	// LINEAR pixels — the engine pins DisplayGamma to 1.0 for a linear-SDR backbuffer
 	// (UnrealEngine.cpp:2501-2504) and for HDR display targets
@@ -266,6 +349,7 @@ void FVaCuusSlateElement::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVa
 	// SlateRHIRenderer.cpp:760-781). Logged once, latched, like the backbuffer-SRV
 	// line: the matrix/PIE check greps this to know which permutation composited.
 	const bool bLinearOutput = VaCuusCompositeWantsLinearOutput(OutputTexture->Desc.Format);
+#endif
 	if (!bLoggedCompositeGamma)
 	{
 		bLoggedCompositeGamma = true;
@@ -275,7 +359,7 @@ void FVaCuusSlateElement::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVa
 	}
 
 	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
-	TShaderMapRef<FScreenPassVS> VertexShader(ShaderMap);
+	TShaderMapRef<VaCuusScreenPass::FScreenPassVS> VertexShader(ShaderMap);
 	FVaCuusCompositePS::FPermutationDomain CompositePermutation;
 	CompositePermutation.Set<FVaCuusCompositePS::FLinearOutput>(bLinearOutput);
 	TShaderMapRef<FVaCuusCompositePS> PixelShader(ShaderMap, CompositePermutation);
@@ -301,10 +385,14 @@ void FVaCuusSlateElement::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVa
 	// first matching buffer. The alternatives (compositing at the RT's native size
 	// with letterboxing, or blanking until sizes agree) both look worse for a few
 	// frames and cost more than they buy.
-	AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("VaCuusComposite"), FScreenPassViewInfo(),
-		/*OutputViewport=*/FScreenPassTextureViewport(OutputTexture, OutputRect),
-		/*InputViewport=*/FScreenPassTextureViewport(UITexture),
-		VertexShader, PixelShader, BlendState, Parameters);
+	VaCuusScreenPass::AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("VaCuusComposite"), VaCuusScreenPass::FScreenPassViewInfo(),
+		/*OutputViewport=*/VaCuusScreenPass::FScreenPassTextureViewport(OutputTexture, OutputRect),
+		/*InputViewport=*/VaCuusScreenPass::FScreenPassTextureViewport(UITexture),
+		VertexShader, PixelShader, BlendState, Parameters
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		, Inputs.ClipRect
+#endif
+	);
 }
 
 namespace VaCuusGlass
@@ -375,11 +463,11 @@ int32 FillBlurWeights(FVaCuusBlurPS::FParameters* Parameters, float Sigma)
 static void AddBlurPass(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTextureRef Source, FRDGTextureRef Dest,
 	const FIntRect& HalfRect, float Sigma, const FVector2f& Direction)
 {
-	TShaderMapRef<FScreenPassVS> VertexShader(ShaderMap);
+	TShaderMapRef<VaCuusScreenPass::FScreenPassVS> VertexShader(ShaderMap);
 	TShaderMapRef<FVaCuusBlurPS> PixelShader(ShaderMap);
 
-	const FScreenPassTextureViewport InputViewport(Source, HalfRect);
-	const FScreenPassTextureViewportParameters InputParameters = GetScreenPassTextureViewportParameters(InputViewport);
+	const VaCuusScreenPass::FScreenPassTextureViewport InputViewport(Source, HalfRect);
+	const VaCuusScreenPass::FScreenPassTextureViewportParameters InputParameters = VaCuusScreenPass::GetScreenPassTextureViewportParameters(InputViewport);
 
 	FVaCuusBlurPS::FParameters* Parameters = GraphBuilder.AllocParameters<FVaCuusBlurPS::FParameters>();
 	Parameters->BlurTexture = Source;
@@ -390,8 +478,8 @@ static void AddBlurPass(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, 
 	Parameters->RenderTargets[0] = FRenderTargetBinding(Dest, ERenderTargetLoadAction::ELoad);
 	FillBlurWeights(Parameters, Sigma);
 
-	AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("VaCuusGlassBlur"), FScreenPassViewInfo(),
-		/*OutputViewport=*/FScreenPassTextureViewport(Dest, HalfRect), InputViewport, VertexShader, PixelShader, Parameters);
+	VaCuusScreenPass::AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("VaCuusGlassBlur"), VaCuusScreenPass::FScreenPassViewInfo(),
+		/*OutputViewport=*/VaCuusScreenPass::FScreenPassTextureViewport(Dest, HalfRect), InputViewport, VertexShader, PixelShader, Parameters);
 }
 
 FBlurPlan MakeBlurPlan(const FIntPoint& SampleSize, const FVector2f& SigmaOut)
@@ -413,7 +501,7 @@ FBlurPlan MakeBlurPlan(const FIntPoint& SampleSize, const FVector2f& SigmaOut)
 void AddBlurTargetPasses(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTextureRef Source,
 	const FIntRect& SourceRect, const FBlurPlan& Plan, FRDGTextureRef TargetA, FRDGTextureRef TargetB)
 {
-	TShaderMapRef<FScreenPassVS> ScreenVertexShader(ShaderMap);
+	TShaderMapRef<VaCuusScreenPass::FScreenPassVS> ScreenVertexShader(ShaderMap);
 	// The default (LinearOutput=false) permutation, DELIBERATELY: the downsample reads
 	// the elements texture and writes a smaller copy of it — identical encoding in and
 	// out, whatever that encoding is. Glass is gamma-neutral by construction
@@ -454,9 +542,9 @@ void AddBlurTargetPasses(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap,
 		Parameters->RenderTargets[0] = FRenderTargetBinding(StepTarget,
 			bLastStep ? ERenderTargetLoadAction::ELoad : ERenderTargetLoadAction::ENoAction);
 
-		AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("VaCuusGlassDownsample"), FScreenPassViewInfo(),
-			/*OutputViewport=*/FScreenPassTextureViewport(StepTarget, StepRect),
-			/*InputViewport=*/FScreenPassTextureViewport(DownSource, DownRect), ScreenVertexShader, DownsamplePS, Parameters);
+		VaCuusScreenPass::AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("VaCuusGlassDownsample"), VaCuusScreenPass::FScreenPassViewInfo(),
+			/*OutputViewport=*/VaCuusScreenPass::FScreenPassTextureViewport(StepTarget, StepRect),
+			/*InputViewport=*/VaCuusScreenPass::FScreenPassTextureViewport(DownSource, DownRect), ScreenVertexShader, DownsamplePS, Parameters);
 
 		DownSource = StepTarget;
 		DownRect = StepRect;
@@ -543,7 +631,7 @@ void FVaCuusSlateElement::RefreshGlassDrawResources(FRHICommandList& RHICmdList)
 	}
 }
 
-void FVaCuusSlateElement::AddGlassPasses(FRDGBuilder& GraphBuilder, const FVaCuusDrawPassInputs& Inputs)
+void FVaCuusSlateElement::AddGlassPasses(FRDGBuilder& GraphBuilder, const FVaCuusDrawPassInputs& Inputs, const FIntRect& PaintDestRect)
 {
 	// Graph-build cost of the whole glass section; the passes' execution shows under the
 	// RDG events VaCuusGlass*. The per-window SAMPLE COUNT of this scope against
@@ -554,9 +642,33 @@ void FVaCuusSlateElement::AddGlassPasses(FRDGBuilder& GraphBuilder, const FVaCuu
 	// Engine-version seam: field reads once, through VaCuusEngineCompat.h hotspot 1.
 	FRDGTexture* OutputTexture = VaCuusCompat::GetOutputTexture(Inputs);
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// RenderGraphResources.inl:67-71 adds ShaderResource during translation. Use
+	// the native texture flags, including D3D11's explicit SRV suppression.
+	const ETextureCreateFlags NativeFlags = Inputs.OutputTextureFlags;
+	const bool bOutputSampleable = EnumHasAnyFlags(NativeFlags, TexCreate_ShaderResource) &&
+		!EnumHasAnyFlags(NativeFlags, TexCreate_DisableSRVCreation);
+	const bool bDirectSRV = bOutputSampleable && CVarVaCuusGlassBackbufferSRV.GetValueOnRenderThread() != 0;
+	// D3D11Texture.cpp:2681-2727 copies same-format, single-sample subregions with
+	// CopySubresourceRegion. A Vulkan swapchain may lack TRANSFER_SRC
+	// (VulkanSwapChain.cpp:461), so its bounded fallback requires a valid SRV.
+	const bool bCanRawCopy = FCString::Strcmp(GDynamicRHI->GetName(), TEXT("D3D11")) == 0;
+	const bool bCanBlit = bOutputSampleable && IsVulkanPlatform(GMaxRHIShaderPlatform);
+	if (Inputs.OutputSampleCount != 1 || (!bDirectSRV && !bCanRawCopy && !bCanBlit))
+	{
+		if (!bLoggedUnsupportedGlassSource)
+		{
+			bLoggedUnsupportedGlassSource = true;
+			UE_LOG(LogVaCuus, Display, TEXT("VaCuus glass skipped: no supported read path for the UE 4.27 target (RHI=%s, samples=%u, SRV=%s)"),
+				GDynamicRHI->GetName(), Inputs.OutputSampleCount, bOutputSampleable ? TEXT("yes") : TEXT("no"));
+		}
+		return;
+	}
+#endif
+
 	const TArray<FVaCuusGlassEntry>& Entries = GlassDistiller.GetEntries();
 	const FIntPoint OutputExtent = OutputTexture->Desc.Extent;
-	const FVaCuusGlassMapping Mapping = VaCuusMakeGlassMapping(DestRect, VaCuusCompat::GetElementsOffset(Inputs),
+	const FVaCuusGlassMapping Mapping = VaCuusMakeGlassMapping(PaintDestRect, VaCuusCompat::GetElementsOffset(Inputs),
 		GlassDistiller.GetViewSize(), VaCuusCompat::GetSceneViewRect(Inputs), OutputExtent);
 
 	// THE COORDINATE MAPPING (spec §2(a)), per engine frame from the LIVE transform:
@@ -583,6 +695,12 @@ void FVaCuusSlateElement::AddGlassPasses(FRDGBuilder& GraphBuilder, const FVaCuu
 		Mapped.EntryIndex = Index;
 		Mapped.SampleRect = Mapping.MapRect(Entries[Index].SampleRegion);
 		Mapped.DrawRect = Mapping.MapRect(Entries[Index].DrawRegion);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		if (Inputs.ClipRect.IsSet())
+		{
+			Mapped.DrawRect.Clip(Inputs.ClipRect.GetValue());
+		}
+#endif
 		const FVector2f SigmaOut = Mapping.MapSigma(Entries[Index].Sigma);
 		if (Mapped.SampleRect.Area() <= 0 || Mapped.DrawRect.Area() <= 0)
 		{
@@ -623,9 +741,10 @@ void FVaCuusSlateElement::AddGlassPasses(FRDGBuilder& GraphBuilder, const FVaCuu
 			RT = VaCuusRHI::CreateTexture(GraphBuilder.RHICmdList, Desc);
 		}
 	}
-	FRDGTextureRef HalfA = RegisterExternalTexture(GraphBuilder, GlassHalfRT[0], TEXT("VaCuusGlassHalfA"));
-	FRDGTextureRef HalfB = RegisterExternalTexture(GraphBuilder, GlassHalfRT[1], TEXT("VaCuusGlassHalfB"));
+	FRDGTextureRef HalfA = VaCuusScreenPass::RegisterExternalTexture(GraphBuilder, GlassHalfRT[0], TEXT("VaCuusGlassHalfA"));
+	FRDGTextureRef HalfB = VaCuusScreenPass::RegisterExternalTexture(GraphBuilder, GlassHalfRT[1], TEXT("VaCuusGlassHalfB"));
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	// The scene source (Exp-GLASS-BACKBUFFER-SRV): direct SRV when the output texture
 	// carries ShaderResource and the cvar has not forced the fallback; otherwise one
 	// bounded AddCopyTexturePass into a transient (the engine fallback shape,
@@ -633,28 +752,32 @@ void FVaCuusSlateElement::AddGlassPasses(FRDGBuilder& GraphBuilder, const FVaCuu
 	// swapchain image cannot be sampled does not create it ShaderResource.
 	const bool bOutputSampleable = EnumHasAnyFlags(OutputTexture->Desc.Flags, TexCreate_ShaderResource);
 	const bool bDirectSRV = bOutputSampleable && CVarVaCuusGlassBackbufferSRV.GetValueOnRenderThread() != 0;
+#endif
 	FRDGTextureRef SceneSource = OutputTexture;
 	FIntPoint SourceShift = FIntPoint::ZeroValue;
 	if (!bDirectSRV)
 	{
+		ETextureCreateFlags CopyFlags = TexCreate_RenderTargetable | TexCreate_ShaderResource;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		// Keep the source's encoding. Raw copy preserves the bits, and a point
+		// blit decodes and re-encodes on the respective sRGB views.
+		CopyFlags |= NativeFlags & TexCreate_SRGB;
+#endif
 		FRDGTextureRef SceneCopy = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(SampleBounds.Size(), HalfFormat, FClearValueBinding::Black,
-				TexCreate_RenderTargetable | TexCreate_ShaderResource),
+			FRDGTextureDesc::Create2D(SampleBounds.Size(), HalfFormat, FClearValueBinding::Black, CopyFlags),
 			TEXT("VaCuusGlassSceneCopy"));
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-		// VulkanSwapChain.cpp creates native images with SAMPLED and TRANSFER_DST,
-		// so a sampleable swapchain can use a rectangle blit for the bounded copy.
-		if (bOutputSampleable && IsVulkanPlatform(GMaxRHIShaderPlatform))
+		if (bCanBlit)
 		{
 			FGlobalShaderMap* CopyShaders = GetGlobalShaderMap(GMaxRHIFeatureLevel);
-			TShaderMapRef<FScreenPassVS> CopyVS(CopyShaders);
+			TShaderMapRef<VaCuusScreenPass::FScreenPassVS> CopyVS(CopyShaders);
 			TShaderMapRef<FVaCuusCompositePS> CopyPS(CopyShaders, FVaCuusCompositePS::FPermutationDomain());
 			FVaCuusCompositePS::FParameters* Copy = GraphBuilder.AllocParameters<FVaCuusCompositePS::FParameters>();
 			Copy->CompositeTexture = OutputTexture;
 			Copy->CompositeSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 			Copy->RenderTargets[0] = FRenderTargetBinding(SceneCopy, ERenderTargetLoadAction::ENoAction);
-			AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("VaCuusGlassSceneBlit"), FScreenPassViewInfo(),
-				FScreenPassTextureViewport(SceneCopy), FScreenPassTextureViewport(OutputTexture, SampleBounds), CopyVS, CopyPS, Copy);
+			VaCuusScreenPass::AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("VaCuusGlassSceneBlit"), VaCuusScreenPass::FScreenPassViewInfo(),
+				VaCuusScreenPass::FScreenPassTextureViewport(SceneCopy), VaCuusScreenPass::FScreenPassTextureViewport(OutputTexture, SampleBounds), CopyVS, CopyPS, Copy);
 		}
 		else
 #endif
