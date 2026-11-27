@@ -649,9 +649,13 @@ void FVaCuusSlateElement::AddGlassPasses(FRDGBuilder& GraphBuilder, const FVaCuu
 		!EnumHasAnyFlags(NativeFlags, TexCreate_DisableSRVCreation);
 	const bool bDirectSRV = bOutputSampleable && CVarVaCuusGlassBackbufferSRV.GetValueOnRenderThread() != 0;
 	// D3D11Texture.cpp:2681-2727 copies same-format, single-sample subregions with
-	// CopySubresourceRegion. A Vulkan swapchain may lack TRANSFER_SRC
-	// (VulkanSwapChain.cpp:461), so its bounded fallback requires a valid SRV.
-	const bool bCanRawCopy = FCString::Strcmp(GDynamicRHI->GetName(), TEXT("D3D11")) == 0;
+	// CopySubresourceRegion, and D3D12Texture.cpp (FD3D12CommandContext::RHICopyTexture) with
+	// CopyTextureRegion; both accept the swapchain buffer as a copy source even though D3D12
+	// wraps it with RenderTargetable alone (D3D12Viewport.cpp:248-257), so the native flags
+	// say "no SRV" there while a bounded copy still works. A Vulkan swapchain may lack
+	// TRANSFER_SRC (VulkanSwapChain.cpp:461), so its bounded fallback requires a valid SRV.
+	const TCHAR* const RHIName = GDynamicRHI->GetName();
+	const bool bCanRawCopy = FCString::Strcmp(RHIName, TEXT("D3D11")) == 0 || FCString::Strcmp(RHIName, TEXT("D3D12")) == 0;
 	const bool bCanBlit = bOutputSampleable && IsVulkanPlatform(GMaxRHIShaderPlatform);
 	if (Inputs.OutputSampleCount != 1 || (!bDirectSRV && !bCanRawCopy && !bCanBlit))
 	{
