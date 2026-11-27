@@ -82,8 +82,9 @@
 class FVaCuusCountingMallocProxy final : public FMalloc
 {
 public:
-	/** The chained-over allocator. Set by Install() before the proxy becomes reachable. */
-	FMalloc* Inner = nullptr;
+	/** The forwarding allocator, fixed at construction before publication. */
+	explicit FVaCuusCountingMallocProxy(FMalloc* InInner) : Inner(InInner) {}
+	FMalloc* const Inner;
 
 	/**
 	 * Latched by End() when its restoring CAS fails: a foreign proxy chained over this one
@@ -369,7 +370,7 @@ public:
  */
 namespace VaCuusAllocWindow
 {
-inline FMalloc*& LiveAllocator()
+inline auto& LiveAllocator()
 {
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 	return GMalloc;
@@ -393,11 +394,11 @@ struct FCounts
 	uint64 Total() const { return Mallocs + Reallocs; }
 };
 
-inline FVaCuusCountingMallocProxy& GetProxy()
+inline FVaCuusCountingMallocProxy& GetProxy(FMalloc* InitialAllocator)
 {
 	// See the class comment for why this must never be destroyed while a thread could
 	// still be inside a forwarding call -- i.e. ever.
-	static FVaCuusCountingMallocProxy Proxy;
+	static FVaCuusCountingMallocProxy Proxy(InitialAllocator);
 	return Proxy;
 }
 
@@ -415,13 +416,16 @@ inline FVaCuusCountingMallocProxy& GetProxy()
  */
 inline bool Begin(TConstArrayView<uint32> AlsoCount = {})
 {
-	FVaCuusCountingMallocProxy& Proxy = GetProxy();
+	FMalloc* Live = LiveAllocator();
+	if (Live == nullptr)
+	{
+		return false;
+	}
+	FVaCuusCountingMallocProxy& Proxy = GetProxy(Live);
 
-	// Refuse after a failed End() (see bDisabled: Inner would be re-based onto an allocator
-	// that still chains to this proxy -- an infinite-recursion cycle), and refuse while the
-	// proxy is already the head of the chain, where the self-referential Inner would be the
-	// same cycle with no interloper needed.
-	if (Proxy.bDisabled || LiveAllocator() == &Proxy)
+	// A call begun in a previous window may still be forwarding to Inner. Keep that
+	// pointer immutable and refuse to install the proxy over a different allocator.
+	if (Proxy.bDisabled || Live != Proxy.Inner)
 	{
 		return false;
 	}
@@ -432,8 +436,6 @@ inline bool Begin(TConstArrayView<uint32> AlsoCount = {})
 		return false;
 	}
 
-	FMalloc* Live = LiveAllocator();
-	Proxy.Inner = Live;
 	Proxy.ResetCounts();
 
 	// BEFORE the CAS, which is what publishes both the proxy and this list. A duplicate id
@@ -456,7 +458,7 @@ inline bool Begin(TConstArrayView<uint32> AlsoCount = {})
 
 inline FCounts End()
 {
-	FVaCuusCountingMallocProxy& Proxy = GetProxy();
+	FVaCuusCountingMallocProxy& Proxy = GetProxy(LiveAllocator());
 
 	// Restore by CAS for the same reason: succeed only if the window's proxy is still the
 	// head of the chain. A failure here means someone chained over us mid-window; leaving

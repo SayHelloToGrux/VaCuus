@@ -2,7 +2,10 @@
 #include "Misc/EngineVersionComparison.h"
 #include "Misc/AutomationTest.h"
 
+#include "VaCuusSubsystem.h"
 #include "VaCuusTranslation.h"
+
+#include "Engine/GameInstance.h"
 
 #include "Internationalization/StringTable.h"
 #include "Internationalization/StringTableCore.h"
@@ -175,60 +178,26 @@ bool FVaCuusTranslationStringTableTest::RunTest(const FString& Parameters)
 		}
 	};
 
-	// Reached through the registry rather than the subsystem: UVaCuusSubsystem is a
-	// UGameInstanceSubsystem and there is no game instance in a -nullrhi automation run. The
-	// subsystem method is a two-line forward over exactly this (see its declaration), so what is
-	// worth proving is the enumeration and the culture resolution, both of which live here.
-	TMap<FString, FString> Built;
-#if UE_VERSION_OLDER_THAN(5, 0, 0)
-	Asset->GetStringTable()->EnumerateSourceStrings(
-		[&Built, TableId](const FString& Key, const FString& /*SourceString*/)
-		{
-			Built.Add(Key, FText::FromStringTable(TableId, Key).ToString());
-			return true;
-		});
-#else
-	Asset->GetStringTable()->EnumerateKeysAndSourceStrings(
-		[&Built, TableId](const FTextKey& Key, const FString& /*SourceString*/) -> bool
-		{
-			Built.Add(Key.ToString(), FText::FromStringTable(TableId, Key).ToString());
-			return true;
-		});
-
-#endif
-
-	TestEqual(TEXT("every entry crossed"), Built.Num(), 2);
-
-	const FString* Health = Built.Find(TEXT("vb_health"));
-	const FString* Ammo = Built.Find(TEXT("vb_ammo"));
-	if (!TestTrue(TEXT("both keys are present under their own names"), Health != nullptr && Ammo != nullptr))
+	TStrongObjectPtr<UGameInstance> GameInstance(NewObject<UGameInstance>());
+	TStrongObjectPtr<UVaCuusSubsystem> Subsystem(NewObject<UVaCuusSubsystem>(GameInstance.Get()));
+	TestEqual(TEXT("The subsystem published every entry"), Subsystem->SetTranslationTableFromStringTable(Asset.Get(), TEXT("bridge")), 2);
+	const auto Published = FVaCuusTranslationRegistry::GetSnapshot_GameThread();
+	if (!TestTrue(TEXT("The subsystem published a snapshot"), Published.IsValid()))
 	{
 		return false;
 	}
-
-	// WITH NO .locres FOR THIS CULTURE the resolved value IS the source string, and that is the
-	// correct answer rather than a degenerate one: FText::FromStringTable falls back to the
-	// source entry. What the assertion pins is that the value came from a TEXT RESOLUTION and
-	// not from the enumerator's source-string parameter -- which the bridge deliberately ignores,
-	// because ignoring it is what makes a real .locres decide the answer in a shipped game.
-	TestEqual(TEXT("the value is the text resolution for the current culture"), *Health, FString(TEXT("Health")));
-	TestEqual(TEXT("...for every key"), *Ammo, FString(TEXT("Ammo")));
-
-	// And it really is the string-table path, not a copy: change the entry and the resolution
-	// follows, which a snapshot of the source string taken at enumeration time would not.
+	TestEqual(TEXT("The snapshot carries the requested tag"), Published->Tag, FString(TEXT("bridge")));
+	TestEqual(TEXT("The snapshot carries two entries"), Published->Table.Num(), 2);
+	TestTrue(TEXT("Both keys are present"), Published->Table.Contains(TEXT("vb_health")) && Published->Table.Contains(TEXT("vb_ammo")));
+	TestEqual(TEXT("The current culture's health text"), Published->Table.FindRef(TEXT("vb_health")),
+		FText::FromStringTable(TableId, TEXT("vb_health")).ToString());
+	TestEqual(TEXT("The current culture's ammo text"), Published->Table.FindRef(TEXT("vb_ammo")),
+		FText::FromStringTable(TableId, TEXT("vb_ammo")).ToString());
 	VaCuusTranslationFoundationTest::SetSource(Source, TEXT("vb_health"), TEXT("Vitality"));
-	TestEqual(TEXT("the resolution tracks the table, so it is a live lookup"),
-		FText::FromStringTable(TableId, TEXT("vb_health")).ToString(), FString(TEXT("Vitality")));
-
-	// Publishing it is the registry call the subsystem makes; proven end to end here so the
-	// bridge's OUTPUT is known to be a legal table, not merely a well-shaped map.
-	FVaCuusTranslationRegistry::SetTable(Built, TEXT("bridge"));
-	const TSharedPtr<const FVaCuusTranslationSnapshot> Published = FVaCuusTranslationRegistry::GetSnapshot_GameThread();
-	if (TestTrue(TEXT("the built table published"), Published.IsValid()))
-	{
-		TestEqual(TEXT("with its tag"), Published->Tag, FString(TEXT("bridge")));
-		TestEqual(TEXT("and its entries"), Published->Table.Num(), 2);
-	}
+	TestEqual(TEXT("The subsystem can publish a subsequent table"), Subsystem->SetTranslationTableFromStringTable(Asset.Get(), TEXT("revised")), 2);
+	TestEqual(TEXT("The next snapshot uses the new string"), FVaCuusTranslationRegistry::GetSnapshot_GameThread()->Table.FindRef(TEXT("vb_health")),
+		FString(TEXT("Vitality")));
+	TestEqual(TEXT("The earlier snapshot stays immutable"), Published->Table.FindRef(TEXT("vb_health")), FString(TEXT("Health")));
 
 	return true;
 }

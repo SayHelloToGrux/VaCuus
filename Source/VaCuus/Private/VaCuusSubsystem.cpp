@@ -425,13 +425,19 @@ int32 UVaCuusSubsystem::SetTranslationTableFromStringTable(UStringTable* StringT
 
 	TMap<FString, FString> Table;
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-	// UE 4.27: string tables enumerate plain FString keys, and FromStringTable takes one.
+	// 4.27 holds the table's key lock during enumeration. FromStringTable enters the
+	// registry, whose reverse lookup can take the registry lock before the key lock.
+	TArray<FString> Keys;
 	Source->EnumerateSourceStrings(
-		[&Table, TableId](const FString& Key, const FString& /*SourceString*/) -> bool
+		[&Keys](const FString& Key, const FString& /*SourceString*/) -> bool
 		{
-			Table.Add(Key, FText::FromStringTable(TableId, Key).ToString());
+			Keys.Add(Key);
 			return true;
 		});
+	for (const FString& Key : Keys)
+	{
+		Table.Add(Key, FText::FromStringTable(TableId, Key).ToString());
+	}
 #else
 	Source->EnumerateKeysAndSourceStrings(
 		[&Table, TableId](const FTextKey& Key, const FString& /*SourceString*/) -> bool

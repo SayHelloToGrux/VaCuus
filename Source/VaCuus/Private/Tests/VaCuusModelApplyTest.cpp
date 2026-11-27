@@ -19,7 +19,9 @@
 
 #include <atomic>
 #include "UObject/UnrealType.h"
-#include "UObject/UnrealType.h"
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "UObject/StrProperty.h"
+#endif
 
 #include <RmlUi/Core.h>
 

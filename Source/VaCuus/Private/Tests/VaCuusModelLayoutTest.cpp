@@ -608,8 +608,8 @@ bool FVaCuusModelLayoutDuplicateNameTest::RunTest(const FString& Parameters)
 	using namespace VaCuusModelLayoutTest;
 
 	// REGISTERED, NOT MERELY TOLERATED: an unmatched expectation fails the test, so each of
-	// these IS the assertion that the collision was diagnosed exactly once, at Error, naming the
-	// wire name that was refused.
+	// these asserts that the collision was diagnosed exactly once and names the refused wire name.
+	// The engine matcher treats warnings and errors as a group.
 	VaCuusExpectMessage(*this,
 		TEXT("cannot be bound under the name 'Health' --"), ELogVerbosity::Error, 1);
 	VaCuusExpectMessage(*this, TEXT("cannot be bound under the name 'Panel.Health' --"), ELogVerbosity::Error,

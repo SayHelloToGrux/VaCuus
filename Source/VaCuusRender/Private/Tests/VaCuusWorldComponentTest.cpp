@@ -1038,19 +1038,24 @@ bool FVaCuusWorldFirstPublishSurvivesClearTest::RunTest(const FString& Parameter
 				FMath::Abs(int32(Actual.A) - int32(Expected.A)) <= Tolerance);
 	};
 
-#if UE_VERSION_OLDER_THAN(5, 0, 0)
-	const bool MipLegs[] = {false};
-#else
 	const bool MipLegs[] = {true, false};
-#endif
-	for (const bool bMips : MipLegs)
+	for (const bool bRequestMips : MipLegs)
 	{
-		const TCHAR* Leg = bMips ? TEXT("mips on") : TEXT("mips off");
+		const TCHAR* Leg = bRequestMips ? TEXT("default mip request") : TEXT("mips off");
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		const bool bMips = false;
+#else
+		const bool bMips = bRequestMips;
+#endif
 
 		AActor* Actor = World->SpawnActor<AActor>();
 		UVaCuusWorldComponent* Component = NewObject<UVaCuusWorldComponent>(Actor);
 		Component->DrawSize = FIntPoint(128, 64);
-		Component->bGenerateMips = bMips;
+		TestTrue(TEXT("The default panel requests mips"), Component->bGenerateMips);
+		if (!bRequestMips)
+		{
+			Component->bGenerateMips = false;
+		}
 		Component->bAutoLoadDocument = false;
 		Component->RegisterComponentWithWorld(World);
 
@@ -1078,6 +1083,11 @@ bool FVaCuusWorldFirstPublishSurvivesClearTest::RunTest(const FString& Parameter
 		{
 			return false;
 		}
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		TestEqual(TEXT("The legacy panel allocates one mip"), Component->GetRenderTarget()->GetNumMips(), 1);
+		TestEqual(TEXT("The legacy panel generates zero mips"), Sink->GetNumMipGenerations(), uint64(0));
+#endif
 
 		const auto ReadPanel = [Resource, bMips](FMipReadback& OutMip0, FMipReadback& OutMip1)
 		{

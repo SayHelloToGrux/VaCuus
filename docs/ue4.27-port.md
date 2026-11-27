@@ -51,8 +51,7 @@ UE 4.27 and on an Oculus 4.27 fork.
 ## What is not built on 4.27
 
 - **`vacuus.WorldDemo.Mips`** is guarded on 4.27 because the world renderer uses a single-mip target.
-- **Automation cases** requiring parallel RHI upload, world-panel mip generation, or the UE5
-  automation log category filter remain guarded.
+- **Automation cases** requiring parallel RHI upload or world-panel mip generation remain guarded.
 
 ## Behaviour differences on 4.27
 
@@ -226,10 +225,17 @@ accept instead (for example a raw object pointer instead of `TObjectPtr`).
   The Android check covered compilation and linking. Quest pixels and cooked Vulkan
   material permutations remain unverified.
 
-- Full-port automation stage, Win64 D3D11. 160 tests completed, with 159 reported passed
-  and one failed while loading the UE5 material spike asset. The failing case is deferred
-  to the material tier. The plugin-root case reported a fixture skip because the host has
-  no companion plugin with a `DevUI` root. The GPU probes ran with a real RHI.
+- Harness review, Win64 D3D11. The initial full-port count of 160 was from the pre-guard
+  run. It reported 159 passes, including one missing companion-plugin fixture, and one
+  failure loading the UE5 material asset. The material port restored both world-cleanup
+  cycles with an authored 4.27 fixture. At the review revision the full suite completed
+  351 cases. It checked 349 passes, reported one fixture-only pass for the absent companion
+  plugin, and failed the decoder case because the launcher omits the IDAT prefix from
+  its libpng diagnostic. The bundle case-fold and Slate capture cases each skipped one
+  subcheck. After correcting the diagnostic, all 62 focused cases passed, including
+  both requested world-mip settings, world cleanup, and the production string-table bridge.
+  D3D11 reports logical texture byte estimates. An isolated Clang syntax check passed with
+  the UE5.8 ThreadSanitizer allocator wrapper. The full UE5 editor was outside this check.
 
 - 2026-11-27, Win64 editor (launcher UE 4.27.2, MSVC 14.44): all five modules build, 0 errors, 0 warnings.
 - 2026-11-27, Android arm64 game target (Oculus 4.27 fork, NDK r21e): builds, 0 errors, 1 warning

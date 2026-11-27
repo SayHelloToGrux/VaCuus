@@ -19,7 +19,7 @@ inline void VaCuusExpectMessage(FAutomationTestBase& Test, const FString& Messag
 		return;
 	}
 	// 4.27 matches a regex against the complete log line and has no verbosity filter.
-	FString Pattern;
+	FString Pattern(TEXT("(?i)"));
 	for (TCHAR Character : Message)
 	{
 		if (FCString::Strchr(TEXT("\\.^$|()[]{}*+?"), Character))

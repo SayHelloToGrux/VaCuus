@@ -578,6 +578,10 @@ public:
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FVaCuusRecorderDecodeFailureTest, FVaCuusImageWrapperQuietTest,
 	"VaCuus.Render.Recorder.DecodeFailure",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+#else
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusRecorderDecodeFailureTest, "VaCuus.Render.Recorder.DecodeFailure",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+#endif
 
 bool FVaCuusRecorderDecodeFailureTest::RunTest(const FString& Parameters)
 {
@@ -660,7 +664,15 @@ bool FVaCuusRecorderDecodeFailureTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// Keep every read in bounds with a valid header and an invalid zlib stream.
+	// 4.27's PNG read callback otherwise leaves the destination untouched on a short read.
+	PngBytes[IdatTagIndex + 4] = 0;
+	PngBytes[IdatTagIndex + 5] = 0;
+	VaCuusExpectMessage(*this, TEXT("PNG Error: unknown compression method"), ELogVerbosity::Error, 1);
+#else
 	PngBytes.SetNum(IdatTagIndex + 8, EAllowShrinking::No);
+#endif
 	if (!TestTrue(TEXT("Truncated PNG saved"), FFileHelper::SaveArrayToFile(PngBytes, *TruncatedPngPath)))
 	{
 		return false;
@@ -728,8 +740,7 @@ bool FVaCuusRecorderDecodeFailureTest::RunTest(const FString& Parameters)
 
 	return true;
 }
-
-#endif // Per-category automation log filtering
+ // Per-category automation log filtering
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusRecorderIntegrationTest, "VaCuus.Render.Recorder.Integration",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

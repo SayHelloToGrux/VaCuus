@@ -573,7 +573,7 @@ bool FVaCuusDecoratorUnknownKeyTest::RunTest(const FString& Parameters)
 	// checks the style-set snapshot after the builtin table, so the message says
 	// "shader key" and lists both tables — none of which changes the shape asserted
 	// here (VaCuus.Render.Decorator.Material covers the style half).
-	VaCuusExpectMessage(*this, TEXT("'no-such-builtin' is not registered"), ELogVerbosity::Warning,
+	VaCuusExpectMessage(*this, TEXT("shader key 'no-such-builtin' is not registered"), ELogVerbosity::Warning,
 		1);
 	VaCuusExpectMessage(*this, TEXT("Could not generate decorator element data"), ELogVerbosity::Warning,
 		2);

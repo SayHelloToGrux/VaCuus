@@ -100,6 +100,16 @@ bool FVaCuusTexturePlatformSizeTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	if (FCString::Stricmp(GDynamicRHI->GetName(), TEXT("D3D11")) == 0)
+	{
+		TestEqual(TEXT("D3D11 reports the logical icon size"), IconPlatform, IconLogical);
+		TestEqual(TEXT("D3D11 reports the logical atlas size"), AtlasPlatform, AtlasLogical);
+		AddInfo(FString::Printf(TEXT("4.27 D3D11 logical estimates: %llu bytes per icon and %llu bytes for the atlas"),
+			IconPlatform, AtlasPlatform));
+		return true;
+	}
+#endif
 	// The only invariant that holds on every platform: an allocation cannot be smaller than the
 	// pixels it must hold. Everything above that is the platform's business.
 	TestTrue(TEXT("an icon allocates at least its pixels"), IconPlatform >= IconLogical);
