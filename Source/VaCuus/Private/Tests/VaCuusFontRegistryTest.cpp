@@ -89,7 +89,7 @@ static const TCHAR* GProbeDocument = TEXT(R"(<rml>
 </rml>)");
 
 /** Boots a view with a document on the given thread, so the record loop will run. */
-static FFontProbeHost* AddProbeView(FVaCuusUIThread& UIThread, const TCHAR* Prefix, TSharedRef<FVaCuusViewStatus>& OutStatus)
+static FFontProbeHost* AddProbeView(FVaCuusUIThread& UIThread, const TCHAR* Prefix, TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe>& OutStatus)
 {
 	TUniquePtr<FFontProbeHost> Owned = MakeUnique<FFontProbeHost>(Prefix);
 	FFontProbeHost* Probe = Owned.Get();
@@ -140,7 +140,7 @@ bool FVaCuusFontRegistryReplayTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	TSharedRef<FVaCuusViewStatus> FirstStatus = MakeShared<FVaCuusViewStatus>();
+	TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> FirstStatus = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	FFontProbeHost* FirstProbe = AddProbeView(*First, TEXT("vacuus_font_first"), FirstStatus);
 	if (!TestTrue(TEXT("frames ran on the first thread"), RunFrames(*First, 2)))
 	{
@@ -165,7 +165,7 @@ bool FVaCuusFontRegistryReplayTest::RunTest(const FString& Parameters)
 		Module.StopUIThread();
 	};
 
-	TSharedRef<FVaCuusViewStatus> SecondStatus = MakeShared<FVaCuusViewStatus>();
+	TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> SecondStatus = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	FFontProbeHost* SecondProbe = AddProbeView(*Second, TEXT("vacuus_font_second"), SecondStatus);
 	if (!TestTrue(TEXT("frames ran on the restarted thread"), RunFrames(*Second, 2)))
 	{
@@ -240,7 +240,7 @@ bool FVaCuusFontMissingGlyphTest::RunTest(const FString& Parameters)
 
 	TUniquePtr<FFontProbeHost> Owned = MakeUnique<FFontProbeHost>(TEXT("vacuus_font_glyphs"));
 	FFontProbeHost* Probe = Owned.Get();
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	const uint32 ViewId = UIThread->AllocateViewId();
 
 	UIThread->EnqueueAddView(ViewId, MoveTemp(Owned), FIntPoint(400, 200), Status);

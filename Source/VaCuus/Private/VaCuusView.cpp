@@ -17,7 +17,7 @@
 #include "UObject/UnrealType.h"
 
 void UVaCuusView::InitializeView(UVaCuusSubsystem* InSubsystem, uint32 InViewId,
-	const TSharedRef<FVaCuusViewStatus>& InStatus, FIntPoint InInitialViewSize)
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe>& InStatus, FIntPoint InInitialViewSize)
 {
 	check(IsInGameThread());
 

@@ -130,8 +130,8 @@ bool FVaCuusModelApplyTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	const TSharedRef<FVaCuusViewStatus> SizedStatus = MakeShared<FVaCuusViewStatus>();
-	const TSharedRef<FVaCuusViewStatus> SizelessStatus = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> SizedStatus = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> SizelessStatus = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	TUniquePtr<FProbeHost> OwnedSized = MakeUnique<FProbeHost>(TEXT("vacuus_apply_view"));
 	TUniquePtr<FProbeHost> OwnedSizeless = MakeUnique<FProbeHost>(TEXT("vacuus_apply_view"));
@@ -258,7 +258,7 @@ bool FVaCuusModelApplyTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	const TSharedRef<FVaCuusViewStatus> ArrayStatus = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> ArrayStatus = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	TUniquePtr<FProbeHost> OwnedArray = MakeUnique<FProbeHost>(TEXT("vacuus_apply_array_view"));
 	const uint32 ArrayViewId = UIThread->AllocateViewId();
 

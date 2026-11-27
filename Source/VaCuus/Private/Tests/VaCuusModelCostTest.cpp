@@ -348,11 +348,11 @@ bool FVaCuusModelUICostTest::RunTest(const FString& Parameters)
 	const uint32 RedrawnViewId = UIThread->AllocateViewId();
 	const uint32 ChangingViewId = UIThread->AllocateViewId();
 
-	UIThread->EnqueueAddView(StillViewId, MoveTemp(OwnedStill), FIntPoint(400, 800), MakeShared<FVaCuusViewStatus>());
+	UIThread->EnqueueAddView(StillViewId, MoveTemp(OwnedStill), FIntPoint(400, 800), MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>());
 	UIThread->EnqueueLoadDocumentFromMemory(StillViewId, Document, /*LoadSerial=*/1);
-	UIThread->EnqueueAddView(RedrawnViewId, MoveTemp(OwnedRedrawn), FIntPoint(400, 800), MakeShared<FVaCuusViewStatus>());
+	UIThread->EnqueueAddView(RedrawnViewId, MoveTemp(OwnedRedrawn), FIntPoint(400, 800), MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>());
 	UIThread->EnqueueLoadDocumentFromMemory(RedrawnViewId, Document, /*LoadSerial=*/1);
-	UIThread->EnqueueAddView(ChangingViewId, MoveTemp(OwnedChanging), FIntPoint(400, 800), MakeShared<FVaCuusViewStatus>());
+	UIThread->EnqueueAddView(ChangingViewId, MoveTemp(OwnedChanging), FIntPoint(400, 800), MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>());
 	UIThread->EnqueueLoadDocumentFromMemory(ChangingViewId, Document, /*LoadSerial=*/1);
 
 	FVaCuusSamplerCostModel StillLive;
@@ -888,9 +888,9 @@ bool FVaCuusModelArrayUICostTest::RunTest(const FString& Parameters)
 
 	// Named, not inline: each status carries its host's FramesRecorded, which is what
 	// SettledFrames clamps that host's FrameLog reads by.
-	const TSharedRef<FVaCuusViewStatus> StillStatus = MakeShared<FVaCuusViewStatus>();
-	const TSharedRef<FVaCuusViewStatus> ToggleStatus = MakeShared<FVaCuusViewStatus>();
-	const TSharedRef<FVaCuusViewStatus> ChangingStatus = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> StillStatus = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> ToggleStatus = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> ChangingStatus = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	UIThread->EnqueueAddView(StillViewId, MoveTemp(OwnedStill), FIntPoint(400, 800), StillStatus);
 	UIThread->EnqueueLoadDocumentFromMemory(StillViewId, GKillfeedDocument, /*LoadSerial=*/1);
@@ -1116,7 +1116,7 @@ bool FVaCuusModelArrayGrowShrinkTest::RunTest(const FString& Parameters)
 		FArrayCostHost* Host = OwnedHost.Get();
 
 		const uint32 ViewId = UIThread->AllocateViewId();
-		const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+		const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 		UIThread->EnqueueAddView(ViewId, MoveTemp(OwnedHost), FIntPoint(400, 800), Status);
 		UIThread->EnqueueLoadDocumentFromMemory(ViewId, GKillfeedDocument, /*LoadSerial=*/1);
 

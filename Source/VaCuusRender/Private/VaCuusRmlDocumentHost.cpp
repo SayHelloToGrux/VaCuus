@@ -51,7 +51,7 @@ FVaCuusRmlDocumentHost::~FVaCuusRmlDocumentHost()
 	}
 }
 
-bool FVaCuusRmlDocumentHost::Initialize(uint32 InViewId, const TSharedRef<FVaCuusViewStatus>& InStatus)
+bool FVaCuusRmlDocumentHost::Initialize(uint32 InViewId, const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe>& InStatus)
 {
 	check(FVaCuusUIThread::IsInUIThread());
 

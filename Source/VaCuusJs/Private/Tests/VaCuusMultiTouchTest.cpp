@@ -264,7 +264,7 @@ struct FMultiTouchScene
 		TUniquePtr<FMultiTouchProbeHost> Owned = MakeUnique<FMultiTouchProbeHost>(TEXT("vacuus_multitouch"));
 		Probe = Owned.Get();
 		ViewId = Rig.Thread->AllocateViewId();
-		Rig.Thread->EnqueueAddView(ViewId, MoveTemp(Owned), FIntPoint(800, 480), MakeShared<FVaCuusViewStatus>());
+		Rig.Thread->EnqueueAddView(ViewId, MoveTemp(Owned), FIntPoint(800, 480), MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>());
 		Rig.Thread->EnqueueLoadDocumentFile(ViewId, GFixturePath, /*LoadSerial=*/1);
 		if (!PumpRealFrames(*Rig.Thread, 2))
 		{

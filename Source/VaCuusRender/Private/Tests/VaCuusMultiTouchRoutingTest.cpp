@@ -367,7 +367,7 @@ static bool BringUp(FAutomationTestBase& Test, FRig& Rig, bool bTakesKeyboardFoc
 		return false;
 	}
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	TUniquePtr<FProbeHost> OwnedHost = MakeUnique<FProbeHost>(bRecordClones);
 	Rig.Host = OwnedHost.Get();

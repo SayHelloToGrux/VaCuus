@@ -5,6 +5,7 @@
 #include "VaCuus.h"
 #include "VaCuusDefines.h"
 #include "VaCuusInputEvent.h"
+#include "VaCuusTextOffsets.h"
 #include "VaCuusView.h"
 
 TSharedRef<FVaCuusVirtualKeyboardEntry> FVaCuusVirtualKeyboardEntry::Create(UVaCuusView& InView)
@@ -22,6 +23,7 @@ void FVaCuusVirtualKeyboardEntry::SetShadowState(const FVaCuusTextFieldState& In
 {
 	check(IsInGameThread());
 
+	const bool bChangedGeneration = State.Generation != InState.Generation;
 	State = InState;
 
 	// The echo window closes as soon as the field agrees with what we pushed -- OR as soon as
@@ -29,7 +31,7 @@ void FVaCuusVirtualKeyboardEntry::SetShadowState(const FVaCuusTextFieldState& In
 	// reported as this one's. Both conditions, not just the first: a push that was DROPPED by
 	// the UI thread (stale stamp, element gone) would otherwise hold PushedValue forever and
 	// keep lying to the OS about a field it never reached.
-	if (bHasPushedValue && (State.Value.Equals(PushedValue, ESearchCase::CaseSensitive) || State.Generation == 0))
+	if (bHasPushedValue && (State.Value.Equals(PushedValue, ESearchCase::CaseSensitive) || bChangedGeneration || State.Generation == 0))
 	{
 		bHasPushedValue = false;
 		PushedValue.Reset();
@@ -89,6 +91,20 @@ void FVaCuusVirtualKeyboardEntry::SetSelectionFromVirtualKeyboard(int InSelStart
 {
 	check(IsInGameThread());
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// Android's integrated edit field reports Java String indices. A text update and its
+	// selection can arrive before the next UI publication, so use the pending echo if set.
+	UVaCuusView* ViewPtr = View.Get();
+	if (!ViewPtr || !State.Generation)
+	{
+		return;
+	}
+	const FString& Value = bHasPushedValue ? PushedValue : State.Value;
+	const bool bCaretAtBeginning = InSelEnd < InSelStart;
+	const int32 Begin = VaCuusTextInput::Utf16IndexToCharacterOffset(Value, FMath::Min(InSelStart, InSelEnd));
+	const int32 End = VaCuusTextInput::Utf16IndexToCharacterOffset(Value, FMath::Max(InSelStart, InSelEnd));
+	ViewPtr->SendInput(FVaCuusInputEvent::ImeSetSelectionRange(State.Generation, Begin, End, bCaretAtBeginning));
+#else
 	// DECLINED, WITH THE SAME ANSWER SLATE'S OWN REFERENCE IMPLEMENTATION GIVES:
 	// SVirtualKeyboardEntry::SetSelectionFromVirtualKeyboard has an empty body and says
 	// "Nothing to do for widgets without a cursor" (SVirtualKeyboardEntry.cpp:74-78). We DO have
@@ -110,6 +126,7 @@ void FVaCuusVirtualKeyboardEntry::SetSelectionFromVirtualKeyboard(int InSelStart
 	UE_LOG(LogVaCuus, Verbose,
 		TEXT("Virtual keyboard: selection [%d, %d) from the platform ignored -- its index space is unspecified"),
 		InSelStart, InSelEnd);
+#endif
 }
 
 FText FVaCuusVirtualKeyboardEntry::GetText() const

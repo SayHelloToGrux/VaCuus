@@ -32,8 +32,11 @@ UE 4.27 and on an Oculus 4.27 fork.
   The 4.27 harness matches quoted warning and error text through `AddExpectedError`. Its GPU
   probes use 4.27's texture-staging API and respect the mapped row pitch.
 - Screen documents through `UVaCuusWidget` (UMG), `SVaCuusWidget`, and `VaCuusSlateView`.
-  The legacy custom Slate callback replays and composites into the window backbuffer.
-  The frame sinks use explicit thread-safe shared pointers on both engines.
+  The legacy Slate draw payload owns an immutable paint request through submission,
+  including deferred Retainer Box rendering. It carries the retainer target's local
+  offset, rectangular clipping and cumulative opacity. The frame sinks and view status
+  use thread-safe shared pointers. The screen leaf remains volatile after UMG synchronizes
+  its properties. The 4.27 drawer skips stencil-only Slate clips.
 - JavaScript through `VaCuusJs`, including document scripts and modules, the DOM bridge, host events,
   timers, and the JS watchdog. The 4.27 C++ bridge builds as C++17. QuickJS itself builds from the
   vendored sources as C on Android. The Win64 module links a static library compiled with MSVC C11
@@ -67,6 +70,9 @@ UE 4.27 and on an Oculus 4.27 fork.
   is appended to Slate's single pre-processor list.
 - **Virtual keyboard**: VaCuus uses the platform's native predicate by default. On 4.27,
   `vacuus.AllowVirtualKeyboard 1` also enables VaCuus's keyboard route for desktop testing.
+  Reopening or switching fields creates a fresh entry and retires the old one. VaCuus
+  only shows the keyboard for the Slate user currently focused on the widget. On 4.27,
+  the native selection setter converts UTF-16 indices against the current edit value.
   Win64's generic platform text field does not display an OS keyboard.
 - **Bundle cook dependencies**: the 4.27 `Cook` commandlet fingerprints the shipped tree at
   startup. Stock 4.27 compares the fingerprint with its saved cook metadata. A changed tree
@@ -174,6 +180,20 @@ accept instead (for example a raw object pointer instead of `TObjectPtr`).
   - the `FontGlyph` member-count guard in `FontFaceHandleDefault.cpp` is C++20-only.
 
 ## Verification on 4.27
+
+- Screen-host review. Win64 editor and Quest arm64 built with zero errors and no new
+  VaCuus warnings. The 63-case screen, world, and input run and nine additional
+  loading-thread, document, and lifetime cases passed. One Slate capture subcheck
+  was skipped because 4.27 notifies the widget on forced capture release. The new
+  Slate batch test drops the caller reference before render submission. The GPU
+  test checks rectangular clipping, premultiplied fade, and HDR glass gating.
+  The keyboard test exercises routed focus, a field switch, callbacks to a retired
+  entry, and UTF-16 selection across a surrogate pair in both directions. Keeping
+  the selection endpoints together fixes a shared IME range collapse on both engines.
+  The inspected `.work/evidence/rv04-retainer-final.png` shows a half-opacity panel
+  at the Retainer Box's expected window offset with deferred rendering enabled.
+  `.work/evidence/rv04-screen.png` shows the viewport UMG document and its backdrop
+  blur. Quest native keyboard and macOS fixture execution remain unverified.
 
 - Glass review. All 26 Win64 glass and composite cases passed with zero build errors
   and no new VaCuus warnings. The D3D11 probe exercised a target with SRV creation

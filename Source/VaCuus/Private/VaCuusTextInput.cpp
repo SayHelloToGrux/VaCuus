@@ -497,14 +497,12 @@ void ApplyMutation(Rml::Context& Context, uint32 ViewId, const FVaCuusInputEvent
 		}
 
 		case EVaCuusInputEventKind::ImeSetSelectionRange:
-			Target->SetSelectionRange(Event.RangeBegin, Event.RangeEnd);
-
-			// RmlUi's selection is a range plus a separate cursor, and SetSelectionRange leaves
-			// the cursor at `end` unconditionally (WidgetTextInput.cpp:334-336). TSF's
-			// ECaretPosition::Beginning means the caret is at the other end -- e.g. after a
-			// shift-left selection -- so it has to be pushed back explicitly or a subsequent
-			// extend-selection grows the wrong way.
-			Target->SetCursorPosition(Event.bCaretAtRangeBeginning ? Event.RangeBegin : Event.RangeEnd);
+			// RmlUi anchors at its first argument and leaves the caret at its
+			// second. SetCursorPosition collapses the range, so pass the endpoints
+			// in the requested direction in one call.
+			Target->SetSelectionRange(
+				Event.bCaretAtRangeBeginning ? Event.RangeEnd : Event.RangeBegin,
+				Event.bCaretAtRangeBeginning ? Event.RangeBegin : Event.RangeEnd);
 			break;
 
 		case EVaCuusInputEventKind::ImeSetCompositionRange:

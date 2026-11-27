@@ -504,7 +504,7 @@ bool FVaCuusArrayBindingTest::RunTest(const FString& Parameters)
 		Module.StopUIThread();
 	};
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	TUniquePtr<FArrayProbeHost> OwnedHost = MakeUnique<FArrayProbeHost>(TEXT("vacuus_array_view"));
 	FArrayProbeHost* Host = OwnedHost.Get();
@@ -750,8 +750,8 @@ bool FVaCuusArrayStatelessTest::RunTest(const FString& Parameters)
 		Module.StopUIThread();
 	};
 
-	const TSharedRef<FVaCuusViewStatus> GrowStatus = MakeShared<FVaCuusViewStatus>();
-	const TSharedRef<FVaCuusViewStatus> PassiveStatus = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> GrowStatus = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> PassiveStatus = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	TUniquePtr<FArrayProbeHost> OwnedGrow = MakeUnique<FArrayProbeHost>(TEXT("vacuus_array_grow"));
 	TUniquePtr<FArrayProbeHost> OwnedPassive = MakeUnique<FArrayProbeHost>(TEXT("vacuus_array_passive"));

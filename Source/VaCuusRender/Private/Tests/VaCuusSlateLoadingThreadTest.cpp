@@ -184,7 +184,7 @@ bool FVaCuusSlateLoadingThreadTest::RunTest(const FString& Parameters)
 	// a skipped resize observable.
 	const FIntPoint InitialSize(400, 300);
 	const FIntPoint PaintedSize(640, 480);
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	TUniquePtr<FProbeHost> OwnedHost = MakeUnique<FProbeHost>();
 	FProbeHost* Host = OwnedHost.Get();

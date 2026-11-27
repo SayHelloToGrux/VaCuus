@@ -668,7 +668,7 @@ uint32 FVaCuusUIThread::AllocateViewId()
 }
 
 void FVaCuusUIThread::EnqueueAddView(uint32 ViewId, TUniquePtr<IVaCuusDocumentHost> Host, FIntPoint ViewSize,
-	const TSharedRef<FVaCuusViewStatus>& Status)
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe>& Status)
 {
 	FVaCuusUICommand Command;
 	Command.Kind = EVaCuusCommandKind::AddView;

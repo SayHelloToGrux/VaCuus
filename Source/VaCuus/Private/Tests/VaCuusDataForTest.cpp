@@ -307,7 +307,7 @@ bool FVaCuusDataForRowsTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	TUniquePtr<FDataForProbeHost> OwnedHost = MakeUnique<FDataForProbeHost>(TEXT("vacuus_datafor_view"));
 	FDataForProbeHost* Host = OwnedHost.Get();
 	Host->ObservedModel = Model;
@@ -510,7 +510,7 @@ bool FVaCuusDataForReloadTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	TUniquePtr<FDataForProbeHost> OwnedHost = MakeUnique<FDataForProbeHost>(TEXT("vacuus_datafor_reload"));
 	FDataForProbeHost* Host = OwnedHost.Get();
 	Host->ObservedModel = Model;
@@ -664,7 +664,7 @@ bool FVaCuusDataForIdleTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	TUniquePtr<FDataForProbeHost> OwnedHost = MakeUnique<FDataForProbeHost>(TEXT("vacuus_datafor_idle"));
 	FDataForProbeHost* Host = OwnedHost.Get();
 	Host->ObservedModel = Model;

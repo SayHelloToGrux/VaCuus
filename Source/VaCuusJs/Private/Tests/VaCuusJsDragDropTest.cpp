@@ -134,7 +134,7 @@ bool FVaCuusJsDragDropTest::RunTest(const FString& Parameters)
 	TUniquePtr<FDragProbeHost> Owned = MakeUnique<FDragProbeHost>(TEXT("vacuus_dragdrop"));
 	Probe = Owned.Get();
 	const uint32 ViewId = Rig.Thread->AllocateViewId();
-	Rig.Thread->EnqueueAddView(ViewId, MoveTemp(Owned), FIntPoint(800, 480), MakeShared<FVaCuusViewStatus>());
+	Rig.Thread->EnqueueAddView(ViewId, MoveTemp(Owned), FIntPoint(800, 480), MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>());
 	Rig.Thread->EnqueueLoadDocumentFile(ViewId, TEXT("drag_demo.rml"), /*LoadSerial=*/1);
 	if (!TestTrue(TEXT("UI frames ran"), PumpRealFrames(*Rig.Thread, 2)))
 	{

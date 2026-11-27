@@ -630,7 +630,7 @@ bool FVaCuusBundleRoundTripTest::RunTest(const FString& Parameters)
 
 	const uint64 ServedAfterMount = Mount->ServedOpens.load(std::memory_order_relaxed);
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	const uint32 ViewId = UIThread->AllocateViewId();
 	UIThread->EnqueueAddView(ViewId, MakeUnique<FFileLoadProbeHost>(), FIntPoint(640, 360), Status);
 	UIThread->EnqueueLoadDocumentFile(ViewId, TEXT("m1_hud.rml"), /*LoadSerial=*/1);

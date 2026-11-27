@@ -216,8 +216,8 @@ bool FVaCuusTranslationLiveTest::RunTest(const FString& Parameters)
 	FTextProbeHost* Bound = OwnedBound.Get();
 	FTextProbeHost* Standalone = OwnedStandalone.Get();
 
-	const TSharedRef<FVaCuusViewStatus> BoundStatus = MakeShared<FVaCuusViewStatus>();
-	const TSharedRef<FVaCuusViewStatus> StandaloneStatus = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> BoundStatus = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> StandaloneStatus = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	const uint32 BoundViewId = UIThread->AllocateViewId();
 	const uint32 StandaloneViewId = UIThread->AllocateViewId();
@@ -363,7 +363,7 @@ bool FVaCuusTranslationReservedNameTest::RunTest(const FString& Parameters)
 	const TArray<FString> Ids = {GFieldId, GFlatId};
 	TUniquePtr<FTextProbeHost> Owned = MakeUnique<FTextProbeHost>(TEXT("vacuus_translation_reserved"), Ids);
 	FTextProbeHost* Probe = Owned.Get();
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	const uint32 ViewId = UIThread->AllocateViewId();
 
 	UIThread->EnqueueAddView(ViewId, MoveTemp(Owned), FIntPoint(400, 300), Status);
@@ -442,8 +442,8 @@ bool FVaCuusTranslationStaleTextTest::RunTest(const FString& Parameters)
 	const TArray<FString> Ids = {GFieldId};
 	TUniquePtr<FTextProbeHost> OwnedA = MakeUnique<FTextProbeHost>(TEXT("vacuus_stale_neglected"), Ids);
 	TUniquePtr<FTextProbeHost> OwnedB = MakeUnique<FTextProbeHost>(TEXT("vacuus_stale_diligent"), Ids);
-	const TSharedRef<FVaCuusViewStatus> StatusA = MakeShared<FVaCuusViewStatus>();
-	const TSharedRef<FVaCuusViewStatus> StatusB = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> StatusA = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> StatusB = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	static const TCHAR* GTinyDocument = TEXT(R"(<rml>
 <head><style>body { display: block; } div { display: block; }</style></head>

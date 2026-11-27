@@ -466,7 +466,7 @@ bool FVaCuusDataBindingTest::RunTest(const FString& Parameters)
 		Module.StopUIThread();
 	};
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	TUniquePtr<FProbeHost> OwnedHost = MakeUnique<FProbeHost>();
 	FProbeHost* Host = OwnedHost.Get();

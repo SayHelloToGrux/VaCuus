@@ -545,7 +545,7 @@ bool FVaCuusMaterialBoxRegisteredTest::RunTest(const FString& Parameters)
 			return false;
 		}
 
-		const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+		const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 		const uint32 ViewId = UIThread->AllocateViewId();
 		UIThread->EnqueueAddView(ViewId, MakeUnique<FDocHost>(), FIntPoint(200, 100), Status);
 		UIThread->EnqueueLoadDocumentFromMemory(ViewId, TEXT("<rml><head><style>body { display: block; } div { display: block; width: 50px; height: 20px; decorator: material-box(any-key, 24dp, 0.5); }</style></head><body><div/></body></rml>"), /*LoadSerial=*/1);

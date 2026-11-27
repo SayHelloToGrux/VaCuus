@@ -305,7 +305,7 @@ struct FVaCuusUICommand
 	TUniquePtr<IVaCuusDocumentHost> Host;
 
 	/** AddView only: the status object the host reports load results through. */
-	TSharedPtr<FVaCuusViewStatus> Status;
+	TSharedPtr<FVaCuusViewStatus, ESPMode::ThreadSafe> Status;
 
 	/**
 	 * MarkDefinitionsStale only: the recompiled type, AS A KEY. Never dereferenced by the

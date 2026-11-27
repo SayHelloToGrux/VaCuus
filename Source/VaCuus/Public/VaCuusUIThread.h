@@ -174,7 +174,7 @@ public:
 
 	/** Registers a view: the host is booted on the UI thread under ViewId. */
 	void EnqueueAddView(uint32 ViewId, TUniquePtr<IVaCuusDocumentHost> Host, FIntPoint ViewSize,
-		const TSharedRef<FVaCuusViewStatus>& Status);
+		const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe>& Status);
 
 	/** Retires a view; the rest of the views keep running. */
 	void EnqueueRemoveView(uint32 ViewId);

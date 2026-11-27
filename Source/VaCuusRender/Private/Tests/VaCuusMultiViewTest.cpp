@@ -208,8 +208,8 @@ bool FVaCuusMultiViewTest::RunTest(const FString& Parameters)
 
 	const TSharedRef<FProbe> ProbeA = MakeShared<FProbe>();
 	const TSharedRef<FProbe> ProbeB = MakeShared<FProbe>();
-	const TSharedRef<FVaCuusViewStatus> StatusA = MakeShared<FVaCuusViewStatus>();
-	const TSharedRef<FVaCuusViewStatus> StatusB = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> StatusA = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> StatusB = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	const uint32 ViewA = UIThread->AllocateViewId();
 	const uint32 ViewB = UIThread->AllocateViewId();

@@ -43,11 +43,16 @@ struct FVaCuusLegacyDrawContext
  * setters (Noesis pattern); Draw_RenderThread runs on the render thread at
  * RDG graph-build time during Slate window rendering.
  *
- * Lifetime: handed to FSlateDrawElement::MakeCustom as a thread-safe shared
- * ptr; Slate keeps the ref alive across the frame's render commands. Teardown
- * enqueues ReleaseResources_RenderThread, after which Draw is a no-op.
+ * Lifetime: UE5 registers the element directly with Slate. The legacy paint
+ * drawer stores a strong reference in the per-draw payload. Teardown enqueues
+ * ReleaseResources_RenderThread, after which any outstanding Draw is a no-op.
  */
-class FVaCuusSlateElement : public ICustomSlateElement, public IVaCuusFrameSink
+class FVaCuusSlateElement
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	: public IVaCuusFrameSink
+#else
+	: public ICustomSlateElement, public IVaCuusFrameSink
+#endif
 {
 public:
 	/**
@@ -68,6 +73,7 @@ public:
 	 */
 	virtual void SetPendingBuffer_RenderThread(FRHICommandListImmediate& RHICmdList, TUniquePtr<FVaCuusCommandBuffer> InBuffer) override;
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	/** Window-space pixel rect the UI RT is composited into (pre-ElementsOffset). */
 	void SetDestRect_RenderThread(const FIntRect& InDestRect);
 
@@ -80,6 +86,7 @@ public:
 	 * disables every glass pass; the UI itself keeps compositing.
 	 */
 	void SetGlassAllowed_RenderThread(bool bInAllowed);
+#endif
 
 	/** Drops the replayer's RHI resources and any queued buffers; Draw becomes a no-op. */
 	virtual void ReleaseResources_RenderThread() override;
@@ -94,9 +101,7 @@ public:
 	// FVaCuusDrawPassInputs = the engine's FDrawPassInputs behind the version seam
 	// (VaCuusEngineCompat.h hotspot 1); field reads go through VaCuusCompat accessors.
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-	virtual void DrawRenderThread(FRHICommandListImmediate& RHICmdList, const void* InWindowBackBuffer) override;
 	void DrawRenderThread(FRHICommandListImmediate& RHICmdList, const void* InWindowBackBuffer, const FVaCuusLegacyDrawContext& Context);
-	void SetLegacyDrawContext_RenderThread(const FVaCuusLegacyDrawContext& Context);
 #else
 	virtual void Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVaCuusDrawPassInputs& Inputs) override;
 #endif
@@ -115,7 +120,6 @@ private:
 
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 	void Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVaCuusDrawPassInputs& Inputs);
-	FVaCuusLegacyDrawContext LegacyDrawContext;
 	bool bLoggedUnsupportedGlassSource = false;
 #endif
 
@@ -175,8 +179,10 @@ private:
 	 */
 	FTextureRHIRef GlassHalfRT[2];
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	/** See SetGlassAllowed_RenderThread. */
 	bool bGlassAllowed = true;
+#endif
 
 	/** See GetNumGlassFrames_RenderThread. */
 	uint64 NumGlassFrames = 0;

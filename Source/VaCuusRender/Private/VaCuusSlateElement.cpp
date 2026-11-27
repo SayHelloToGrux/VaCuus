@@ -69,14 +69,11 @@ void FVaCuusSlateElement::SetPendingBuffer_RenderThread(FRHICommandListImmediate
 	PendingBuffers.Add(MoveTemp(InBuffer));
 }
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 void FVaCuusSlateElement::SetDestRect_RenderThread(const FIntRect& InDestRect)
 {
 	check(IsInRenderingThread());
-#if UE_VERSION_OLDER_THAN(5, 0, 0)
-	LegacyDrawContext.DestRect = InDestRect;
-#else
 	DestRect = InDestRect;
-#endif
 }
 
 void FVaCuusSlateElement::SetGlassAllowed_RenderThread(bool bInAllowed)
@@ -95,6 +92,8 @@ void FVaCuusSlateElement::SetGlassAllowed_RenderThread(bool bInAllowed)
 	}
 }
 
+#endif
+
 void FVaCuusSlateElement::ReleaseResources_RenderThread()
 {
 	check(IsInRenderingThread());
@@ -111,17 +110,6 @@ void FVaCuusSlateElement::ReleaseResources_RenderThread()
 }
 
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-void FVaCuusSlateElement::SetLegacyDrawContext_RenderThread(const FVaCuusLegacyDrawContext& Context)
-{
-	check(IsInRenderingThread());
-	LegacyDrawContext = Context;
-}
-
-void FVaCuusSlateElement::DrawRenderThread(FRHICommandListImmediate& RHICmdList, const void* InWindowBackBuffer)
-{
-	DrawRenderThread(RHICmdList, InWindowBackBuffer, LegacyDrawContext);
-}
-
 void FVaCuusSlateElement::DrawRenderThread(FRHICommandListImmediate& RHICmdList, const void* InWindowBackBuffer,
 	const FVaCuusLegacyDrawContext& Context)
 {
@@ -170,6 +158,7 @@ void FVaCuusSlateElement::DrawRenderThread(FRHICommandListImmediate& RHICmdList,
 	Inputs.OutputSampleCount = BackBuffer->GetNumSamples();
 	Inputs.OutputTexture = VaCuusScreenPass::RegisterExternalTexture(GraphBuilder, BackBuffer, TEXT("VaCuusSlateBackBuffer"));
 	Inputs.DestRect = Context.DestRect;
+	Inputs.Opacity = Context.Opacity;
 	Inputs.ElementsOffset = FVector2D(Context.ElementsOffset);
 	Inputs.bOutputIsHDRDisplay = Context.bOutputIsHDRDisplay;
 	if (Context.SceneViewRect.IsSet())
@@ -199,6 +188,10 @@ void FVaCuusSlateElement::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVa
 	const bool bHDRDisplayOutput = VaCuusCompat::IsHDRDisplayOutput(Inputs);
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 	const FIntRect& PaintDestRect = Inputs.DestRect;
+	if (Inputs.Opacity <= 0.0f)
+	{
+		return;
+	}
 	// SlateRHIRenderer.cpp:797-813 may pass the UI-only HDR composition texture,
 	// which has no scene even when the texture itself is LDR.
 	static const auto* HDROutputCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.EnableHDROutput"));
@@ -206,7 +199,7 @@ void FVaCuusSlateElement::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVa
 		Inputs.SceneViewRect.Width() > 0 && Inputs.SceneViewRect.Height() > 0;
 #else
 	const FIntRect& PaintDestRect = DestRect;
-	const bool bCanDrawGlass = !bHDRDisplayOutput;
+	const bool bCanDrawGlass = bGlassAllowed && !bHDRDisplayOutput;
 #endif
 
 	if (PendingBuffers.Num() > 0)
@@ -295,7 +288,7 @@ void FVaCuusSlateElement::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVa
 	// output: the game-thread mirror (SetGlassAllowed_RenderThread) is the shipped
 	// discriminator, with bOutputIsHDRDisplay honored as the belt for the non-composite
 	// HDR case where it still reads true.
-	if (bGlassAllowed && bCanDrawGlass && GlassDistiller.GetEntries().Num() > 0 &&
+	if (bCanDrawGlass && GlassDistiller.GetEntries().Num() > 0 &&
 		GlassDistiller.GetViewSize().X > 0 && GlassDistiller.GetViewSize().Y > 0)
 	{
 		AddGlassPasses(GraphBuilder, Inputs, PaintDestRect);
@@ -366,6 +359,9 @@ void FVaCuusSlateElement::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FVa
 
 	FVaCuusCompositePS::FParameters* Parameters = GraphBuilder.AllocParameters<FVaCuusCompositePS::FParameters>();
 	Parameters->CompositeTexture = UITexture;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	Parameters->CompositeOpacity = Inputs.Opacity;
+#endif
 	Parameters->CompositeSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	Parameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ELoad);
 
@@ -538,6 +534,9 @@ void AddBlurTargetPasses(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap,
 
 		FVaCuusCompositePS::FParameters* Parameters = GraphBuilder.AllocParameters<FVaCuusCompositePS::FParameters>();
 		Parameters->CompositeTexture = DownSource;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		Parameters->CompositeOpacity = 1.0f;
+#endif
 		Parameters->CompositeSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		Parameters->RenderTargets[0] = FRenderTargetBinding(StepTarget,
 			bLastStep ? ERenderTargetLoadAction::ELoad : ERenderTargetLoadAction::ENoAction);
@@ -774,6 +773,9 @@ void FVaCuusSlateElement::AddGlassPasses(FRDGBuilder& GraphBuilder, const FVaCuu
 			TShaderMapRef<FVaCuusCompositePS> CopyPS(CopyShaders, FVaCuusCompositePS::FPermutationDomain());
 			FVaCuusCompositePS::FParameters* Copy = GraphBuilder.AllocParameters<FVaCuusCompositePS::FParameters>();
 			Copy->CompositeTexture = OutputTexture;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+			Copy->CompositeOpacity = 1.0f;
+#endif
 			Copy->CompositeSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 			Copy->RenderTargets[0] = FRenderTargetBinding(SceneCopy, ERenderTargetLoadAction::ENoAction);
 			VaCuusScreenPass::AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("VaCuusGlassSceneBlit"), VaCuusScreenPass::FScreenPassViewInfo(),
@@ -853,6 +855,9 @@ void FVaCuusSlateElement::AddGlassPasses(FRDGBuilder& GraphBuilder, const FVaCuu
 			// The panel's own opacity scales the coverage: a panel fading in or out takes its
 			// blur with it instead of standing at full strength in its place (RmlUi patch #22).
 			PSParameters->GlassOpacity = FMath::Clamp(Entry.Opacity, 0.0f, 1.0f);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+			PSParameters->GlassOpacity *= Inputs.Opacity;
+#endif
 
 			const FGlassDraw Draw = GlassDraws[Mapped.EntryIndex]; // ref-counted copies for the lambda
 			const FIntRect DrawRect = Mapped.DrawRect;

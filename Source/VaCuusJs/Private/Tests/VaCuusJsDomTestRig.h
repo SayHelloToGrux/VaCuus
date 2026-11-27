@@ -271,7 +271,7 @@ struct FDomTestRig
 		TUniquePtr<FDomProbeHost> Owned = MakeUnique<FDomProbeHost>(Prefix);
 		OutProbe = Owned.Get();
 		const uint32 ViewId = Thread->AllocateViewId();
-		Thread->EnqueueAddView(ViewId, MoveTemp(Owned), FIntPoint(400, 300), MakeShared<FVaCuusViewStatus>());
+		Thread->EnqueueAddView(ViewId, MoveTemp(Owned), FIntPoint(400, 300), MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>());
 		Thread->EnqueueLoadDocumentFromMemory(ViewId, Document, /*LoadSerial=*/1);
 		return ViewId;
 	}

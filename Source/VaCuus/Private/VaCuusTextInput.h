@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "VaCuusTextOffsets.h"
+
 #include "CoreMinimal.h"
 
 #include "VaCuusInteractiveSnapshot.h"
@@ -121,9 +123,6 @@ void ApplyMutation(Rml::Context& Context, uint32 ViewId, const FVaCuusInputEvent
 //~ GetTextLength == FString::Len()). VaCuus never touches the byte space -- nothing on the
 //~ public Rml::TextInputContext interface speaks it -- so exactly two conversions exist, and
 //~ both are pure functions of the same string the other side used.
-
-/** UTF-16 index into Text -> the RmlUi character offset naming the same position. */
-int32 Utf16IndexToCharacterOffset(const FString& Text, int32 Utf16Index);
 
 /** RmlUi character offset -> the UTF-16 index into Text naming the same position. */
 int32 CharacterOffsetToUtf16Index(const FString& Text, int32 CharacterOffset);

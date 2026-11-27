@@ -317,7 +317,7 @@ bool FVaCuusTouchInputTest::RunTest(const FString& Parameters)
 	};
 
 	const FIntPoint ViewSize(400, 300);
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	TUniquePtr<FProbeHost> OwnedHost = MakeUnique<FProbeHost>();
 	FProbeHost* Host = OwnedHost.Get();

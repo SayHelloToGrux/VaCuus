@@ -100,6 +100,9 @@ static FCaseResult RunCase(FRHICommandListImmediate& RHICmdList, const FLinearCo
 	TShaderMapRef<FVaCuusCompositePS> PixelShader(ShaderMap, Permutation);
 
 	FVaCuusCompositePS::FParameters* Parameters = GraphBuilder.AllocParameters<FVaCuusCompositePS::FParameters>();
+	#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	Parameters->CompositeOpacity = 1.0f;
+#endif
 	Parameters->CompositeTexture = Input;
 	Parameters->CompositeSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	Parameters->RenderTargets[0] = FRenderTargetBinding(Output, ERenderTargetLoadAction::EClear);

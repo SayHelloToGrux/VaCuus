@@ -72,7 +72,7 @@ public:
 	{
 	}
 
-	virtual bool Initialize(uint32 /*InViewId*/, const TSharedRef<FVaCuusViewStatus>& /*InStatus*/) override
+	virtual bool Initialize(uint32 /*InViewId*/, const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe>& /*InStatus*/) override
 	{
 		check(FVaCuusUIThread::IsInUIThread());
 		return Boot == EVaCuusTestHostBoot::Succeeds;

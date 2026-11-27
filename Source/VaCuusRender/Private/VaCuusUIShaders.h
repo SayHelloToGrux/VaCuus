@@ -95,9 +95,20 @@ public:
 	DECLARE_GLOBAL_SHADER(FVaCuusCompositePS);
 	SHADER_USE_PARAMETER_STRUCT(FVaCuusCompositePS, FGlobalShader);
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& Environment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, Environment);
+		Environment.SetDefine(TEXT("VACUUS_LEGACY_COMPOSITE_OPACITY"), 1);
+	}
+#endif
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CompositeTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, CompositeSampler)
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		SHADER_PARAMETER(float, CompositeOpacity)
+#endif
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };

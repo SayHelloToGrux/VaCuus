@@ -341,7 +341,7 @@ bool FVaCuusRefHudCountTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	TUniquePtr<FRefHudProbeHost> OwnedHost = MakeUnique<FRefHudProbeHost>(TEXT("vacuus_refhud_count"));
 	FRefHudProbeHost* Host = OwnedHost.Get();
 	Host->ObservedModel = Model;
@@ -459,7 +459,7 @@ bool FVaCuusRefHudDirtyScopeTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	TUniquePtr<FRefHudProbeHost> OwnedHost = MakeUnique<FRefHudProbeHost>(TEXT("vacuus_refhud_scope"));
 	FRefHudProbeHost* Host = OwnedHost.Get();
 	Host->ObservedModel = Model;
@@ -784,7 +784,7 @@ bool FVaCuusRefHudBlipDriverTest::RunTest(const FString& Parameters)
 
 	const auto RunMode = [&](const TCHAR* ModeName, bool bTransformMode, FModeResult& Out) -> bool
 	{
-		const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+		const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 		TUniquePtr<FRefHudProbeHost> OwnedHost =
 			MakeUnique<FRefHudProbeHost>(bTransformMode ? TEXT("vacuus_blip_transform") : TEXT("vacuus_blip_lefttop"));
 		FRefHudProbeHost* Host = OwnedHost.Get();
@@ -981,7 +981,7 @@ bool FVaCuusRefHudMemProxyTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	TUniquePtr<FRefHudProbeHost> OwnedHost = MakeUnique<FRefHudProbeHost>(TEXT("vacuus_refhud_memproxy"));
 	FRefHudProbeHost* Host = OwnedHost.Get();
 	Host->ObservedModel = Model;

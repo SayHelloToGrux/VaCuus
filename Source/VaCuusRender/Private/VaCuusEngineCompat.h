@@ -13,6 +13,9 @@
 #include "MaterialShader.h"
 #include "RHICommandList.h"
 #include "Rendering/DrawElements.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Rendering/DrawElementPayloads.h"
+#endif
 #include "Rendering/RenderingCommon.h"
 
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
@@ -25,6 +28,7 @@ struct FVaCuusDrawPassInputs
 	TOptional<FIntRect> ClipRect;
 	ETextureCreateFlags OutputTextureFlags = TexCreate_None;
 	uint32 OutputSampleCount = 1;
+	float Opacity = 1.0f;
 	bool bOutputIsHDRDisplay = false;
 };
 #else
@@ -233,10 +237,34 @@ inline void SetMaterialShaderParameters_NullScene(FMaterialShader& Shader, FRHIB
 // wrapper turns any drift into a one-line fix here.
 // ---------------------------------------------------------------------------
 
-/** Adds the custom element to the window's draw list. The caller owns the drawer for the frame. */
+/** Adds the custom element to the window's draw list and keeps it alive through submission. */
 inline void MakeCustomDrawElement(FSlateWindowElementList& ElementList, uint32 InLayer,
 	const TSharedPtr<ICustomSlateElement, ESPMode::ThreadSafe>& CustomDrawer)
 {
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// Slate batches a raw drawer pointer on 4.27. Retaining it in the uncached
+	// payload covers the interval before deferred WidgetRenderer submission.
+	struct FOwnedDrawerPayload final : FSlateCustomDrawerPayload
+	{
+		TSharedPtr<ICustomSlateElement, ESPMode::ThreadSafe> Drawer;
+	};
+
+	const int32 DrawsBefore = ElementList.GetUncachedDrawElements().Num();
+#endif
+
 	FSlateDrawElement::MakeCustom(ElementList, InLayer, CustomDrawer);
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	if (ElementList.GetUncachedDrawElements().Num() == DrawsBefore + 1)
+	{
+		FSlateDrawElement& Draw = const_cast<FSlateDrawElement&>(ElementList.GetUncachedDrawElements().Last());
+		Draw.GetDataPayload<FSlateCustomDrawerPayload>().~FSlateCustomDrawerPayload();
+		FOwnedDrawerPayload& Payload = ElementList.CreatePayload<FOwnedDrawerPayload>(Draw);
+		Payload.Drawer = CustomDrawer;
+		Payload.SetCustomDrawer(CustomDrawer);
+	}
+	// SVaCuusWidget is intrinsically volatile. If a cached paint were to reach
+	// this branch, its weak drawer reference would expire before batching.
+#endif
 }
 } // namespace VaCuusCompat

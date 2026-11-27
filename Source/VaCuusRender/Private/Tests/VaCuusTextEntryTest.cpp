@@ -19,6 +19,7 @@
 
 #include "Engine/GameInstance.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Widgets/SWindow.h"
 #include "GenericPlatform/ITextInputMethodSystem.h"
 #include "HAL/PlatformProcess.h"
 #include "Input/Events.h"
@@ -255,8 +256,10 @@ bool FVaCuusTextEntryTest::RunTest(const FString& Parameters)
 	// should have been there -- is now invisible to this test. What still guards that is the
 	// windowed venue: in a real session the harness's precondition (no NSWindow) does not hold, and
 	// the matrix's row 4 is where a broken activation would show.
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	VaCuusExpectMessage(*this, TEXT("Activating a context failed when its window"), ELogVerbosity::Error,
 		/*Occurrences=*/-1);
+#endif
 
 	if (!TestFalse(TEXT("RmlUi is down before the test"), FVaCuusEngine::Get().IsInitialized()))
 	{
@@ -276,7 +279,7 @@ bool FVaCuusTextEntryTest::RunTest(const FString& Parameters)
 	};
 
 	const FIntPoint ViewSize(400, 300);
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	TUniquePtr<FProbeHost> OwnedHost = MakeUnique<FProbeHost>();
 	FProbeHost* Host = OwnedHost.Get();
@@ -295,6 +298,18 @@ bool FVaCuusTextEntryTest::RunTest(const FString& Parameters)
 
 	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	TSharedRef<SVaCuusWidget> Widget = SNew(SVaCuusWidget, View.Get(), Element);
+#if PLATFORM_MAC && UE_VERSION_OLDER_THAN(5, 0, 0)
+	const TSharedRef<SWindow> ImeWindow = SNew(SWindow)
+		.ClientSize(FVector2D(ViewSize.X, ViewSize.Y))
+		[Widget];
+	FSlateApplication::Get().AddWindow(ImeWindow, false);
+	ON_SCOPE_EXIT
+	{
+		Widget->DetachView();
+		FSlateApplication::Get().RequestDestroyWindow(ImeWindow);
+	};
+#endif
+
 
 	ON_SCOPE_EXIT
 	{

@@ -115,7 +115,7 @@ public:
 	FVaCuusRmlDocumentHost& operator=(const FVaCuusRmlDocumentHost&) = delete;
 
 	//~ Begin IVaCuusDocumentHost
-	virtual bool Initialize(uint32 InViewId, const TSharedRef<FVaCuusViewStatus>& InStatus) override;
+	virtual bool Initialize(uint32 InViewId, const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe>& InStatus) override;
 	virtual void Shutdown() override;
 	virtual void SetViewSize(FIntPoint InViewSize) override;
 	virtual void LoadDocumentFromFile(const FString& VfsPath, uint64 LoadSerial) override;
@@ -189,7 +189,7 @@ private:
 	TUniquePtr<FVaCuusRecordingRenderInterface> Recorder;
 
 	/** Shared with UVaCuusView; how load results and frame counts reach the game thread. */
-	TSharedPtr<FVaCuusViewStatus> Status;
+	TSharedPtr<FVaCuusViewStatus, ESPMode::ThreadSafe> Status;
 
 	/** Owned by RmlUi; freed via Rml::RemoveContext in Shutdown(). */
 	Rml::Context* Context = nullptr;

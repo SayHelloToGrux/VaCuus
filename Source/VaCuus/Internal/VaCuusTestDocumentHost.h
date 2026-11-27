@@ -69,7 +69,7 @@ public:
 
 	//~ Begin IVaCuusDocumentHost
 
-	virtual bool Initialize(uint32 InViewId, const TSharedRef<FVaCuusViewStatus>& InStatus) override
+	virtual bool Initialize(uint32 InViewId, const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe>& InStatus) override
 	{
 		check(FVaCuusUIThread::IsInUIThread());
 
@@ -259,7 +259,7 @@ protected:
 		}
 	}
 
-	TSharedPtr<FVaCuusViewStatus> Status;
+	TSharedPtr<FVaCuusViewStatus, ESPMode::ThreadSafe> Status;
 	FString ContextName;
 	uint32 ViewId = 0;
 	Rml::Context* Context = nullptr;

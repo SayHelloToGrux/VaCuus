@@ -467,8 +467,8 @@ bool FVaCuusStyleSetTest::RunTest(const FString& Parameters)
 	const TSharedRef<FMaterialProbe> ProbeB = MakeShared<FMaterialProbe>();
 	const uint32 ViewA = UIThread->AllocateViewId();
 	const uint32 ViewB = UIThread->AllocateViewId();
-	UIThread->EnqueueAddView(ViewA, MakeUnique<FMaterialProbeHost>(ProbeA), FIntPoint(320, 240), MakeShared<FVaCuusViewStatus>());
-	UIThread->EnqueueAddView(ViewB, MakeUnique<FMaterialProbeHost>(ProbeB), FIntPoint(320, 240), MakeShared<FVaCuusViewStatus>());
+	UIThread->EnqueueAddView(ViewA, MakeUnique<FMaterialProbeHost>(ProbeA), FIntPoint(320, 240), MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>());
+	UIThread->EnqueueAddView(ViewB, MakeUnique<FMaterialProbeHost>(ProbeB), FIntPoint(320, 240), MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>());
 	UIThread->EnqueueLoadDocumentFromMemory(ViewA, ProbeSource, /*LoadSerial=*/1);
 	UIThread->EnqueueLoadDocumentFromMemory(ViewB, ProbeSource, /*LoadSerial=*/1);
 

@@ -93,7 +93,7 @@ inline uint32 AddSeamView(VaCuusJsDomTest::FDomTestRig& Rig, FJsDocProbeHost*& O
 	TUniquePtr<FJsDocProbeHost> Owned = MakeUnique<FJsDocProbeHost>(Prefix);
 	OutProbe = Owned.Get();
 	const uint32 ViewId = Rig.Thread->AllocateViewId();
-	Rig.Thread->EnqueueAddView(ViewId, MoveTemp(Owned), FIntPoint(400, 300), MakeShared<FVaCuusViewStatus>());
+	Rig.Thread->EnqueueAddView(ViewId, MoveTemp(Owned), FIntPoint(400, 300), MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>());
 	return ViewId;
 }
 

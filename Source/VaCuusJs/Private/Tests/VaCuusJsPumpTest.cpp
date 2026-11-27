@@ -773,7 +773,7 @@ bool FVaCuusJsPumpUIThreadIntegrationTest::RunTest(const FString& Parameters)
 	// A real view, through the real command queue.
 	const uint32 ViewId = Thread->AllocateViewId();
 	Thread->EnqueueAddView(ViewId, MakeUnique<FVaCuusTestNullDocumentHost>(), FIntPoint::ZeroValue,
-		MakeShared<FVaCuusViewStatus>());
+		MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>());
 	if (!TestTrue(TEXT("the AddView frame ran"), PumpRealFrames(*Thread, 1)))
 	{
 		return false;

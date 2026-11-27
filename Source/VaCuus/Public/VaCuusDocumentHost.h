@@ -53,7 +53,7 @@ public:
 	 * Must fully roll back and return false on failure: the UI thread drops a
 	 * host whose Initialize() failed without calling Shutdown().
 	 */
-	virtual bool Initialize(uint32 InViewId, const TSharedRef<FVaCuusViewStatus>& InStatus) = 0;
+	virtual bool Initialize(uint32 InViewId, const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe>& InStatus) = 0;
 
 	/**
 	 * Idempotent teardown of everything Initialize() built, EXCEPT anything

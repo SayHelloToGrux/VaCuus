@@ -240,6 +240,12 @@ bool FVaCuusUMGWidgetTest::RunTest(const FString& Parameters)
 	// 5. THE TEARDOWN OBLIGATION. ReleaseSlateResources() must retire the view, not just
 	// drop the shared pointer -- a view that outlived its widget would keep an RmlUi
 	// context and keep publishing frames to an element nothing draws.
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	TestTrue(TEXT("The screen leaf remains intrinsically volatile after TakeWidget"), SlateWidget->IsVolatile());
+	Widget->SynchronizeProperties();
+	TestTrue(TEXT("A second UMG property synchronization preserves volatility"), SlateWidget->IsVolatile());
+#endif
+
 	TWeakPtr<SWidget> WeakSlateWidget = SlateWidget;
 
 	Widget->ReleaseSlateResources(/*bReleaseChildren=*/true);

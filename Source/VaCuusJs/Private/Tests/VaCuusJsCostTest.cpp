@@ -161,12 +161,12 @@ static int32 SettledFrames(const FVaCuusViewStatus& Status)
 }
 
 /** Adds a cost-probe view + document, returning the view id and exposing probe + status. */
-static uint32 AddCostView(FDomTestRig& Rig, FJsCostProbeHost*& OutProbe, TSharedPtr<FVaCuusViewStatus>& OutStatus,
+static uint32 AddCostView(FDomTestRig& Rig, FJsCostProbeHost*& OutProbe, TSharedPtr<FVaCuusViewStatus, ESPMode::ThreadSafe>& OutStatus,
 	const TCHAR* Prefix, const TCHAR* Document)
 {
 	TUniquePtr<FJsCostProbeHost> Owned = MakeUnique<FJsCostProbeHost>(Prefix);
 	OutProbe = Owned.Get();
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	OutStatus = Status;
 	const uint32 ViewId = Rig.Thread->AllocateViewId();
 	Rig.Thread->EnqueueAddView(ViewId, MoveTemp(Owned), FIntPoint(400, 800), Status);
@@ -336,7 +336,7 @@ bool FVaCuusJsCostPumpIdleTest::RunTest(const FString& /*Parameters*/)
 	}
 
 	FJsCostProbeHost* Probe = nullptr;
-	TSharedPtr<FVaCuusViewStatus> Status;
+	TSharedPtr<FVaCuusViewStatus, ESPMode::ThreadSafe> Status;
 	const uint32 ViewId = AddCostView(Rig, Probe, Status, TEXT("vacuus_jscost_idle"), GIdleDocument);
 	if (!TestTrue(TEXT("the idle document loaded"), WaitForLoad(Rig, *Status)))
 	{
@@ -428,7 +428,7 @@ bool FVaCuusJsCostPumpSteadyTest::RunTest(const FString& /*Parameters*/)
 	}
 
 	FJsCostProbeHost* Probe = nullptr;
-	TSharedPtr<FVaCuusViewStatus> Status;
+	TSharedPtr<FVaCuusViewStatus, ESPMode::ThreadSafe> Status;
 	const uint32 ViewId = AddCostView(Rig, Probe, Status, TEXT("vacuus_jscost_steady"), GSteadyDocument);
 	if (!TestTrue(TEXT("the steady document loaded"), WaitForLoad(Rig, *Status)))
 	{
@@ -547,7 +547,7 @@ bool FVaCuusJsCostPumpSteadyTsxTest::RunTest(const FString& /*Parameters*/)
 </rml>)");
 
 	FJsCostProbeHost* Probe = nullptr;
-	TSharedPtr<FVaCuusViewStatus> Status;
+	TSharedPtr<FVaCuusViewStatus, ESPMode::ThreadSafe> Status;
 	const uint32 ViewId = AddCostView(Rig, Probe, Status, TEXT("vacuus_jscost_tsx"), GTsxDocument);
 	if (!TestTrue(TEXT("the TSX document loaded"), WaitForLoad(Rig, *Status)))
 	{
@@ -635,7 +635,7 @@ bool FVaCuusJsCostCombinedChurnTest::RunTest(const FString& /*Parameters*/)
 	}
 
 	FJsCostProbeHost* Probe = nullptr;
-	TSharedPtr<FVaCuusViewStatus> Status;
+	TSharedPtr<FVaCuusViewStatus, ESPMode::ThreadSafe> Status;
 	const uint32 ViewId = AddCostView(Rig, Probe, Status, TEXT("vacuus_jscost_churn"), GChurnDocument);
 	if (!TestTrue(TEXT("the churn document loaded"), WaitForLoad(Rig, *Status)))
 	{
@@ -823,7 +823,7 @@ bool FVaCuusJsCostFacadeOpsTest::RunTest(const FString& /*Parameters*/)
 	}
 
 	FJsCostProbeHost* Probe = nullptr;
-	TSharedPtr<FVaCuusViewStatus> Status;
+	TSharedPtr<FVaCuusViewStatus, ESPMode::ThreadSafe> Status;
 	const uint32 ViewId = AddCostView(Rig, Probe, Status, TEXT("vacuus_jscost_facade"), GFacadeOpsDocument);
 	if (!TestTrue(TEXT("the facade-ops document loaded"), WaitForLoad(Rig, *Status)))
 	{

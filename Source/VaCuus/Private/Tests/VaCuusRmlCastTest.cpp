@@ -156,7 +156,7 @@ bool FVaCuusRmlCastTest::RunTest(const FString& Parameters)
 		Module.StopUIThread();
 	};
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	TUniquePtr<FCastProbeHost> OwnedHost = MakeUnique<FCastProbeHost>();
 	FCastProbeHost* Host = OwnedHost.Get();

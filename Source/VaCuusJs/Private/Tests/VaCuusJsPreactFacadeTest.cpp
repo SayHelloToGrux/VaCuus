@@ -357,7 +357,7 @@ bool FVaCuusJsDomBraceInjectionTest::RunTest(const FString& Parameters)
 	TUniquePtr<FDomProbeHost> Owned = MakeUnique<FDomProbeHost>(TEXT("vacuus_js_brace"));
 	FDomProbeHost* Probe = Owned.Get();
 	const uint32 ViewId = Rig.Thread->AllocateViewId();
-	Rig.Thread->EnqueueAddView(ViewId, MoveTemp(Owned), FIntPoint(400, 300), MakeShared<FVaCuusViewStatus>());
+	Rig.Thread->EnqueueAddView(ViewId, MoveTemp(Owned), FIntPoint(400, 300), MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>());
 
 	bool bModelMade = false;
 	Rig.RunOnUI([&bModelMade, Probe]()

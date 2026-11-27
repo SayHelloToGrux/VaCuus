@@ -144,7 +144,7 @@ public:
 	 * first widget Tick does not re-send it.
 	 */
 	void InitializeView(UVaCuusSubsystem* InSubsystem, uint32 InViewId,
-		const TSharedRef<FVaCuusViewStatus>& InStatus, FIntPoint InInitialViewSize);
+		const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe>& InStatus, FIntPoint InInitialViewSize);
 
 	/** Called by the subsystem once the view has been removed from the UI thread. */
 	void Invalidate();
@@ -730,7 +730,7 @@ private:
 	TWeakObjectPtr<UVaCuusSubsystem> OwningSubsystem;
 
 	/** Shared with this view's document host on the UI thread. */
-	TSharedPtr<FVaCuusViewStatus> Status;
+	TSharedPtr<FVaCuusViewStatus, ESPMode::ThreadSafe> Status;
 
 	/**
 	 * Data models bound to this view, by the name a document's `data-model` writes.

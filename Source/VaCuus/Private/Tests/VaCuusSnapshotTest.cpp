@@ -278,7 +278,7 @@ bool FVaCuusSnapshotTest::RunTest(const FString& Parameters)
 	};
 
 	const FIntPoint ViewSize(400, 300);
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	// The snapshot before anything was published: the answer must already be safe.
 	{
@@ -524,7 +524,7 @@ bool FVaCuusMeasuredFragmentsTest::RunTest(const FString& Parameters)
 		Module.StopUIThread();
 	};
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	TUniquePtr<FFragmentProbeHost> OwnedHost = MakeUnique<FFragmentProbeHost>();
 	FFragmentProbeHost* Host = OwnedHost.Get();
 	const uint32 ViewId = UIThread->AllocateViewId();
@@ -742,7 +742,7 @@ bool FVaCuusElementBoundsTest::RunTest(const FString& Parameters)
 		Module.StopUIThread();
 	};
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	const uint32 ViewId = UIThread->AllocateViewId();
 	UIThread->EnqueueAddView(ViewId, MakeUnique<FProbeHost>(), FIntPoint(400, 300), Status);
 	UIThread->EnqueueLoadDocumentFromMemory(ViewId, GDocument, /*LoadSerial=*/1);
@@ -851,7 +851,7 @@ bool FVaCuusTabReachTest::RunTest(const FString& Parameters)
 	};
 
 	const FIntPoint ViewSize(400, 300);
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	const uint32 ViewId = UIThread->AllocateViewId();
 	UIThread->EnqueueAddView(ViewId, MakeUnique<FProbeHost>(), ViewSize, Status);

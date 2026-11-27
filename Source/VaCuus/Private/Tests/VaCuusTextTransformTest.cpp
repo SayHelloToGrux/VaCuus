@@ -271,7 +271,7 @@ bool FVaCuusTextTransformTest::RunTest(const FString& Parameters)
 
 	TUniquePtr<FTextTransformProbeHost> Owned = MakeUnique<FTextTransformProbeHost>(TEXT("vacuus_text_transform"));
 	FTextTransformProbeHost* Probe = Owned.Get();
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	const uint32 ViewId = UIThread->AllocateViewId();
 
 	UIThread->EnqueueAddView(ViewId, MoveTemp(Owned), FIntPoint(400, 200), Status);
@@ -421,7 +421,7 @@ bool FVaCuusTextTransformInputTest::RunTest(const FString& Parameters)
 
 	TUniquePtr<FInputByteParityProbeHost> Owned = MakeUnique<FInputByteParityProbeHost>();
 	FInputByteParityProbeHost* Probe = Owned.Get();
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	const uint32 ViewId = UIThread->AllocateViewId();
 
 	UIThread->EnqueueAddView(ViewId, MoveTemp(Owned), FIntPoint(400, 200), Status);

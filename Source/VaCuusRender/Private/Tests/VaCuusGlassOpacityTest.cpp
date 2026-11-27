@@ -215,7 +215,9 @@ bool FVaCuusGlassOpacityGPUTest::RunTest(const FString& Parameters)
 	([&](FRHICommandListImmediate& RHICmdList)
 		{
 			FVaCuusSlateElement Element;
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 			Element.SetDestRect_RenderThread(FIntRect(FIntPoint::ZeroValue, ViewSize));
+#endif
 			for (int32 Index = 0; Index < NumCases; ++Index)
 			{
 				Element.SetPendingBuffer_RenderThread(RHICmdList, MoveTemp(Buffers[Index]));
@@ -368,7 +370,7 @@ bool FVaCuusLegacyGlassTargetsTest::RunTest(const FString& Parameters)
 	TUniquePtr<FVaCuusCommandBuffer> GammaFrame = Recorder.EndFrameAndPublish();
 
 	FFrameResult NoSRV, Inset;
-	TArray<FColor> InsetPixels;
+	TArray<FColor> InsetPixels, FadedPixels;
 	uint64 ArrayGlassFrames = 0;
 	uint64 HDRGlassFrames = 0;
 	float SRGBMidgray = -1.0f;
@@ -406,6 +408,10 @@ bool FVaCuusLegacyGlassTargetsTest::RunTest(const FString& Parameters)
 			Context.ClipRect = FIntRect(0, 12, 32, 56);
 			Inset = DrawAndRead(RHICmdList, Element, false, &InsetPixels, &Context);
 
+			Context.Opacity = 0.5f;
+			Context.SceneViewRect.Reset();
+			DrawAndRead(RHICmdList, Element, false, &FadedPixels, &Context);
+
 			Element.SetPendingBuffer_RenderThread(RHICmdList, MoveTemp(GammaFrame));
 			SRGBMidgray = DrawOpaqueMidgray(RHICmdList, Element, PF_B8G8R8A8, TexCreate_SRGB);
 			FloatMidgray = DrawOpaqueMidgray(RHICmdList, Element, PF_FloatRGBA, TexCreate_None);
@@ -426,6 +432,14 @@ bool FVaCuusLegacyGlassTargetsTest::RunTest(const FString& Parameters)
 		const uint8 Filtered = PixelAt(12, 32).G;
 		TestTrue(TEXT("Glass still blurs inside the inset scene"), Filtered > 114 && Filtered < 141);
 		TestEqual(TEXT("Glass leaves the adjacent editor pixels untouched"), PixelAt(4, 32), FColor::White);
+	}
+	if (TestEqual(TEXT("The clipped-and-faded output was read back"), FadedPixels.Num(), ViewSize.X * ViewSize.Y))
+	{
+		const FColor Faded = FadedPixels[14 * ViewSize.X + 4];
+		TestTrue(TEXT("Inherited opacity scales premultiplied UI and alpha together"),
+			Faded.G == 255 && Faded.R >= 126 && Faded.R <= 129 && Faded.B >= 126 && Faded.B <= 129);
+		TestEqual(TEXT("The inherited clip still prevents drawing outside its edge"),
+			FadedPixels[10 * ViewSize.X + 4], FColor::White);
 	}
 	TestTrue(FString::Printf(TEXT("sRGB attachment stores midgray once (read %.4f)"), SRGBMidgray),
 		FMath::IsNearlyEqual(SRGBMidgray, 128.0f / 255.0f, 0.012f));

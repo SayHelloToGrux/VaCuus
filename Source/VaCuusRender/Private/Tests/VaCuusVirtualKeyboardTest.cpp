@@ -27,6 +27,9 @@
 #include "InputCoreTypes.h"
 #include "Layout/Geometry.h"
 #include "UObject/StrongObjectPtr.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SWindow.h"
 #include "Widgets/Input/IVirtualKeyboardEntry.h"
 
 #include <RmlUi/Core.h>
@@ -195,8 +198,10 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 	// NSWindow for FMacTextInputMethodSystem::ActivateContext to find, and the Error it logs
 	// would fail this test even though nothing here is about the IME. Negative count == silently
 	// ignored (AutomationTest.h:1792-1794).
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	VaCuusExpectMessage(*this, TEXT("Activating a context failed when its window"), ELogVerbosity::Error,
 		/*Occurrences=*/-1);
+#endif
 
 	if (!TestFalse(TEXT("RmlUi is down before the test"), FVaCuusEngine::Get().IsInitialized()))
 	{
@@ -248,7 +253,7 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 			TEXT("whose ShowVirtualKeyboard is an empty body."));
 
 	const FIntPoint ViewSize(400, 300);
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	TUniquePtr<FProbeHost> OwnedHost = MakeUnique<FProbeHost>();
 	FProbeHost* Host = OwnedHost.Get();
@@ -264,11 +269,34 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 
 	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	TSharedRef<SVaCuusWidget> Widget = SNew(SVaCuusWidget, View.Get(), Element);
-
+	const TSharedRef<SButton> OtherFocus = SNew(SButton);
+	const TSharedRef<SWindow> Window = SNew(SWindow).ClientSize(FVector2D(ViewSize.X, ViewSize.Y))
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()[Widget]
+		+ SVerticalBox::Slot().AutoHeight()[OtherFocus]
+	];
+	FSlateApplication& Slate = FSlateApplication::Get();
+	const TWeakPtr<SWidget> PreviousFocus = Slate.GetKeyboardFocusedWidget();
+	Slate.AddWindow(Window, /*bShowImmediately=*/false);
 	ON_SCOPE_EXIT
 	{
 		Widget->DetachView();
+		if (const TSharedPtr<SWidget> Focus = PreviousFocus.Pin())
+		{
+			Slate.SetKeyboardFocus(Focus, EFocusCause::SetDirectly);
+		}
+		else
+		{
+			Slate.ClearKeyboardFocus(EFocusCause::SetDirectly);
+		}
+		Slate.DestroyWindowImmediately(Window);
 	};
+	Slate.SetKeyboardFocus(Widget, EFocusCause::SetDirectly);
+	if (!TestTrue(TEXT("Slate routed focus to the VaCuus widget"), Widget->HasUserFocus(0).IsSet()))
+	{
+		return false;
+	}
 
 	const FGeometry Geometry = FGeometry::MakeRoot(FVector2f(ViewSize.X, ViewSize.Y), FSlateLayoutTransform());
 
@@ -395,6 +423,41 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("An unchanged push leaves the value alone"), Host->FieldValue, FString(TEXT("Neo")));
 	}
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	Entry->SetTextFromVirtualKeyboard(FText::FromString(TEXT("A\U0001f600B")), ETextEntryType::TextEntryUpdated);
+	Entry->SetSelectionFromVirtualKeyboard(3, 4);
+	TestTrue(TEXT("The value and selection queue drained"), RunFrames(*UIThread, 2));
+	View->PollStatus();
+	TestEqual(TEXT("The selection starts after the surrogate pair"), View->GetSnapshot().TextField.SelectionBegin, 3);
+	TestEqual(TEXT("The selection ends after the next character"), View->GetSnapshot().TextField.SelectionEnd, 4);
+	const FVaCuusTextFieldState ForwardSelection = View->GetSnapshot().TextField;
+	Entry->SetSelectionFromVirtualKeyboard(4, 3);
+	TestTrue(TEXT("The reverse selection queue drained"), RunFrames(*UIThread, 2));
+	View->PollStatus();
+	const FVaCuusTextFieldState& ReverseSelection = View->GetSnapshot().TextField;
+	TestEqual(TEXT("The reverse selection retains its left endpoint"), ReverseSelection.SelectionBegin, 3);
+	TestEqual(TEXT("The reverse selection retains its right endpoint"), ReverseSelection.SelectionEnd, 4);
+	TestTrue(TEXT("The caret moves to the start without collapsing the range"),
+		ForwardSelection.bCaretValid && ReverseSelection.bCaretValid &&
+		ReverseSelection.CaretPosition.X < ForwardSelection.CaretPosition.X);
+	Entry->SetTextFromVirtualKeyboard(FText::FromString(TEXT("Neo")), ETextEntryType::TextEntryUpdated);
+	TestTrue(TEXT("The original probe value was restored"), RunFrames(*UIThread, 2));
+	View->PollStatus();
+	Widget->Tick(Geometry, 0.0, 0.0f);
+#endif
+
+	Slate.SetKeyboardFocus(OtherFocus, EFocusCause::SetDirectly);
+	Widget->Tick(Geometry, 0.0, 0.0f);
+	TestTrue(TEXT("Slate moved focus to the other widget"), OtherFocus->HasUserFocus(0).IsSet());
+	TestTrue(TEXT("RmlUi kept its active field"), View->GetSnapshot().bTextInputFocused);
+	TestFalse(TEXT("The next tick leaves the keyboard dismissed"), Widget->GetShownVirtualKeyboardEntry_Debug().IsValid());
+	Slate.SetKeyboardFocus(Widget, EFocusCause::SetDirectly);
+	Widget->Tick(Geometry, 0.0, 0.0f);
+	const auto Reopened = Widget->GetShownVirtualKeyboardEntry_Debug();
+	TestTrue(TEXT("Restored focus reopens with a fresh entry"), Reopened.IsValid() && Reopened != Entry);
+	Entry = Reopened;
+	if (!Entry.IsValid()) { return false; }
+
 	// 5. THE KEYBOARD TYPE IS A PROPERTY OF THE FIELD, and moving between fields moves it.
 	// `password` is the only text type RmlUi's <input> dispatch distinguishes
 	// (ElementFormControlInput.cpp:105-119), which is why there is one bit and not an enum.
@@ -414,6 +477,12 @@ bool FVaCuusVirtualKeyboardTest::RunTest(const FString& Parameters)
 			return false;
 		}
 
+		TestTrue(TEXT("Changing fields installs a distinct platform entry"), SecretEntry != Entry);
+		const FString SecretBeforeLateCallback = SecretEntry->GetText().ToString();
+		Entry->SetTextFromVirtualKeyboard(FText::FromString(TEXT("old entry callback")), ETextEntryType::TextEntryUpdated);
+		TestTrue(TEXT("The worker drained after the retired entry callback"), RunFrames(*UIThread, 2));
+		View->PollStatus();
+		TestEqual(TEXT("A retired entry cannot address the password field"), View->GetSnapshot().TextField.Value, SecretBeforeLateCallback);
 		TestTrue(TEXT("<input type=password> asks for the obscured keyboard"),
 			SecretEntry->GetVirtualKeyboardType() == EKeyboardType::Keyboard_Password);
 		TestNotEqual(TEXT("Moving to another field is a new show, not the same one"),

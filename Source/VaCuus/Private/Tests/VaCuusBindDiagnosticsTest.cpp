@@ -200,7 +200,7 @@ static bool RunPhase(FVaCuusUIThread& UIThread, FBindProbeHost& Host, int32 Phas
 
 /** Adds the view, loads Document and runs phase 0. Returns the view id, or 0 on failure. */
 static uint32 StartView(FAutomationTestBase& Test, FVaCuusUIThread& UIThread, TUniquePtr<FBindProbeHost> OwnedHost,
-	const TSharedRef<FVaCuusViewStatus>& Status, const TCHAR* Document)
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe>& Status, const TCHAR* Document)
 {
 	FBindProbeHost& Host = *OwnedHost;
 	const uint32 ViewId = UIThread.AllocateViewId();
@@ -305,7 +305,7 @@ bool FVaCuusNestedContainerRowTest::RunTest(const FString& Parameters)
 	TArray<FString> Rows;
 	Host->Observe = [&Rows](FBindProbeHost& Host, int32 /*Phase*/) { Rows = Host.RowTexts("rows"); };
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	const uint32 ViewId = StartView(*this, *UIThread, MoveTemp(OwnedHost), Status, TEXT(R"(<rml>
 <head><style>body { display: block; } div { display: block; }</style></head>
 <body data-model="nest">
@@ -385,7 +385,7 @@ bool FVaCuusAliasShadowedTest::RunTest(const FString& Parameters)
 
 	FVaCuusTestLogCapture LogCapture;
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	const uint32 ViewId = StartView(*this, *UIThread, MoveTemp(OwnedHost), Status, TEXT(R"(<rml>
 <head><style>body { display: block; } div { display: block; }</style></head>
 <body data-model="diag">
@@ -479,7 +479,7 @@ bool FVaCuusEmptyStyleValueTest::RunTest(const FString& Parameters)
 
 	FVaCuusTestLogCapture LogCapture;
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	const uint32 ViewId = StartView(*this, *UIThread, MoveTemp(OwnedHost), Status, TEXT(R"(<rml>
 <head><style>body { display: block; } div { display: block; }</style></head>
 <body data-model="diag">
@@ -563,7 +563,7 @@ bool FVaCuusDpRatioTest::RunTest(const FString& Parameters)
 		ContextRatio[Phase] = Host.GetContext()->GetDensityIndependentPixelRatio();
 	};
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	const uint32 ViewId = StartView(*this, *UIThread, MoveTemp(OwnedHost), Status, TEXT(R"(<rml>
 <head><style>body { display: block; } div { display: block; height: 10px; }</style></head>
 <body>
@@ -629,7 +629,7 @@ bool FVaCuusFontMissingWeightTest::RunTest(const FString& Parameters)
 		Module.StopUIThread();
 	};
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	const uint32 ViewId = StartView(*this, *UIThread, MakeUnique<FBindProbeHost>(nullptr, nullptr), Status, TEXT(R"(<rml>
 <head><style>
 body { display: block; font-family: LatoLatin; font-size: 16px; }

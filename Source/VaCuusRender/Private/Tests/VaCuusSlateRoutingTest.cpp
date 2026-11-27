@@ -1,6 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 #include "Misc/EngineVersionComparison.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/ScopeLock.h"
 #include "VaCuusTestCompat.h"
 #include "VaCuusTestLogCapture.h"
 #include "VaCuusEngineCompat.h"
@@ -51,8 +52,8 @@ namespace VaCuusSlateRoutingTest
  * BMP, and comparing hex bytes cannot be confused by an FString round-trip re-splitting the
  * character back into a surrogate pair.
  *
- * THREAD HAND-OFF: the base's rule -- plain members written on the UI thread, read on the test
- * thread only after WaitForFrameCount() has seen the frame counter advance.
+ * The frame counter orders the test after the requested input. ObservationMutex
+ * also keeps a subsequent UI frame from replacing strings during a read.
  */
 class FProbeHost final : public FVaCuusTestDocumentHost
 {
@@ -81,9 +82,9 @@ public:
 		BuildVaCuusInteractiveSnapshot(*Context, ViewSize, ++SnapshotGeneration, Snapshot);
 		Status->PublishSnapshot();
 
+		FScopeLock Lock(&ObservationMutex);
 		Rml::Element* const Hover = Context->GetHoverElement();
 		HoverId = Hover ? FString(UTF8_TO_TCHAR(Hover->GetId().c_str())) : FString();
-		bHoverIsActive = Hover != nullptr && Hover->IsPseudoClassSet("active");
 		bMouseInteracting = Context->IsMouseInteracting();
 
 		Rml::Element* const Focus = Context->GetFocusElement();
@@ -111,14 +112,18 @@ public:
 		Status->FramesRecorded.fetch_add(1, std::memory_order_release);
 	}
 
-	//~ Post-frame observations; see the class comment for why plain members are safe.
+	FString GetHoverId() const { FScopeLock Lock(&ObservationMutex); return HoverId; }
+	FString GetFocusId() const { FScopeLock Lock(&ObservationMutex); return FocusId; }
+	FString GetFieldValueUtf8Hex() const { FScopeLock Lock(&ObservationMutex); return FieldValueUtf8Hex; }
+	bool IsMouseInteracting() const { FScopeLock Lock(&ObservationMutex); return bMouseInteracting; }
+
+private:
+	mutable FCriticalSection ObservationMutex;
 	FString HoverId;
 	FString FocusId;
 	FString FieldValueUtf8Hex;
-	bool bHoverIsActive = false;
 	bool bMouseInteracting = false;
 
-private:
 	uint64 SnapshotGeneration = 0;
 };
 
@@ -406,8 +411,10 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 	// should have been there -- is now invisible to this test. What still guards that is the
 	// windowed venue: in a real session the harness's precondition (no NSWindow) does not hold, and
 	// the matrix's row 4 is where a broken activation would show.
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	VaCuusExpectMessage(*this, TEXT("Activating a context failed when its window"), ELogVerbosity::Error,
 		/*Occurrences=*/-1);
+#endif
 
 	if (!TestFalse(TEXT("RmlUi is down before the test"), FVaCuusEngine::Get().IsInitialized()))
 	{
@@ -427,7 +434,7 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 	};
 
 	const FIntPoint ViewSize(400, 300);
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	TUniquePtr<FProbeHost> OwnedHost = MakeUnique<FProbeHost>();
 	FProbeHost* Host = OwnedHost.Get();
@@ -450,6 +457,18 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 
 	const TSharedRef<FVaCuusSlateElement, ESPMode::ThreadSafe> Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	TSharedRef<SVaCuusWidget> Widget = SNew(SVaCuusWidget, View.Get(), Element);
+#if PLATFORM_MAC && UE_VERSION_OLDER_THAN(5, 0, 0)
+	const TSharedRef<SWindow> ImeWindow = SNew(SWindow)
+		.ClientSize(FVector2D(ViewSize.X, ViewSize.Y))
+		[Widget];
+	FSlateApplication::Get().AddWindow(ImeWindow, false);
+	ON_SCOPE_EXIT
+	{
+		Widget->DetachView();
+		FSlateApplication::Get().RequestDestroyWindow(ImeWindow);
+	};
+#endif
+
 
 	// Absolute origin (0,0) and scale 1, so screen-space positions ARE view pixels and
 	// the coordinates below can be read against the document's own RCSS.
@@ -598,9 +617,9 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestEqual(TEXT("The widget's presses reached RmlUi and focused the button"),
-		Host->FocusId, FString(TEXT("btn")));
+		Host->GetFocusId(), FString(TEXT("btn")));
 	TestEqual(TEXT("The widget's move reached RmlUi and hovered the button"),
-		Host->HoverId, FString(TEXT("btn")));
+		Host->GetHoverId(), FString(TEXT("btn")));
 
 	// 3b. THE CROSS-RECT DRAG COMPOSITION (bead VaCuus-iim): a drag that starts
 	// inside a covered rect must survive the cursor leaving EVERY rect and must
@@ -764,7 +783,7 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		TestEqual(TEXT("One synthesized stick press navigated RmlUi's focus downwards"),
-			Host->FocusId, FString(TEXT("btn2")));
+			Host->GetFocusId(), FString(TEXT("btn2")));
 
 		Widget->Tick(Geometry, Time + 0.016, 0.016f);
 		Widget->Tick(Geometry, Time + 0.2, 0.016f);
@@ -860,7 +879,7 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	if (!TestEqual(TEXT("Clicking the field focuses it"), Host->FocusId, FString(TEXT("field"))))
+	if (!TestEqual(TEXT("Clicking the field focuses it"), Host->GetFocusId(), FString(TEXT("field"))))
 	{
 		return false;
 	}
@@ -878,7 +897,7 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		TestEqual(TEXT("A high surrogate alone produces no text"), Host->FieldValueUtf8Hex, FString());
+		TestEqual(TEXT("A high surrogate alone produces no text"), Host->GetFieldValueUtf8Hex(), FString());
 
 		Widget->OnKeyChar(Geometry, Low);
 		if (!TestTrue(TEXT("UI frame ran after the low surrogate"), RunFrames(*UIThread, 1)))
@@ -888,9 +907,9 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 
 		// U+1F600 in UTF-8 is F0 9F 98 80. Any other value means the pair was joined
 		// wrongly, sent twice, or truncated to a single UTF-16 unit.
-		AddInfo(FString::Printf(TEXT("Field value after the surrogate pair: %s"), *Host->FieldValueUtf8Hex));
+		AddInfo(FString::Printf(TEXT("Field value after the surrogate pair: %s"), *Host->GetFieldValueUtf8Hex()));
 		TestEqual(TEXT("The surrogate pair became one U+1F600 (UTF-8 F09F9880)"),
-			Host->FieldValueUtf8Hex, FString(TEXT("F09F9880")));
+			Host->GetFieldValueUtf8Hex(), FString(TEXT("F09F9880")));
 	}
 
 	{
@@ -904,7 +923,7 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		TestEqual(TEXT("A BMP non-ASCII character appends as UTF-8"),
-			Host->FieldValueUtf8Hex, FString(TEXT("F09F9880C3A9")));
+			Host->GetFieldValueUtf8Hex(), FString(TEXT("F09F9880C3A9")));
 	}
 
 	{
@@ -917,7 +936,7 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		TestEqual(TEXT("A C0 control character produces no text"),
-			Host->FieldValueUtf8Hex, FString(TEXT("F09F9880C3A9")));
+			Host->GetFieldValueUtf8Hex(), FString(TEXT("F09F9880C3A9")));
 	}
 
 	// 5b. THE AUTOSHOT LINE SAYS WHAT IT SERVES (bead VaCuus-akj.6.41c). It used to open "M1
@@ -955,8 +974,17 @@ bool FVaCuusSlateRoutingTest::RunTest(const FString& Parameters)
 			// under -nullrhi, but not free, which is why the cvar goes straight back.
 			Widget->Tick(Geometry, 9000.0, 0.016f);
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-			TestEqual(TEXT("The auto-screenshot identifies its view once"),
-				ScreenShotLog.Count(TEXT("VaCuus auto-screenshot: view ")), 1);
+			Widget->Tick(Geometry, 9000.016, 0.016f);
+			int32 DisplayLines = 0;
+			for (const FVaCuusTestLogCapture::FEntry& Entry : ScreenShotLog.Snapshot())
+			{
+				if (Entry.Verbosity == ELogVerbosity::Display && Entry.Category == TEXT("LogVaCuus") &&
+					Entry.Text.Contains(TEXT("VaCuus auto-screenshot: view "), ESearchCase::CaseSensitive))
+				{
+					++DisplayLines;
+				}
+			}
+			TestEqual(TEXT("The auto-screenshot identifies its view once at Display"), DisplayLines, 1);
 #endif
 
 			AutoShotVar->Set(RestoreAutoShot, ECVF_SetByCode);
@@ -1028,7 +1056,7 @@ bool FVaCuusAnalogNavGateTest::RunTest(const FString& Parameters)
 	};
 
 	const FIntPoint ViewSize(400, 300);
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	TUniquePtr<FProbeHost> OwnedHost = MakeUnique<FProbeHost>();
 	FProbeHost* Host = OwnedHost.Get();
@@ -1095,7 +1123,7 @@ bool FVaCuusAnalogNavGateTest::RunTest(const FString& Parameters)
 		View->PollStatus();
 		TestFalse(TEXT("Holding the stick did not focus anything in the document"),
 			View->GetSnapshot().bWantsKeyboardFocus);
-		TestEqual(TEXT("Nothing inside the document took focus"), Host->FocusId, FString());
+		TestEqual(TEXT("Nothing inside the document took focus"), Host->GetFocusId(), FString());
 
 		// THE POSITIVE CONTROL: the gate is a gate, not a disable. One click on a focusable
 		// rect and the same still-held stick navigates immediately -- a direction that was
@@ -1217,7 +1245,7 @@ bool FVaCuusNavEntryTest::RunTest(const FString& Parameters)
 	};
 
 	const FIntPoint ViewSize(400, 300);
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	TUniquePtr<FProbeHost> OwnedHost = MakeUnique<FProbeHost>();
 	FProbeHost* Host = OwnedHost.Get();
@@ -1282,7 +1310,7 @@ bool FVaCuusNavEntryTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		TestEqual(TEXT("The entering press moved RmlUi's focus into the document"),
-			Host->FocusId, FString(TEXT("btn")));
+			Host->GetFocusId(), FString(TEXT("btn")));
 
 		View->PollStatus();
 		TestTrue(TEXT("From the next frame the ordinary rule takes over"),
@@ -1326,7 +1354,7 @@ bool FVaCuusNavEntryTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		TestEqual(TEXT("An activation key with nothing focused moves no focus and clicks nothing"),
-			Host->FocusId, FString());
+			Host->GetFocusId(), FString());
 	}
 
 	{
@@ -1359,7 +1387,7 @@ bool FVaCuusNavEntryTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		TestEqual(TEXT("A default-gated stick key moves no focus"), Host->FocusId, FString());
+		TestEqual(TEXT("A default-gated stick key moves no focus"), Host->GetFocusId(), FString());
 
 		// THE OPT-IN, WHICH IS ALSO THIS DECISION'S RESTORE-THE-BUG: with the cvar at 1 the
 		// old forwarding returns verbatim -- unconsumed but queued, mapped to KI_RIGHT, and
@@ -1393,7 +1421,7 @@ bool FVaCuusNavEntryTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		TestEqual(TEXT("An opted-in stick key enters the grid"), Host->FocusId, FString(TEXT("btn")));
+		TestEqual(TEXT("An opted-in stick key enters the grid"), Host->GetFocusId(), FString(TEXT("btn")));
 
 		// (The cvar is restored by the scope guard above -- the NavigateBack below does not go
 		// through the gated key handlers, so restoring at scope end is equivalent.)
@@ -1434,7 +1462,7 @@ bool FVaCuusNavEntryTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		TestEqual(TEXT("RmlUi moved no focus for it, exactly as the flag said"), Host->FocusId, FString());
+		TestEqual(TEXT("RmlUi moved no focus for it, exactly as the flag said"), Host->GetFocusId(), FString());
 
 		// And Tab, from the identical state, IS consumed and DOES move focus -- which is the
 		// evidence that the two flags describe two different RmlUi code paths and not one fact
@@ -1447,7 +1475,7 @@ bool FVaCuusNavEntryTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		TestEqual(TEXT("...and Tab needs no nav property to enter"), Host->FocusId, FString(TEXT("btn")));
+		TestEqual(TEXT("...and Tab needs no nav property to enter"), Host->GetFocusId(), FString(TEXT("btn")));
 	}
 
 	// STATE 3: `nav` on the document, nothing focusable. FindNextTabElement has nowhere to
@@ -1482,7 +1510,7 @@ bool FVaCuusNavEntryTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		TestEqual(TEXT("Neither key moved focus, exactly as both flags said"), Host->FocusId, FString());
+		TestEqual(TEXT("Neither key moved focus, exactly as both flags said"), Host->GetFocusId(), FString());
 	}
 
 	// STATE 4: `nav: vertical` on the document -- ALL FOUR nav-* properties declared, and only
@@ -1524,7 +1552,7 @@ bool FVaCuusNavEntryTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		TestEqual(TEXT("RmlUi moved no focus for the horizontal press"), Host->FocusId, FString());
+		TestEqual(TEXT("RmlUi moved no focus for the horizontal press"), Host->GetFocusId(), FString());
 
 		// The vertical half, from the identical state and the same stale snapshot: consumed,
 		// and it moves focus. Both halves are needed -- one alone is satisfied by a flag that
@@ -1538,7 +1566,7 @@ bool FVaCuusNavEntryTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		TestEqual(TEXT("...and it entered the document, exactly as the mask said"),
-			Host->FocusId, FString(TEXT("btn")));
+			Host->GetFocusId(), FString(TEXT("btn")));
 	}
 
 	Widget->DetachView();
@@ -1580,7 +1608,7 @@ bool FVaCuusCaptureReconcileTest::RunTest(const FString& Parameters)
 	}
 
 	const FIntPoint ViewSize(320, 240);
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	TStrongObjectPtr<UGameInstance> GameInstance(NewObject<UGameInstance>());
 	TStrongObjectPtr<UVaCuusSubsystem> Subsystem(NewObject<UVaCuusSubsystem>(GameInstance.Get()));
@@ -1752,7 +1780,7 @@ bool FVaCuusPressFocusTest::RunTest(const FString& Parameters)
 	};
 
 	const FIntPoint ViewSize(400, 300);
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	const uint32 ViewId = UIThread->AllocateViewId();
 	UIThread->EnqueueAddView(ViewId, MakeUnique<FProbeHost>(), ViewSize, Status);
@@ -2035,7 +2063,7 @@ bool FVaCuusPressFocusCaptureTest::RunTest(const FString& Parameters)
 	};
 
 	const FIntPoint ViewSize(400, 300);
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	const uint32 ViewId = UIThread->AllocateViewId();
 	UIThread->EnqueueAddView(ViewId, MakeUnique<FProbeHost>(), ViewSize, Status);
@@ -2201,8 +2229,10 @@ button { display: block; position: absolute; left: 20px; top: 20px;
          width: 100px; height: 40px; pointer-events: auto; }
 </style></head><body><button id="btn"/></body></rml>)");
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	VaCuusExpectMessage(*this, TEXT("Activating a context failed when its window"), ELogVerbosity::Error,
 		/*Occurrences=*/-1);
+#endif
 
 	FVaCuusModule& Module = FVaCuusModule::Get();
 	FVaCuusUIThread* UIThread = Module.GetOrStartUIThread();
@@ -2217,7 +2247,7 @@ button { display: block; position: absolute; left: 20px; top: 20px;
 	};
 
 	const FIntPoint ViewSize(400, 300);
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	TUniquePtr<FProbeHost> OwnedHost = MakeUnique<FProbeHost>();
 	FProbeHost* Host = OwnedHost.Get();
@@ -2250,7 +2280,7 @@ button { display: block; position: absolute; left: 20px; top: 20px;
 	{
 		return false;
 	}
-	TestEqual(TEXT("A real move hovers the button"), Host->HoverId, FString(TEXT("btn")));
+	TestEqual(TEXT("A real move hovers the button"), Host->GetHoverId(), FString(TEXT("btn")));
 
 	// 2. The game takes the hover out, which is what a screen driving its own highlight does.
 	UIThread->EnqueueInput(ViewId, FVaCuusInputEvent::MouseLeave());
@@ -2258,7 +2288,7 @@ button { display: block; position: absolute; left: 20px; top: 20px;
 	{
 		return false;
 	}
-	TestEqual(TEXT("MouseLeave clears the hover"), Host->HoverId, FString());
+	TestEqual(TEXT("MouseLeave clears the hover"), Host->GetHoverId(), FString());
 
 	// 3. THE REGRESSION. Slate's synthetic move, which is this and nothing else: the same position
 	// twice, no button, no wheel. Restore the unconditional SendMouseInput in OnMouseMove and this
@@ -2268,7 +2298,7 @@ button { display: block; position: absolute; left: 20px; top: 20px;
 	{
 		return false;
 	}
-	TestEqual(TEXT("A move with no delta leaves the hover out"), Host->HoverId, FString());
+	TestEqual(TEXT("A move with no delta leaves the hover out"), Host->GetHoverId(), FString());
 
 	// 4. And the player's own move still works, to the very same pixel the synthetic one named.
 	// Physical motion must still arrive even when its destination matches a stationary sample.
@@ -2277,28 +2307,28 @@ button { display: block; position: absolute; left: 20px; top: 20px;
 	{
 		return false;
 	}
-	TestEqual(TEXT("A real move to the same point hovers it again"), Host->HoverId, FString(TEXT("btn")));
+	TestEqual(TEXT("A real move to the same point hovers it again"), Host->GetHoverId(), FString(TEXT("btn")));
 
 	// The screen-space cursor is still, but the host moves its local position off the button.
 	const FGeometry ShiftedGeometry = FGeometry::MakeRoot(FVector2f(ViewSize.X, ViewSize.Y),
 		FSlateLayoutTransform(FVector2f(-200.f, 0.f)));
 	Widget->OnMouseMove(ShiftedGeometry, MakeMoveEvent(GButtonPoint, GButtonPoint, NoButtons));
 	TestTrue(TEXT("UI frame ran after the host moved"), RunFrames(*UIThread, 1));
-	TestFalse(TEXT("moving the widget under a stationary cursor removes interaction"), Host->bMouseInteracting);
+	TestFalse(TEXT("moving the widget under a stationary cursor removes interaction"), Host->IsMouseInteracting());
 
 	// The active mouse over empty space has no interaction, but must still find a button moved under it.
 	Widget->OnMouseMove(Geometry, MakeMoveEvent(GButtonPoint, GButtonPoint, NoButtons));
 	TestTrue(TEXT("UI frame ran after the host returned"), RunFrames(*UIThread, 1));
-	TestEqual(TEXT("active mouse over empty space can acquire hover without moving"), Host->HoverId, FString(TEXT("btn")));
+	TestEqual(TEXT("active mouse over empty space can acquire hover without moving"), Host->GetHoverId(), FString(TEXT("btn")));
 
 	const FGeometry ScaledGeometry = Geometry.MakeChild(
 		FSlateRenderTransform(FScale2D(0.5f)), FVector2f::ZeroVector);
 	Widget->OnMouseMove(ScaledGeometry, MakeMoveEvent(GButtonPoint, GButtonPoint, NoButtons));
 	TestTrue(TEXT("UI frame ran after render scaling"), RunFrames(*UIThread, 1));
-	TestFalse(TEXT("render scaling changes the local hover position"), Host->bMouseInteracting);
+	TestFalse(TEXT("render scaling changes the local hover position"), Host->IsMouseInteracting());
 	Widget->OnMouseMove(Geometry, MakeMoveEvent(GButtonPoint, GButtonPoint, NoButtons));
 	TestTrue(TEXT("UI frame ran after restoring render scale"), RunFrames(*UIThread, 1));
-	TestEqual(TEXT("restoring scale returns hover without physical motion"), Host->HoverId, FString(TEXT("btn")));
+	TestEqual(TEXT("restoring scale returns hover without physical motion"), Host->GetHoverId(), FString(TEXT("btn")));
 
 	// A direct leave can come from the game, bypassing every widget handler. Keep it ahead
 	// of the stationary sample in the same input batch; no game-thread state mirror can decide it.
@@ -2307,10 +2337,10 @@ button { display: block; position: absolute; left: 20px; top: 20px;
 		FSlateLayoutTransform(FVector2f(-20.f, 0.f)));
 	Widget->OnMouseMove(SlightlyShiftedGeometry, MakeMoveEvent(GButtonPoint, GButtonPoint, NoButtons));
 	TestTrue(TEXT("UI frame ran after direct leave and host movement"), RunFrames(*UIThread, 1));
-	TestEqual(TEXT("moving the host keeps a directly suppressed hover inactive"), Host->HoverId, FString());
+	TestEqual(TEXT("moving the host keeps a directly suppressed hover inactive"), Host->GetHoverId(), FString());
 	Widget->OnMouseMove(Geometry, MakeMoveEvent(GEmptyPoint, GButtonPoint, NoButtons));
 	TestTrue(TEXT("UI frame ran after physical movement"), RunFrames(*UIThread, 1));
-	TestEqual(TEXT("physical motion reactivates hover after a moved host"), Host->HoverId, FString(TEXT("btn")));
+	TestEqual(TEXT("physical motion reactivates hover after a moved host"), Host->GetHoverId(), FString(TEXT("btn")));
 
 	// Touch owns a separate PointerState. Its activity must not open the physical-mouse gate.
 	UIThread->EnqueueInput(ViewId, FVaCuusInputEvent::MouseLeave());
@@ -2326,7 +2356,7 @@ button { display: block; position: absolute; left: 20px; top: 20px;
 	// (Context.cpp:481-483). Retire touch before observing whether physical hover was revived.
 	UIThread->EnqueueInput(ViewId, FVaCuusInputEvent::TouchCancel(TouchId));
 	TestTrue(TEXT("UI frame ran after touch cleanup"), RunFrames(*UIThread, 1));
-	TestEqual(TEXT("touch activity cannot reactivate physical mouse hover"), Host->HoverId, FString());
+	TestEqual(TEXT("touch activity cannot reactivate physical mouse hover"), Host->GetHoverId(), FString());
 
 	UIThread->EnqueueRemoveView(ViewId);
 	TestTrue(TEXT("UI frames survive the removal"), RunFrames(*UIThread, 2));

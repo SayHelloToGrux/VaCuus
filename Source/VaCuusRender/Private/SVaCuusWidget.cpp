@@ -142,6 +142,7 @@ void SVaCuusWidget::Construct(const FArguments& InArgs,
 	// is legal here. Registered for vacuus.Click (GetLiveWidgets_Debug).
 	if (IsInGameThread())
 	{
+		GLiveWidgets.RemoveAll([](const TWeakPtr<SVaCuusWidget>& Widget) { return !Widget.IsValid(); });
 		GLiveWidgets.Add(SharedThis(this));
 	}
 
@@ -162,7 +163,7 @@ void SVaCuusWidget::Construct(const FArguments& InArgs,
 	// after it does not (VaCuusSlateElement.cpp:113-146 and :148-231).
 	//
 	// WHAT VOLATILITY BUYS, checked against the engine rather than asserted.
-	// ForceVolatile(true) makes SWidget::IsVolatile() true, and that does two things:
+	// Intrinsic volatility makes SWidget::IsVolatile() true, and that does two things:
 	//  - the widget carries NeedsVolatilePaint (SWidget.cpp:878-881), which lands it in the
 	//    invalidation root's volatile update list (SlateInvalidationWidgetList.h:508-510,
 	//    drained into the post-update heap at SlateInvalidationRoot.cpp:1335-1345) and
@@ -185,7 +186,6 @@ void SVaCuusWidget::Construct(const FArguments& InArgs,
 	// full-screen leaf whose sole draw element is that custom drawer, so there is no cached
 	// vertex work to keep. The element also still bounds its queue defensively for any
 	// tick-without-paint path neither of these covers.
-	ForceVolatile(true);
 
 	// Hit-test visible, which it was NOT while this widget was render-only: without
 	// this no pointer event ever reaches the handlers below. Pass-through is not
@@ -476,7 +476,7 @@ int32 SVaCuusWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 	// thread (VaCuusStats.cpp:202-203).
 	if (!IsInGameThread())
 	{
-		return PaintViewElement(AllottedGeometry, OutDrawElements, LayerId);
+		return PaintViewElement(AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle);
 	}
 
 	// The widget's last unscoped PER-PAINT entry point gains its scope (M6 Task 4,
@@ -489,11 +489,41 @@ int32 SVaCuusWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 	// still carry no scope -- arch:369's stated unmeasured remainder of rare-event
 	// cost, not part of any per-frame sum.
 	VACUUS_PERF_SCOPE(OnPaint);
-	return PaintViewElement(AllottedGeometry, OutDrawElements, LayerId);
+	return PaintViewElement(AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle);
 }
 
-int32 SVaCuusWidget::PaintViewElement(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements,
-	int32 LayerId) const
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+namespace
+{
+class FVaCuusPaintDrawer final : public ICustomSlateElement
+{
+public:
+	FVaCuusPaintDrawer(TSharedPtr<FVaCuusSlateElement, ESPMode::ThreadSafe> InElement,
+		const FVaCuusLegacyDrawContext& InContext)
+		: Element(MoveTemp(InElement)), Context(InContext)
+	{
+	}
+
+	void DrawRenderThread(FRHICommandListImmediate& RHICmdList, const void* BackBuffer) override
+	{
+		Element->DrawRenderThread(RHICmdList, BackBuffer, Context);
+	}
+
+private:
+	const TSharedPtr<FVaCuusSlateElement, ESPMode::ThreadSafe> Element;
+	const FVaCuusLegacyDrawContext Context;
+};
+
+FIntRect VaCuusClipToPixels(const FSlateRect& Clip)
+{
+	return FIntRect(FMath::CeilToInt(Clip.Left), FMath::CeilToInt(Clip.Top),
+		FMath::FloorToInt(Clip.Right), FMath::FloorToInt(Clip.Bottom));
+}
+}
+#endif
+
+int32 SVaCuusWidget::PaintViewElement(const FGeometry& AllottedGeometry, const FSlateRect& CullingRect,
+	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& Style) const
 {
 	// Window-space pixel rect of the widget (shared with Tick's frame size).
 	// The element applies the elements-texture offset render-side
@@ -503,15 +533,42 @@ int32 SVaCuusWidget::PaintViewElement(const FGeometry& AllottedGeometry, FSlateW
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 	FVaCuusLegacyDrawContext Context;
 	Context.DestRect = DestRect;
-	if (const SWindow* RenderWindow = OutDrawElements.GetRenderWindow())
+	Context.Opacity = FMath::Clamp(Style.GetColorAndOpacityTint().A, 0.0f, 1.0f);
+	Context.ClipRect = VaCuusClipToPixels(CullingRect);
+	if (const TOptional<FSlateClippingState> ClipState = OutDrawElements.GetClippingState())
+	{
+		if (!ClipState->ScissorRect.IsSet())
+		{
+			// The 4.27 custom draw runs outside Slate's stencil pass.
+			return LayerId;
+		}
+		Context.ClipRect->Clip(VaCuusClipToPixels(ClipState->ScissorRect->GetBoundingBox()));
+	}
+
+	const SWindow* RenderWindow = OutDrawElements.GetRenderWindow();
+	if (RenderWindow)
 	{
 		Context.bOutputIsHDRDisplay = RenderWindow->GetIsHDR();
+	}
+	if (RenderWindow && RenderWindow->IsVirtualWindow())
+	{
+		// SRetainerWidget::PaintRetainedContentImpl sets the widget renderer's
+		// ViewOffset to the negative accumulated translation of its paint root.
+		for (TSharedPtr<SWidget> Parent = GetParentWidget(); Parent; Parent = Parent->GetParentWidget())
+		{
+			if (Parent->GetType() == FName(TEXT("SRetainerWidget")))
+			{
+				const FVector2D Translation = Parent->GetPaintSpaceGeometry().GetAccumulatedRenderTransform().GetTranslation();
+				Context.ElementsOffset = FIntPoint(FMath::RoundToInt(-Translation.X), FMath::RoundToInt(-Translation.Y));
+				break;
+			}
+		}
 	}
 
 	// Use this view's viewport so embedded PIE cannot read the surrounding editor.
 	// SWidget::Paint records paint-space geometry (SWidget.cpp:1389) before
 	// SViewport paints its overlay children (SViewport.cpp:148).
-	if (IsInGameThread())
+	if (IsInGameThread() && RenderWindow && !RenderWindow->IsVirtualWindow())
 	{
 		const UVaCuusView* LocalView = View.Get();
 		const UVaCuusSubsystem* Subsystem = LocalView ? LocalView->GetTypedOuter<UVaCuusSubsystem>() : nullptr;
@@ -525,8 +582,11 @@ int32 SVaCuusWidget::PaintViewElement(const FGeometry& AllottedGeometry, FSlateW
 			}
 		}
 	}
-#endif
 
+	const TSharedRef<FVaCuusPaintDrawer, ESPMode::ThreadSafe> Drawer =
+		MakeShared<FVaCuusPaintDrawer, ESPMode::ThreadSafe>(Element, Context);
+	VaCuusCompat::MakeCustomDrawElement(OutDrawElements, LayerId, Drawer);
+#else
 	// THE GAME-THREAD HDR MIRROR (M5 Exp-GLASS-HDR-DETECT's shipped answer). Under HDR
 	// composite the elements texture carries no scene at all and the render thread has no
 	// in-band way to know: bOutputIsHDRDisplay is reset false for the SDR elements pass
@@ -540,21 +600,16 @@ int32 SVaCuusWidget::PaintViewElement(const FGeometry& AllottedGeometry, FSlateW
 	const bool bGlassAllowed = HDROutputCVar == nullptr || HDROutputCVar->GetInt() == 0;
 
 	ENQUEUE_RENDER_COMMAND(VaCuusSetDestRect)(
-#if UE_VERSION_OLDER_THAN(5, 0, 0)
-		[LocalElement = Element, Context, bGlassAllowed](FRHICommandListImmediate&)
-		{
-			LocalElement->SetLegacyDrawContext_RenderThread(Context);
-#else
 		[LocalElement = Element, DestRect, bGlassAllowed](FRHICommandListImmediate&)
 		{
 			LocalElement->SetDestRect_RenderThread(DestRect);
-#endif
 			LocalElement->SetGlassAllowed_RenderThread(bGlassAllowed);
 		});
 
 	// Through the engine-version seam: MakeCustom's declaring header moved recently
 	// (DrawElementTypes.h:303 on 5.8; VaCuusEngineCompat.h hotspot 4, M6 spec §2(f)).
 	VaCuusCompat::MakeCustomDrawElement(OutDrawElements, LayerId, Element);
+#endif
 	return LayerId;
 }
 
@@ -667,6 +722,7 @@ void SVaCuusWidget::TickVirtualKeyboard()
 	// guards the whole show at SlateEditableTextLayout.cpp:881). A modal keyboard over a field
 	// that will refuse every character is worse than none.
 	const bool bWantKeyboard = bVirtualKeyboardIsTheInputMethod && ViewPtr != nullptr &&
+		SupportsKeyboardFocus() && HasUserFocus(VirtualKeyboardFocusUser).IsSet() &&
 		Snapshot.bTextInputFocused && Snapshot.TextField.Generation != 0 && !Snapshot.TextField.bReadOnly;
 
 	if (!bWantKeyboard)
@@ -678,35 +734,22 @@ void SVaCuusWidget::TickVirtualKeyboard()
 		return;
 	}
 
-	if (!VirtualKeyboardEntry.IsValid())
+	if (ShownVirtualKeyboardFieldGeneration == Snapshot.TextField.Generation && VirtualKeyboardEntry.IsValid())
 	{
-		VirtualKeyboardEntry = FVaCuusVirtualKeyboardEntry::Create(*ViewPtr);
-	}
-
-	// THE SHADOW FIRST, THE SHOW SECOND, and the order is load-bearing for the same reason it is
-	// in FVaCuusImeHandler::OnSnapshotRefreshed: ShowVirtualKeyboard reads GetText(),
-	// GetHintText(), GetVirtualKeyboardType() and IsMultilineEntry() back out of this object
-	// synchronously before it returns (AndroidPlatformTextField.cpp:41-102). Showing against last
-	// frame's shadow would open the keyboard on the previous field's contents.
-	VirtualKeyboardEntry->SetShadowState(Snapshot.TextField);
-
-	// EDGE-TRIGGERED, ON THE FIELD'S IDENTITY. Re-showing for a field that is already up is not
-	// idempotent on Android: AndroidThunkCpp_ShowVirtualKeyboardInput HIDES the keyboard when the
-	// entry it is handed is the one already registered (the UE-49139 workaround,
-	// AndroidJNI.cpp:1205-1210), so an unguarded per-frame show would flicker it at frame rate.
-	if (ShownVirtualKeyboardFieldGeneration == Snapshot.TextField.Generation)
-	{
+		VirtualKeyboardEntry->SetShadowState(Snapshot.TextField);
 		return;
 	}
 
+	// Android treats showing the same entry as a hide. A new show gets a new entry,
+	// and late callbacks retained by the platform cannot address the replacement field.
+	if (VirtualKeyboardEntry)
+	{
+		VirtualKeyboardEntry->Shutdown();
+	}
+	VirtualKeyboardEntry = FVaCuusVirtualKeyboardEntry::Create(*ViewPtr);
+	VirtualKeyboardEntry->SetShadowState(Snapshot.TextField);
 	ShownVirtualKeyboardFieldGeneration = Snapshot.TextField.Generation;
-
-	// User 0. Slate's own editable text passes the focus event's user through
-	// (SlateEditableTextLayout.cpp:887); we have no focus event here -- this is a reconcile, not
-	// a callback -- and both platform implementations ignore the index entirely
-	// (FAndroidPlatformTextField and FIOSPlatformTextField never read it), so 0 is the honest
-	// constant rather than a guess dressed up as a lookup.
-	FSlateApplication::Get().ShowVirtualKeyboard(/*bShow=*/true, /*UserIndex=*/0, VirtualKeyboardEntry);
+	FSlateApplication::Get().ShowVirtualKeyboard(/*bShow=*/true, VirtualKeyboardFocusUser, VirtualKeyboardEntry);
 
 	UE_LOG(LogVaCuus, Verbose,
 		TEXT("Virtual keyboard: shown for field generation %llu (%d characters, %s, %s)"),
@@ -740,7 +783,7 @@ void SVaCuusWidget::DismissVirtualKeyboard(const TCHAR* Reason)
 	// the entry (AndroidPlatformTextField.cpp:41 and :104-119, the hide path calling
 	// AndroidThunkCpp_HideVirtualKeyboardInput with no entry at all), so the null is not merely
 	// tolerated -- it is never dereferenced.
-	FSlateApplication::Get().ShowVirtualKeyboard(/*bShow=*/false, /*UserIndex=*/0);
+	FSlateApplication::Get().ShowVirtualKeyboard(/*bShow=*/false, VirtualKeyboardFocusUser);
 
 	// The ENTRY OBJECT SURVIVES, deliberately: the platform may still push a final value into it
 	// as its keyboard animates away (Android's dismiss path, AndroidJNI.cpp:1267-1269), and that
@@ -2108,6 +2151,7 @@ FReply SVaCuusWidget::OnFocusReceived(const FGeometry& MyGeometry, const FFocusE
 	// click that brought us here. This exists so the transition is observable, and so the
 	// IME learns that keys now reach us.
 	UE_LOG(LogVaCuus, Verbose, TEXT("VaCuus widget received Slate focus (cause %d)"), int32(InFocusEvent.GetCause()));
+	VirtualKeyboardFocusUser = int32(InFocusEvent.GetUser());
 
 	// Task 9: bHostHasFocus is what gates activation, so it has to be republished on the edge
 	// rather than waited for until the next Tick -- a pad-driven menu can focus this widget and

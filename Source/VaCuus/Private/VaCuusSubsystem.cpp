@@ -317,7 +317,7 @@ UVaCuusView* UVaCuusSubsystem::CreateView(TUniquePtr<IVaCuusDocumentHost> Host, 
 	}
 
 	const uint32 ViewId = UIThread->AllocateViewId();
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	// Queued, not applied: the host is booted on the UI thread when this is drained,
 	// so nothing RmlUi-affine happens on this thread.

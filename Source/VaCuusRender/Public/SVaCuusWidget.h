@@ -245,6 +245,7 @@ public:
 	//~ Input. Signatures are SWidget's (SLeafWidget declares no input virtuals of its
 	//~ own); all of them are non-deprecated in 5.8.
 	virtual bool SupportsKeyboardFocus() const override { return bTakesKeyboardFocus; }
+	virtual bool ComputeVolatility() const override { return true; }
 	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
@@ -433,7 +434,8 @@ private:
 	 * enqueue and the custom element. A separate function because the Slate loading thread
 	 * paints this widget too and must do exactly this much and no more; OnPaint says why.
 	 */
-	int32 PaintViewElement(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
+	int32 PaintViewElement(const FGeometry& AllottedGeometry, const FSlateRect& CullingRect,
+		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& Style) const;
 
 	/**
 	 * Screen space -> view-space pixels, the space the snapshot's rects and RmlUi's
@@ -762,18 +764,15 @@ private:
 	//~ Mobile text entry (bead VaCuus-ujm). See TickVirtualKeyboard.
 
 	/**
-	 * This widget's `IVirtualKeyboardEntry`, built on first use and REUSED for every field.
-	 *
-	 * One object rather than one per field, because the platform keeps a TWeakPtr to whatever
-	 * it was handed (AndroidJNI.cpp:1213-1220) and a per-field object would leave a trail of
-	 * them alive inside the OS for as long as it took the keyboard to close. The field identity
-	 * lives in the shadow state the entry carries, not in the object's address --
-	 * ShownVirtualKeyboardFieldGeneration below is what makes an identity change observable.
+	 * The entry from the last native show. It stays alive during dismissal so a
+	 * final platform callback can carry the same field generation. A new show
+	 * retires it and creates a new entry, including after a direct field switch.
 	 */
 	TSharedPtr<FVaCuusVirtualKeyboardEntry> VirtualKeyboardEntry;
 
 	/** Field the shown keyboard belongs to; 0 means "no keyboard is up for this view". */
 	uint64 ShownVirtualKeyboardFieldGeneration = 0;
+	int32 VirtualKeyboardFocusUser = 0;
 
 	//~ Left-stick navigation state (D13). Latched from OnAnalogValueChanged, consumed by
 	//~ Tick -- see TickAnalogNavigation for why the clock and not the event drives it.

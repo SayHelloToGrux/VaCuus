@@ -380,7 +380,7 @@ bool FVaCuusRouterWriteTest::RunTest(const FString& /*Parameters*/)
 	Model->Sample(FVaCuusRouterTestModel::StaticStruct(), &Live);
 	Model->PublishPending();
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	TUniquePtr<FRouterProbeHost> OwnedHost = MakeUnique<FRouterProbeHost>(TEXT("vacuus_router_view"));
 	FRouterProbeHost* Host = OwnedHost.Get();
 	Host->Model = Model;
@@ -596,7 +596,7 @@ bool FVaCuusRouterReadSurfaceTest::RunTest(const FString& /*Parameters*/)
 	Model->Sample(FVaCuusRouterTestModel::StaticStruct(), &Live);
 	Model->PublishPending();
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	TUniquePtr<FRouterProbeHost> OwnedHost = MakeUnique<FRouterProbeHost>(TEXT("vacuus_read_view"));
 	FRouterProbeHost* Host = OwnedHost.Get();
 	Host->Model = Model;
@@ -727,7 +727,7 @@ bool FVaCuusRouterQueueBoundTest::RunTest(const FString& /*Parameters*/)
 	// Drain whatever an earlier test left queued, so the fill below starts from empty.
 	FVaCuusWriteRouter::DrainGameThread();
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	TUniquePtr<FRouterProbeHost> OwnedHost = MakeUnique<FRouterProbeHost>(TEXT("vacuus_bound_view"));
 	FRouterProbeHost* Host = OwnedHost.Get();
 
@@ -884,7 +884,7 @@ bool FVaCuusJsIdleExactZerosTest::RunTest(const FString& /*Parameters*/)
 	};
 	FCounterSnap Before, After;
 
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	TUniquePtr<FRouterProbeHost> OwnedHost = MakeUnique<FRouterProbeHost>(TEXT("vacuus_js_idle_view"));
 	FRouterProbeHost* Host = OwnedHost.Get();
 	Host->Model = Model;
