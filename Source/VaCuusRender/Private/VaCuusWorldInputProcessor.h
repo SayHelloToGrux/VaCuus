@@ -4,7 +4,12 @@
 
 #include "CoreMinimal.h"
 
-#include "Engine/HitResult.h" // complete FHitResult (the CachedTraceHit member)
+#include "Misc/EngineVersionComparison.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Engine/EngineTypes.h" // UE 4.27: FHitResult lives here
+#else
+#include "Engine/HitResult.h"
+#endif // complete FHitResult (the CachedTraceHit member)
 #include "Framework/Application/IInputProcessor.h"
 #include "InputCoreTypes.h"	  // complete FKey (the FVaCuusPointerPress member) and its GetTypeHash
 #include "Layout/Geometry.h"
@@ -166,7 +171,7 @@ public:
 	 */
 	void NotePress(UVaCuusWorldComponent* InPanel, const FVaCuusPointerPress& Press)
 	{
-		if (HeldPresses.IsEmpty())
+		if ((HeldPresses.Num() == 0))
 		{
 			Panel = InPanel;
 		}
@@ -181,7 +186,7 @@ public:
 	void NoteRelease(const FVaCuusPointerPress& Press)
 	{
 		HeldPresses.Remove(Press);
-		if (HeldPresses.IsEmpty())
+		if ((HeldPresses.Num() == 0))
 		{
 			Panel = nullptr;
 		}
@@ -195,7 +200,7 @@ public:
 	}
 
 	/** True while a consumed press keeps the event stream ours (the widget's bHasMouseCapture analog). */
-	bool IsHeld() const { return !HeldPresses.IsEmpty(); }
+	bool IsHeld() const { return !(HeldPresses.Num() == 0); }
 
 	/** The latched panel, or null -- weak, because a panel can die mid-drag (level streaming). */
 	UVaCuusWorldComponent* GetPanel() const { return Panel.Get(); }

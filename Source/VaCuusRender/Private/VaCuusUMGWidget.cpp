@@ -1,11 +1,16 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 
 #include "VaCuusUMGWidget.h"
+#include "Misc/EngineVersionComparison.h"
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "SVaCuusWidget.h"
+#endif
 #include "VaCuusDefines.h"
 #include "VaCuusRmlDocumentHost.h"
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "VaCuusSlateElement.h"
+#endif
 #include "VaCuusSubsystem.h"
 #include "VaCuusView.h"
 
@@ -24,6 +29,9 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VaCuusUMGWidget)
 
 #define LOCTEXT_NAMESPACE "VaCuus"
+
+// UE 4.27: the screen host is UE5-only; the 4.x stand-ins follow the UE5 body.
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 TSharedRef<SWidget> UVaCuusWidget::RebuildWidget()
 {
@@ -403,5 +411,63 @@ static FAutoConsoleCommand GToggleCommand(
 	TEXT("Proves the UMG path renders the same document as vacuus.M1HUD."),
 	FConsoleCommandDelegate::CreateStatic(&Toggle));
 }	 // namespace VaCuusUMGDemo
+
+#else // UE 4.x
+
+// UE 4.27: the screen host (SVaCuusWidget and the Slate element it composites through) is not built
+// there. The widget class still exists so Blueprints and the header tool see the same type on both
+// engines; it shows a notice instead of a document. World panels (UVaCuusWorldComponent) are the
+// 4.27 way to show a document (docs/ue4.27-port.md).
+TSharedRef<SWidget> UVaCuusWidget::RebuildWidget()
+{
+	return SNew(SBox)
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("VaCuusWidgetUE4", "VaCuus View is not available on UE 4.27: use a VaCuus world panel."))
+		];
+}
+
+void UVaCuusWidget::LoadDocument(FString Path)
+{
+	DocumentPath = MoveTemp(Path);
+}
+
+void UVaCuusWidget::Close()
+{
+}
+
+UVaCuusView* UVaCuusWidget::GetView() const
+{
+	return View;
+}
+
+void UVaCuusWidget::SynchronizeProperties()
+{
+	Super::SynchronizeProperties();
+}
+
+void UVaCuusWidget::ReleaseSlateResources(bool bReleaseChildren)
+{
+	Super::ReleaseSlateResources(bReleaseChildren);
+}
+
+#if WITH_EDITOR
+const FText UVaCuusWidget::GetPaletteCategory()
+{
+	return LOCTEXT("VaCuusPaletteCategory", "VaCuus");
+}
+#endif
+
+UGameInstance* UVaCuusWidget::ResolveGameInstance() const
+{
+	return nullptr;
+}
+
+void UVaCuusWidget::RetireView()
+{
+}
+#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 #undef LOCTEXT_NAMESPACE

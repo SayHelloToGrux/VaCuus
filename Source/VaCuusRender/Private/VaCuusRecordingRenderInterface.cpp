@@ -1,6 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 
 #include "VaCuusRecordingRenderInterface.h"
+#include "Misc/EngineVersionComparison.h"
 
 #include "VaCuusDefines.h"
 #include "VaCuusMaterialDraw.h" // IsEnabled/IsForcedRepublishEnabled: the M5 material tier's switches at CompileShader and the idle gate
@@ -22,6 +23,26 @@
 
 #include <cstddef>
 #include <type_traits>
+
+// UE 4.27 has no UEJPEG image format and no IImageWrapperModule::GetExtension; these keep the two
+// format checks below on one line each for both engines.
+static bool VaCuusIsUEJpeg(EImageFormat Format)
+{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	return false;
+#else
+	return Format == EImageFormat::UEJPEG;
+#endif
+}
+
+static FString VaCuusImageFormatName(IImageWrapperModule* Module, EImageFormat Format)
+{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	return FString::FromInt(int32(Format));
+#else
+	return Module->GetExtension(Format);
+#endif
+}
 
 // FVaCuusVertex mirrors Rml::Vertex bit-for-bit so the vertex stream can be
 // memcpy'd. Rml::Vertex = { Vector2f position; ColourbPremultiplied colour
@@ -466,11 +487,11 @@ Rml::TextureHandle FVaCuusRecordingRenderInterface::LoadTexture(Rml::Vector2i& O
 	// PNG at 8 bits (PngImageWrapper.cpp:624-627) and for non-greyscale JPEG
 	// (JpegImageWrapper.cpp:354) — so migrating trades this whitelist for an R/B swap of our
 	// own, in exchange for BMP/DDS/TGA/ICO support. Filed, not half-done.
-	if (Format != EImageFormat::PNG && Format != EImageFormat::JPEG && Format != EImageFormat::UEJPEG)
+	if (Format != EImageFormat::PNG && Format != EImageFormat::JPEG && !VaCuusIsUEJpeg(Format))
 	{
 		UE_LOG(LogVaCuus, Warning,
 			TEXT("LoadTexture: unsupported image format '%s' in '%s' — VaCuus decodes PNG, JPEG and UEJPEG only"),
-			ImageWrapperModule->GetExtension(Format), UTF8_TO_TCHAR(Source.c_str()));
+			*VaCuusImageFormatName(ImageWrapperModule, Format), UTF8_TO_TCHAR(Source.c_str()));
 		return Rml::TextureHandle(0);
 	}
 
@@ -507,7 +528,7 @@ Rml::TextureHandle FVaCuusRecordingRenderInterface::LoadTexture(Rml::Vector2i& O
 	// InFormat differs from Format, PngImageWrapper.cpp:360-367; JPEG takes its channel
 	// count from InFormat, JpegImageWrapper.cpp:427-430), so testing GetFormat() alone would
 	// refuse images that work.
-	if (Format == EImageFormat::UEJPEG && Probe->GetFormat() != ERGBFormat::RGBA)
+	if (VaCuusIsUEJpeg(Format) && Probe->GetFormat() != ERGBFormat::RGBA)
 	{
 		UE_LOG(LogVaCuus, Warning,
 			TEXT("LoadTexture: unsupported single-channel UEJPEG in '%s' — VaCuus needs four-component RGBA"),

@@ -1,4 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+#include "Misc/EngineVersionComparison.h"
+// UE 4.27: not built there -- the screen Slate host, glass, UE materials in documents and the demos are UE5-only (docs/ue4.27-port.md).
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 #include "SVaCuusWidget.h"
 
@@ -2115,3 +2118,4 @@ void SVaCuusWidget::OnFocusLost(const FFocusEvent& InFocusEvent)
 
 	UE_LOG(LogVaCuus, Verbose, TEXT("VaCuus widget lost Slate focus (cause %d)"), int32(InFocusEvent.GetCause()));
 }
+#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

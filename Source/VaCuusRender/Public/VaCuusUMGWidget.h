@@ -186,8 +186,9 @@ private:
 	void RetireView();
 
 	/** This widget's view; null until built. Owned by the subsystem, referenced here. */
+	// Raw pointer, not TObjectPtr: UE 4.27's header tool does not know TObjectPtr, and both engines' tools accept this.
 	UPROPERTY(Transient)
-	TObjectPtr<UVaCuusView> View;
+	UVaCuusView* View = nullptr;
 
 	/** Who to retire the view with. Weak: world teardown may get to it first. */
 	UPROPERTY(Transient)

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/EngineVersionComparison.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "MaterialShader.h"
@@ -53,6 +54,8 @@ namespace VaCuusCompat
 // ViewRect for SceneViewRect, bIsHDR for bOutputIsHDRDisplay.
 // ---------------------------------------------------------------------------
 
+// UE 4.27: the screen Slate host (the only user of hotspots 1, 3 and 4) is not built there.
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 /** The Slate elements texture the element replays/composites into (5.8: `OutputTexture`, RenderingCommon.h:947). */
 inline FRDGTexture* GetOutputTexture(const ICustomSlateElement::FDrawPassInputs& Inputs)
 {
@@ -81,6 +84,7 @@ inline bool IsHDRDisplayOutput(const ICustomSlateElement::FDrawPassInputs& Input
 {
 	return Inputs.bOutputIsHDRDisplay;
 }
+#endif
 
 // ---------------------------------------------------------------------------
 // HOTSPOT 2 — input pre-processor registration with a priority bucket.
@@ -103,10 +107,16 @@ inline bool IsHDRDisplayOutput(const ICustomSlateElement::FDrawPassInputs& Input
 /** Registers Processor in the PreGame bucket, at the end of the bucket. Returns false if already registered. */
 inline bool RegisterInputPreProcessor_PreGame(FSlateApplication& SlateApp, const TSharedPtr<class IInputProcessor>& Processor)
 {
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// UE 4.27 has neither the key struct nor the type buckets: the plain overload appends to the
+	// single processor list (the last rung of the fallback ladder above). Recorded in docs/ue4.27-port.md.
+	return SlateApp.RegisterInputPreProcessor(Processor, INDEX_NONE);
+#else
 	FInputPreprocessorRegistrationKey Key;
 	Key.Type = EInputPreProcessorType::PreGame;
 	Key.Priority = INDEX_NONE;
 	return SlateApp.RegisterInputPreProcessor(Processor, Key);
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -137,6 +147,7 @@ inline bool RegisterInputPreProcessor_PreGame(FSlateApplication& SlateApp, const
 // call site.
 // ---------------------------------------------------------------------------
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 /** Material-specific (non-mesh) shader parameters with NO scene: the MaterialShader.h:88-92 overload, null Scene. */
 inline void SetMaterialShaderParameters_NullScene(FMaterialShader& Shader, FRHIBatchedShaderParameters& BatchedParameters,
 	const FMaterialRenderProxy* MaterialRenderProxy, const FMaterial& Material)
@@ -165,6 +176,7 @@ inline void MakeCustomDrawElement(FSlateWindowElementList& ElementList, uint32 I
 {
 	FSlateDrawElement::MakeCustom(ElementList, InLayer, CustomDrawer);
 }
+#endif
 } // namespace VaCuusCompat
 
 /**
@@ -173,4 +185,6 @@ inline void MakeCustomDrawElement(FSlateWindowElementList& ElementList, uint32 I
  * exactly for `override` to compile, and the alias IS the engine type — its value is
  * that a 5.6/5.7 rename/move of the struct is fixed by editing this one line.
  */
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 using FVaCuusDrawPassInputs = ICustomSlateElement::FDrawPassInputs;
+#endif

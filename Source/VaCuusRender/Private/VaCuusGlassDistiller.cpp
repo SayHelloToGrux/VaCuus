@@ -1,4 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+#include "Misc/EngineVersionComparison.h"
+// UE 4.27: not built there -- the screen Slate host, glass, UE materials in documents and the demos are UE5-only (docs/ue4.27-port.md).
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 #include "VaCuusGlassDistiller.h"
 
@@ -382,3 +385,4 @@ bool VaCuusGlassDrawMatchesEntry(const TSharedPtr<const FVaCuusGeometryData>& So
 	// the draw is scissored to that region, not built from it.
 	return Entry.MaskGeometry.IsValid() || SourceQuad == Entry.DrawRegion;
 }
+#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

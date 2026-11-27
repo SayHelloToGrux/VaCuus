@@ -1,6 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 
 #include "VaCuusWorldComponent.h"
+#include "Misc/EngineVersionComparison.h"
 
 #include "VaCuusDefines.h"
 #include "VaCuusRmlDocumentHost.h"
@@ -18,7 +19,11 @@
 #include "MaterialShared.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "MaterialShared.h" // UE 4.27: FMaterialRenderProxy
+#else
 #include "Materials/MaterialRenderProxy.h"
+#endif
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/BoxElem.h"
 #include "PrimitiveSceneProxy.h"
@@ -113,7 +118,9 @@ public:
 			Settings.bDisableBackfaceCulling = false;
 			Settings.bReceivesDecals = false;
 			Settings.bUseSelectionOutline = true;
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 			Settings.bIsFirstPerson = IsFirstPerson();
+#endif
 			MeshBuilder.GetMesh(ViewportLocalToWorld, PreviousLocalToWorld, ParentMaterialProxy, SDPG_World, Settings, nullptr, ViewIndex, Collector, FHitProxyId());
 		}
 	}
@@ -158,7 +165,13 @@ UVaCuusWorldComponent::UVaCuusWorldComponent()
 	// committed, because runtime-constructed UMaterials cannot compile outside the
 	// editor (the Task 5 spike's finding (2), spec 3.3). This hard reference is also
 	// what cooks it -- no DirectoriesToAlwaysCook entry needed.
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// UE 4.27 cannot load the UE5-saved preset; this is its 4.27-saved twin, same graph
+	// (Tools/ue427_author_world_panel_material.py).
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> PresetFinder(TEXT("/VaCuus/UE4/M_VaCuusWorldPanel"));
+#else
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> PresetFinder(TEXT("/VaCuus/M_VaCuusWorldPanel"));
+#endif
 	PresetMaterial = PresetFinder.Object;
 }
 
@@ -431,7 +444,11 @@ FCollisionShape UVaCuusWorldComponent::GetCollisionShape(float Inflation) const
 	// WidgetComponent.cpp:937-943.
 	const FVector BoxHalfExtent =
 		FVector(0.01f, CurrentDrawSize.X * 0.5f, CurrentDrawSize.Y * 0.5f) * GetComponentTransform().GetScale3D();
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	return FCollisionShape::MakeBox(BoxHalfExtent + FVector(Inflation)); // UE 4.27: no FCollisionShape::Inflate
+#else
 	return FCollisionShape::MakeBox(BoxHalfExtent).Inflate(Inflation);
+#endif
 }
 
 void UVaCuusWorldComponent::SetMaterial(int32 ElementIndex, UMaterialInterface* Material)
@@ -505,21 +522,29 @@ void UVaCuusWorldComponent::UpdateRenderTarget()
 	// (TextureLODSettings.cpp, GetSamplerFilter), blending between the mips the sink
 	// now maintains. TF_Default when off is the class default untouched: the LOD
 	// group's filter, exactly the pre-mips behavior.
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// UE 4.27: panel mips are off. With bAutoGenerateMips the 4.27 render target is created mip- and UAV-
+	// capable, and the sink's mip pass over it left mip 0 empty (seen 2026-11-27, D3D11: the panel stayed
+	// clear; without mips it draws). bGenerateMips is kept as a property but has no effect here.
+	const bool bUseMips = false;
+#else
+	const bool bUseMips = bGenerateMips;
+#endif
 	bool bChanged = false;
 	if (RenderTarget == nullptr)
 	{
 		RenderTarget = NewObject<UTextureRenderTarget2D>(this);
 		RenderTarget->ClearColor = FLinearColor::Transparent;
-		RenderTarget->bAutoGenerateMips = bGenerateMips;
-		RenderTarget->Filter = bGenerateMips ? TF_Trilinear : TF_Default;
+		RenderTarget->bAutoGenerateMips = bUseMips;
+		RenderTarget->Filter = bUseMips ? TF_Trilinear : TF_Default;
 		RenderTarget->InitCustomFormat(CurrentDrawSize.X, CurrentDrawSize.Y, PF_B8G8R8A8, /*bInForceLinearGamma=*/true);
 		bChanged = true;
 	}
 	else if (RenderTarget->SizeX != CurrentDrawSize.X || RenderTarget->SizeY != CurrentDrawSize.Y ||
-			 RenderTarget->bAutoGenerateMips != bGenerateMips)
+			 RenderTarget->bAutoGenerateMips != bUseMips)
 	{
-		RenderTarget->bAutoGenerateMips = bGenerateMips;
-		RenderTarget->Filter = bGenerateMips ? TF_Trilinear : TF_Default;
+		RenderTarget->bAutoGenerateMips = bUseMips;
+		RenderTarget->Filter = bUseMips ? TF_Trilinear : TF_Default;
 		RenderTarget->InitCustomFormat(CurrentDrawSize.X, CurrentDrawSize.Y, PF_B8G8R8A8, /*bInForceLinearGamma=*/true);
 		bChanged = true;
 	}
@@ -557,7 +582,21 @@ void UVaCuusWorldComponent::UpdateRenderTarget()
 		ENQUEUE_RENDER_COMMAND(VaCuusWorldSetDestination)(
 			[LocalSink = Sink, Resource](FRHICommandListImmediate& RHICmdList)
 			{
+				// The target's one-time deferred clear runs HERE, before the sink gets it -- not at the next
+				// scene render, which can come after the UI thread's first frames and wipe them, leaving a
+				// static document blank (the blank-first-frame report, CrazySpecOps, 2026-10-21; reproduced on
+				// UE 4.27 with m1_hud.rml).
+				if (Resource)
+				{
+					Resource->FlushDeferredResourceUpdate(RHICmdList);
+				}
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+				// UE 4.27 hands back an FTexture2DRHIRef.
+				LocalSink->SetDestination_RenderThread(RHICmdList,
+					Resource ? FTextureRHIRef(Resource->GetRenderTargetTexture().GetReference()) : FTextureRHIRef());
+#else
 				LocalSink->SetDestination_RenderThread(RHICmdList, Resource ? Resource->GetRenderTargetTexture() : nullptr);
+#endif
 			});
 
 		if (MaterialInstance)

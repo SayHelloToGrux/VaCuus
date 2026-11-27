@@ -1,4 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+#include "Misc/EngineVersionComparison.h"
+// UE 4.27: not built there -- the screen Slate host, glass, UE materials in documents and the demos are UE5-only (docs/ue4.27-port.md).
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 #include "VaCuusDefines.h"
 #include "VaCuusDemoModel.h"
@@ -1109,3 +1112,4 @@ static FAutoConsoleCommand GStatsCommand(
 	TEXT("Print the live panel's sink counters: buffers arrived, copies issued, extent skips (WS-COPY-COST)."),
 	FConsoleCommandWithArgsDelegate::CreateStatic(&Stats));
 }	 // namespace VaCuusWorldDemo
+#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

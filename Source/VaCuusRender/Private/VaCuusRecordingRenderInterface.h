@@ -7,8 +7,18 @@
 #include "VaCuusCommandBuffer.h"
 #include "VaCuusUnsupportedTally.h" // FVaCuusUnsupportedTally, returned by GetUnsupportedTally()
 
+#include "Misc/EngineVersionComparison.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "VaCuusLegacyEngineCompat.h" // TSpscQueue/TMpscQueue
+#else
 #include "Containers/MpscQueue.h"
+#endif
+#include "Misc/EngineVersionComparison.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "VaCuusLegacyEngineCompat.h" // UE::Tasks stand-in
+#else
 #include "Tasks/Task.h"
+#endif
 
 #include <RmlUi/Core/RenderInterface.h>
 

@@ -1,6 +1,7 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 
 #include "VaCuusUIShaders.h"
+#include "Misc/EngineVersionComparison.h"
 
 #include "VaCuusCommandBuffer.h"
 
@@ -22,7 +23,13 @@ bool VaCuusCompositeWantsLinearOutput(EPixelFormat OutputFormat)
 	// target. PF_A2B10G10R10 — the desktop SDR default's 10-bit sibling AND the HDR10
 	// swapchain format — stays display-encoded on both branches and correctly reads
 	// false here (the HDR10 case is the out-of-scope ST2084 story, see the header).
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// UE 4.27 has no IsFloatFormat; these are the float formats the comment above lists.
+	return OutputFormat == PF_FloatRGBA || OutputFormat == PF_FloatRGB || OutputFormat == PF_FloatR11G11B10 ||
+		OutputFormat == PF_A32B32G32R32F || OutputFormat == PF_G16R16F || OutputFormat == PF_R16F || OutputFormat == PF_R32_FLOAT;
+#else
 	return IsFloatFormat(OutputFormat);
+#endif
 }
 
 namespace VaCuusBuiltinShaders
@@ -66,7 +73,11 @@ const FString& KnownKeysForLog()
 
 TGlobalResource<FVaCuusVertexDeclaration> GVaCuusVertexDeclaration;
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+void FVaCuusVertexDeclaration::InitRHI()
+#else
 void FVaCuusVertexDeclaration::InitRHI(FRHICommandListBase& RHICmdList)
+#endif
 {
 	static_assert(sizeof(FVaCuusVertex) == 20, "FVaCuusVertex layout changed — update the vertex declaration");
 	static_assert(STRUCT_OFFSET(FVaCuusVertex, Position) == 0, "Position expected at offset 0");

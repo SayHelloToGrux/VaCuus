@@ -4,7 +4,13 @@
 
 #include "CoreMinimal.h"
 
+#include "Misc/EngineVersionComparison.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "VaCuusLegacyEngineCompat.h" // FVector2f/FMatrix44f, FXxHash64Builder
+#else
 #include "Hash/xxhash.h"
+#endif
+#include <type_traits>
 
 /**
  * Dense 1-based ids minted by the recorder; 0 = invalid/none.
@@ -181,8 +187,22 @@ struct FAny
 };
 
 /** Can TAggregate be brace-initialised from exactly this many initialisers? */
+#if defined(__cpp_concepts)
 template <typename TAggregate, typename... TInitialisers>
 constexpr bool bTakesInitialisers = requires { TAggregate{TInitialisers{}...}; };
+#else
+// The same question for C++17 builds (UE 4.27 builds the plugin as C++17), asked through SFINAE.
+template <typename TVoid, typename TAggregate, typename... TInitialisers>
+struct TTakesInitialisers : std::false_type
+{
+};
+template <typename TAggregate, typename... TInitialisers>
+struct TTakesInitialisers<decltype(void(TAggregate{TInitialisers{}...})), TAggregate, TInitialisers...> : std::true_type
+{
+};
+template <typename TAggregate, typename... TInitialisers>
+constexpr bool bTakesInitialisers = TTakesInitialisers<void, TAggregate, TInitialisers...>::value;
+#endif
 
 constexpr bool bCommandHasExactlyFourteenMembers =
 	bTakesInitialisers<FVaCuusCommand, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny, FAny> &&

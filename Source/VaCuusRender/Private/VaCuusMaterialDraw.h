@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Misc/EngineVersionComparison.h"
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "CoreMinimal.h"
 
 #include "VaCuusEngineCompat.h"
@@ -241,3 +243,33 @@ int64 GetShaderMissCount();
 /** Draws skipped because the id did not resolve in the mirror — the unregistration observable. */
 int64 GetUnresolvedCount();
 } // namespace VaCuusMaterialDraw
+#else // UE 4.x
+
+// UE 4.27: UE materials inside documents (the material tier) are not built there. These stand-ins
+// keep the recorder and replayer call sites unchanged: the tier reports itself disabled, so no
+// material draw is ever recorded, and a stray one draws nothing.
+#include "RHI.h"
+
+struct FVaCuusShaderDesc;
+class FMaterialRenderProxy;
+
+namespace VaCuusMaterialDraw
+{
+struct FPassState
+{
+	FRHIPixelShader* BoundMaterialPS = nullptr;
+	FRHIDepthStencilState* BoundDepthStencil = nullptr;
+	int64 BoundStencilRef = -1;
+};
+
+inline bool IsEnabled() { return false; }
+inline bool IsForcedRepublishEnabled() { return false; }
+template <typename... TArgs>
+inline bool DrawMaterial_RenderThread(TArgs&&...) { return false; }
+inline void PreWarmProxy_RenderThread(FRHICommandListImmediate&, const FMaterialRenderProxy*) {}
+inline int64 GetDrawCount() { return 0; }
+inline int64 GetShaderMissCount() { return 0; }
+inline int64 GetUnresolvedCount() { return 0; }
+} // namespace VaCuusMaterialDraw
+
+#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)

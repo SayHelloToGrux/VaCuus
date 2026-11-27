@@ -5,7 +5,12 @@
 #include "CoreMinimal.h"
 #include "GlobalShader.h"
 #include "PixelFormat.h" // EPixelFormat + IsFloatFormat for VaCuusCompositeWantsLinearOutput
+#include "Misc/EngineVersionComparison.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "RenderGraphDefinitions.h" // UE 4.27: the RDG forward declarations live here
+#else
 #include "RenderGraphFwd.h"
+#endif
 #include "RenderResource.h"
 #include "ShaderParameterStruct.h"
 
@@ -298,7 +303,11 @@ class FVaCuusVertexDeclaration : public FRenderResource
 public:
 	FVertexDeclarationRHIRef VertexDeclarationRHI;
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	virtual void InitRHI() override; // UE 4.27 signature
+#else
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+#endif
 	virtual void ReleaseRHI() override;
 };
 

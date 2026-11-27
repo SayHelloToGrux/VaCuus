@@ -215,28 +215,33 @@ private:
 	void UpdateBodySetup(bool bDrawSizeChanged = false);
 
 	/** This panel's view; owned by the subsystem, referenced here. */
+	// Raw pointer, not TObjectPtr: UE 4.27's header tool does not know TObjectPtr, and both engines' tools accept this.
 	UPROPERTY(Transient)
-	TObjectPtr<UVaCuusView> View;
+	UVaCuusView* View = nullptr;
 
 	/** Who to retire the view with. Weak: world teardown may get there first. */
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UVaCuusSubsystem> OwningSubsystem;
 
 	/** The copy destination; non-sRGB PF_B8G8R8A8, extent == CurrentDrawSize, full mip chain iff bGenerateMips. */
+	// Raw pointer, not TObjectPtr: UE 4.27's header tool does not know TObjectPtr, and both engines' tools accept this.
 	UPROPERTY(Transient)
-	TObjectPtr<UTextureRenderTarget2D> RenderTarget;
+	UTextureRenderTarget2D* RenderTarget = nullptr;
 
 	/** See GetMaterialInstance(). */
+	// Raw pointer, not TObjectPtr: UE 4.27's header tool does not know TObjectPtr, and both engines' tools accept this.
 	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> MaterialInstance;
+	UMaterialInstanceDynamic* MaterialInstance = nullptr;
 
 	/** See UpdateBodySetup(). */
+	// Raw pointer, not TObjectPtr: UE 4.27's header tool does not know TObjectPtr, and both engines' tools accept this.
 	UPROPERTY(Transient)
-	TObjectPtr<UBodySetup> BodySetup;
+	UBodySetup* BodySetup = nullptr;
 
 	/** The shipped preset (ConstructorHelpers); base of the MID unless overridden. */
+	// Raw pointer, not TObjectPtr: UE 4.27's header tool does not know TObjectPtr, and both engines' tools accept this.
 	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInterface> PresetMaterial;
+	UMaterialInterface* PresetMaterial = nullptr;
 
 	/** The render-thread half; created with the view, released by the host's Shutdown. */
 	TSharedPtr<FVaCuusWorldSink> Sink;

@@ -4,6 +4,7 @@
 
 #include "VaCuusCommandBuffer.h"
 #include "VaCuusDefines.h"
+#include "VaCuusLegacyRHICompat.h"
 #include "VaCuusStats.h"
 
 #include "GenerateMips.h"
@@ -92,11 +93,11 @@ void FVaCuusWorldSink::CopyToDestination(FRHICommandListImmediate& RHICmdList)
 	}
 
 	// The extent guard (spec 2(g)): skip on mismatch, self-healing -- see the header.
-	if (Source->GetSizeXY() != Destination->GetSizeXY())
+	if (VaCuusRHI::GetSizeXY(Source) != VaCuusRHI::GetSizeXY(Destination))
 	{
 		NumExtentSkips.fetch_add(1, std::memory_order_relaxed);
 		UE_LOG(LogVaCuus, Verbose, TEXT("World sink copy skipped: RT %dx%d vs destination %dx%d (resize in flight)"),
-			Source->GetSizeXY().X, Source->GetSizeXY().Y, Destination->GetSizeXY().X, Destination->GetSizeXY().Y);
+			VaCuusRHI::GetSizeXY(Source).X, VaCuusRHI::GetSizeXY(Source).Y, VaCuusRHI::GetSizeXY(Destination).X, VaCuusRHI::GetSizeXY(Destination).Y);
 		return;
 	}
 
@@ -137,7 +138,11 @@ void FVaCuusWorldSink::CopyToDestination(FRHICommandListImmediate& RHICmdList)
 	// TextureRenderTarget2D.cpp:96-103), and stale far mips under a fresh mip 0 would
 	// show the OLD frame to any minified sample. One branch is the whole cost of the
 	// off path: a 1-mip destination never reaches GenerateDestinationMips.
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	if (Destination->GetNumMips() > 1)
+#else
 	if (Destination->GetDesc().NumMips > 1)
+#endif
 	{
 		GenerateDestinationMips(RHICmdList);
 	}
@@ -182,7 +187,13 @@ void FVaCuusWorldSink::GenerateDestinationMips(FRHICommandListImmediate& RHICmdL
 	// on far mips -- accepted; premultiplied is the CORRECT form for edge filtering
 	// (a straight-alpha average would bleed the transparent texels' dead RGB into
 	// glyph edges as fringes).
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// UE 4.27 takes the pass instead of a feature level: compute on SM5, raster on mobile (Quest).
+	FGenerateMips::Execute(GraphBuilder, DestinationRDG, FGenerateMipsParams{},
+		GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5 ? EGenerateMipsPass::Compute : EGenerateMipsPass::Raster);
+#else
 	FGenerateMips::Execute(GraphBuilder, GMaxRHIFeatureLevel, DestinationRDG, FGenerateMipsParams{});
+#endif
 
 	GraphBuilder.Execute();
 

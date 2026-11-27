@@ -1,6 +1,9 @@
 // Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
 
+#include "Misc/EngineVersionComparison.h"
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "SVaCuusWidget.h"
+#endif
 #include "VaCuusContentPaths.h"
 #include "VaCuusDefines.h"
 #include "VaCuusDemoModel.h"
@@ -12,7 +15,9 @@
 #include "VaCuusReplayRenderer.h"
 #include "VaCuusStats.h"
 #include "VaCuusRmlDocumentHost.h"
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "VaCuusSlateElement.h"
+#endif
 #include "VaCuusStyleSet.h"
 #include "VaCuusSubsystem.h"
 #include "VaCuusTranslation.h"
@@ -55,6 +60,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
 /** The M5 acceptance demo's world-quad half (plan Task 9.1), defined in VaCuusWorldDemo.cpp (same module). */
+// UE 4.27: the demos and their console commands are UE5-only (docs/ue4.27-port.md).
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 namespace VaCuusWorldDemo
 {
 void SpawnM5HudQuad(const TCHAR* DocumentVfsPath, float DelaySeconds);
@@ -3300,6 +3307,7 @@ static FAutoConsoleCommand GHitCommand(
 	TEXT("focusable, text-input. Optional [delaySeconds]. The pass-through assertion."),
 	FConsoleCommandWithArgsDelegate::CreateStatic(&HitTest));
 } // namespace VaCuusM1HUD
+#endif // !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 class FVaCuusRenderModule : public IModuleInterface
 {
@@ -3325,9 +3333,11 @@ public:
 		// types this module owns (FVaCuusMaterialVS/PS; the builtin table) that VaCuus
 		// must not know. VaCuus loads before this module (module dependency), so the
 		// registry exists; nothing can have registered yet at PostConfigInit.
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 		FVaCuusStyleRegistry::InstallRenderHooks(
 			&VaCuusMaterialDraw::PreWarmProxy_RenderThread,
 			[](const FString& Key) { return VaCuusBuiltinShaders::FindMode(Key) != INDEX_NONE; });
+#endif
 	}
 
 	virtual void ShutdownModule() override
@@ -3339,7 +3349,9 @@ public:
 		// FVaCuusStyleRegistry::Shutdown_GameThread(), clearing the hooks installed
 		// above before this module's code can unload. (The spike's static RHI buffer
 		// refs retired with the spike; the production material path holds none.)
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 		VaCuusM1HUD::TearDown();
+#endif
 	}
 	//~ End IModuleInterface
 };

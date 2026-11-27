@@ -7,6 +7,7 @@
 #include "VaCuusCommandBuffer.h"
 
 #include "RHIResources.h"
+#include "VaCuusLegacyRHICompat.h"
 
 #include <atomic>
 
@@ -312,7 +313,7 @@ public:
 	 * -- which is 1 by design on every path, so it can never distinguish "MSAA off" from "MSAA on
 	 * and resolving". VaCuus.Render.MSAA.OutputRTUnchanged asserts against it.
 	 */
-	int32 GetReplaySampleCount() const { return MSAART.IsValid() ? int32(MSAART->GetDesc().NumSamples) : 1; }
+	int32 GetReplaySampleCount() const { return MSAART.IsValid() ? int32(VaCuusRHI::GetTextureDesc(MSAART).NumSamples) : 1; }
 
 	/**
 	 * Bytes the clip-mask stencil target is currently holding, 0 while no replayed buffer has
@@ -481,8 +482,8 @@ private:
 
 	struct FGeometry
 	{
-		FBufferRHIRef VB;
-		FBufferRHIRef IB;
+		VaCuusRHI::FVertexBufferRef VB; // FBufferRHIRef on UE5; UE 4.27 has distinct vertex/index buffer types
+		VaCuusRHI::FIndexBufferRef IB;
 		int32 NumVertices = 0; // DrawIndexedPrimitive needs the referenced vertex span
 		int32 NumIndices = 0;
 	};

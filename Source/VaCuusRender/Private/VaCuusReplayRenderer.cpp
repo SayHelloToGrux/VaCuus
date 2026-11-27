@@ -5,20 +5,26 @@
 #include "VaCuusTextureRegistry.h" // stable id -> the registered UTexture's RHI reference
 
 #include "VaCuusDefines.h"
+#include "VaCuusLegacyRHICompat.h"
 #include "VaCuusMaterialDraw.h"
 #include "VaCuusStats.h"
 #include "VaCuusUIShaders.h"
 
 #include "ClearQuad.h"
 #include "DynamicRHI.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "RenderResource.h" // UE 4.27: GWhiteTexture lives here
+#else
 #include "GlobalRenderResources.h"
+#endif
 #include "GlobalShader.h"
 #include "PipelineStateCache.h"
 #include "RHICommandList.h"
-#include "RHIResourceUtils.h"
 #include "RHIStaticStates.h"
 #include "ShaderParameterStruct.h"
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "Tasks/Task.h"
+#endif
 
 /**
  * The size at which a texture payload stops being uploaded inline on the render thread and
@@ -232,7 +238,7 @@ FMatrix44f MakePixelToClipMatrix(FIntPoint ViewSize)
 static FRHITextureCreateDesc MakeUITextureDesc(FIntPoint Size)
 {
 	return FRHITextureCreateDesc::Create2D(TEXT("VaCuusUITexture"), Size, PF_R8G8B8A8)
-		.SetFlags(ETextureCreateFlags::ShaderResource)
+		.SetFlags(VaCuusTexCreate::ShaderResource)
 		.SetInitialState(ERHIAccess::SRVMask);
 }
 
@@ -263,10 +269,10 @@ void FVaCuusReplayRenderer::Replay(FRHICommandList& RHICmdList, const FVaCuusCom
 		// graph-build time from this same buffer's ViewSize and registered it
 		// for the composite; if EnsureOutputRT would recreate the RT HERE (mid
 		// pass), the composite is sampling a stale texture this frame.
-		ensureMsgf(!OutputRT.IsValid() || OutputRT->GetSizeXY() == Buffer.ViewSize,
+		ensureMsgf(!OutputRT.IsValid() || VaCuusRHI::GetSizeXY(OutputRT) == Buffer.ViewSize,
 			TEXT("Replay is recreating the RT mid-pass (%dx%d -> %dx%d) — a registered composite would sample a stale texture. ")
 			TEXT("Only the newest queued buffer may be drawn; drain older ones via ConsumeResources"),
-			OutputRT.IsValid() ? OutputRT->GetSizeXY().X : 0, OutputRT.IsValid() ? OutputRT->GetSizeXY().Y : 0,
+			OutputRT.IsValid() ? VaCuusRHI::GetSizeXY(OutputRT).X : 0, OutputRT.IsValid() ? VaCuusRHI::GetSizeXY(OutputRT).Y : 0,
 			Buffer.ViewSize.X, Buffer.ViewSize.Y);
 
 		EnsureOutputRT(RHICmdList, Buffer.ViewSize);
@@ -394,17 +400,17 @@ void FVaCuusReplayRenderer::EnsureOutputRT(FRHICommandList& RHICmdList, FIntPoin
 		return;
 	}
 
-	if (!OutputRT.IsValid() || OutputRT->GetSizeXY() != ViewSize)
+	if (!OutputRT.IsValid() || VaCuusRHI::GetSizeXY(OutputRT) != ViewSize)
 	{
 		// PF_B8G8R8A8 to match Slate's default backbuffer expectations for the
 		// Task 8 composite; shaders write float4, so byte order is irrelevant here.
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::Create2D(TEXT("VaCuusOutputRT"), ViewSize, PF_B8G8R8A8)
-				.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
+				.SetFlags(VaCuusTexCreate::RenderTargetable | VaCuusTexCreate::ShaderResource)
 				.SetClearValue(FClearValueBinding::Transparent)
 				// Invariant: outside Replay() the RT is always in SRV state.
 				.SetInitialState(ERHIAccess::SRVMask);
-		OutputRT = RHICmdList.CreateTexture(Desc);
+		OutputRT = VaCuusRHI::CreateTexture(RHICmdList, Desc);
 	}
 
 	EnsureSampleTarget(RHICmdList, ViewSize);
@@ -432,7 +438,7 @@ void FVaCuusReplayRenderer::EnsureSampleTarget(FRHICommandList& RHICmdList, FInt
 		return;
 	}
 
-	if (MSAART.IsValid() && MSAART->GetSizeXY() == ViewSize && int32(MSAART->GetDesc().NumSamples) == SampleCount)
+	if (MSAART.IsValid() && VaCuusRHI::GetSizeXY(MSAART) == ViewSize && int32(VaCuusRHI::GetTextureDesc(MSAART).NumSamples) == SampleCount)
 	{
 		return;
 	}
@@ -443,13 +449,13 @@ void FVaCuusReplayRenderer::EnsureSampleTarget(FRHICommandList& RHICmdList, FInt
 	// uncovered pixel resolves to.
 	const FRHITextureCreateDesc Desc =
 		FRHITextureCreateDesc::Create2D(TEXT("VaCuusOutputMSAA"), ViewSize, PF_B8G8R8A8)
-			.SetFlags(ETextureCreateFlags::RenderTargetable)
+			.SetFlags(VaCuusTexCreate::RenderTargetable)
 			.SetClearValue(FClearValueBinding::Transparent)
 			.SetNumSamples(uint8(SampleCount))
 			// It is only ever a colour attachment, so RTV is both its initial and its only
 			// state; see the declaration for why that needs no transitions.
 			.SetInitialState(ERHIAccess::RTV);
-	MSAART = RHICmdList.CreateTexture(Desc);
+	MSAART = VaCuusRHI::CreateTexture(RHICmdList, Desc);
 
 	if (!bLoggedSampleCount)
 	{
@@ -475,7 +481,7 @@ void FVaCuusReplayRenderer::EnsureStencilTarget(FRHICommandList& RHICmdList, FIn
 	// on samples is a render-pass validation failure, not a wrong pixel.
 	const int32 SampleCount = GetReplaySampleCount();
 
-	if (StencilRT.IsValid() && StencilRT->GetSizeXY() == ViewSize && int32(StencilRT->GetDesc().NumSamples) == SampleCount)
+	if (StencilRT.IsValid() && VaCuusRHI::GetSizeXY(StencilRT) == ViewSize && int32(VaCuusRHI::GetTextureDesc(StencilRT).NumSamples) == SampleCount)
 	{
 		return;
 	}
@@ -490,13 +496,13 @@ void FVaCuusReplayRenderer::EnsureStencilTarget(FRHICommandList& RHICmdList, FIn
 	// pass binds has bEnableDepthWrite = false and CF_Always, so the depth plane is inert.
 	const FRHITextureCreateDesc Desc =
 		FRHITextureCreateDesc::Create2D(TEXT("VaCuusClipMaskStencil"), ViewSize, PF_DepthStencil)
-			.SetFlags(ETextureCreateFlags::DepthStencilTargetable)
+			.SetFlags(VaCuusTexCreate::DepthStencilTargetable)
 			.SetClearValue(FClearValueBinding::DepthZero)
 			.SetNumSamples(uint8(SampleCount))
 			// Only ever a depth-stencil attachment, so DSVWrite is both its initial and its only
 			// state -- the same "no second state to be in" argument MSAART's declaration makes.
 			.SetInitialState(ERHIAccess::DSVWrite);
-	StencilRT = RHICmdList.CreateTexture(Desc);
+	StencilRT = VaCuusRHI::CreateTexture(RHICmdList, Desc);
 
 	if (!bLoggedStencilTarget)
 	{
@@ -522,9 +528,9 @@ uint64 FVaCuusReplayRenderer::GetClipMaskStencilBytes() const
 	// GPixelFormats rather than a literal 4: PF_DepthStencil is D24S8 on some platforms and
 	// D32_S8X24 (8 bytes) on others, and the buyer-facing number in perf-guide.md has to be the
 	// one the platform actually allocates.
-	const FIntPoint Size = StencilRT->GetSizeXY();
+	const FIntPoint Size = VaCuusRHI::GetSizeXY(StencilRT);
 	const uint64 BytesPerSample = uint64(GPixelFormats[PF_DepthStencil].BlockBytes);
-	return uint64(Size.X) * uint64(Size.Y) * BytesPerSample * uint64(StencilRT->GetDesc().NumSamples);
+	return uint64(Size.X) * uint64(Size.Y) * BytesPerSample * uint64(VaCuusRHI::GetTextureDesc(StencilRT).NumSamples);
 }
 
 namespace VaCuusReplayRegistry
@@ -643,7 +649,7 @@ uint64 FVaCuusReplayRenderer::GetResidentTextureBytes() const
 			continue;
 		}
 
-		const FRHITextureDesc& Desc = Pair.Value->GetDesc();
+		const auto& Desc = VaCuusRHI::GetTextureDesc(Pair.Value);
 		const uint64 BytesPerBlock = uint64(GPixelFormats[Desc.Format].BlockBytes);
 		Total += uint64(Desc.Extent.X) * uint64(Desc.Extent.Y) * BytesPerBlock;
 	}
@@ -669,7 +675,7 @@ uint64 FVaCuusReplayRenderer::GetResidentTextureAllocatedBytes() const
 		// The engine's own "true measure of a texture resource for the current running platform
 		// RHI" (RHIResources.h:1924). It allocates nothing -- it asks the allocator what this
 		// desc would cost -- so this stays as derived as the logical sum beside it.
-		Total += RHICalcTexturePlatformSize(Pair.Value->GetDesc(), 0).Size;
+		Total += VaCuusRHI::CalcTexturePlatformSize(Pair.Value);
 	}
 	return Total;
 }
@@ -678,6 +684,11 @@ void FVaCuusReplayRenderer::BeginAsyncTextureUploads(FRHICommandListImmediate& R
 {
 	check(IsInRenderingThread());
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// UE 4.27: no parallel-list submit of this shape (QueueAsyncCommandListSubmit/FinishRecording),
+	// so every payload uploads inline -- upstream's own `vacuus.AsyncTextureUploadBytes 0` behaviour.
+	return;
+#else
 	const int32 ThresholdBytes = CVarVaCuusAsyncTextureUploadBytes.GetValueOnRenderThread();
 	if (ThresholdBytes <= 0 || Buffer.NewTextures.Num() == 0)
 	{
@@ -709,7 +720,7 @@ void FVaCuusReplayRenderer::BeginAsyncTextureUploads(FRHICommandListImmediate& R
 		// before the pass is built. It is also the cheap half -- VaCuus.Render.Upload.Cost
 		// measures CreateTexture at 0.248 ms for the 137 MB case against 42.674 ms for the
 		// UpdateTexture2D that follows it, i.e. under 1% of the cost this bead is about.
-		FTextureRHIRef Texture = RHICmdList.CreateTexture(VaCuusReplay::MakeUITextureDesc(Data.Size));
+		FTextureRHIRef Texture = VaCuusRHI::CreateTexture(RHICmdList, VaCuusReplay::MakeUITextureDesc(Data.Size));
 
 		// Queued BEFORE the task is launched, deliberately: the queue is what fixes this list's
 		// POSITION in the immediate stream, and it must be taken while the render thread is still
@@ -764,6 +775,7 @@ void FVaCuusReplayRenderer::BeginAsyncTextureUploads(FRHICommandListImmediate& R
 		PendingAsyncTextures.Add({Buffer.Generation, Pair.Key}, MoveTemp(Texture));
 		NumAsyncTextureUploads.fetch_add(1, std::memory_order_release);
 	}
+#endif
 }
 
 void FVaCuusReplayRenderer::UploadNewResources(FRHICommandList& RHICmdList, const FVaCuusCommandBuffer& Buffer)
@@ -778,12 +790,10 @@ void FVaCuusReplayRenderer::UploadNewResources(FRHICommandList& RHICmdList, cons
 			continue;
 		}
 
-		Geo.VB = UE::RHIResourceUtils::CreateVertexBufferFromArray<FVaCuusVertex>(
-			RHICmdList, TEXT("VaCuusVB"), EBufferUsageFlags::Static, MakeConstArrayView(Data.Vertices));
+		Geo.VB = VaCuusRHI::CreateVertexBufferFromArray<FVaCuusVertex>(RHICmdList, TEXT("VaCuusVB"), MakeArrayView(Data.Vertices));
 		// int32 elements -> stride 4 -> 32-bit index buffer, matching the
 		// memcpy'd Rml index stream.
-		Geo.IB = UE::RHIResourceUtils::CreateIndexBufferFromArray<int32>(
-			RHICmdList, TEXT("VaCuusIB"), EBufferUsageFlags::Static, MakeConstArrayView(Data.Indices));
+		Geo.IB = VaCuusRHI::CreateIndexBufferFromArray<int32>(RHICmdList, TEXT("VaCuusIB"), MakeArrayView(Data.Indices));
 		Geo.NumVertices = Data.Vertices.Num();
 		Geo.NumIndices = Data.Indices.Num();
 	}
@@ -814,10 +824,14 @@ void FVaCuusReplayRenderer::UploadNewResources(FRHICommandList& RHICmdList, cons
 			continue;
 		}
 
-		FTextureRHIRef Texture = RHICmdList.CreateTexture(VaCuusReplay::MakeUITextureDesc(Data.Size));
+		FTextureRHIRef Texture = VaCuusRHI::CreateTexture(RHICmdList, VaCuusReplay::MakeUITextureDesc(Data.Size));
 
 		const FUpdateTextureRegion2D Region(0, 0, 0, 0, uint32(Data.Size.X), uint32(Data.Size.Y));
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		RHIUpdateTexture2D(Texture->GetTexture2D(), 0, Region, uint32(Data.Size.X) * 4u, Data.RGBA.GetData()); // UE 4.27: no command-list form
+#else
 		RHICmdList.UpdateTexture2D(Texture, 0, Region, uint32(Data.Size.X) * 4u, Data.RGBA.GetData());
+#endif
 
 		Textures.Add(Pair.Key, MoveTemp(Texture));
 		NumSyncTextureUploads.fetch_add(1, std::memory_order_release);
@@ -1072,7 +1086,13 @@ void FVaCuusReplayRenderer::ReplayCommands(FRHICommandList& RHICmdList, const FV
 					: TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_One,
 						  BF_InverseSourceAlpha>::GetRHI();
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+				// UE 4.27's SetGraphicsPipelineState takes no stencil reference; set it right after.
+				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit);
+				RHICmdList.SetStencilRef(WantedRef);
+#else
 				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, WantedRef);
+#endif
 				BoundStencilRef = int64(WantedRef);
 
 				// The memos must invalidate each other: a material draw after this bind
@@ -1215,14 +1235,22 @@ void FVaCuusReplayRenderer::ReplayCommands(FRHICommandList& RHICmdList, const FV
 					// Projection; PS: texture path). 5.8 non-RDG path verified
 					// in Task 6: scratch parameters + batched set per shader.
 					{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+						SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), Parameters);
+#else
 						FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
 						SetShaderParameters(BatchedParameters, VertexShader, Parameters);
 						RHICmdList.SetBatchedShaderParameters(VertexShader.GetVertexShader(), BatchedParameters);
+#endif
 					}
 					{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+						SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), Parameters);
+#else
 						FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
 						SetShaderParameters(BatchedParameters, PixelShader, Parameters);
 						RHICmdList.SetBatchedShaderParameters(PixelShader.GetPixelShader(), BatchedParameters);
+#endif
 					}
 
 					RHICmdList.SetStreamSource(0, Geo->VB, 0);
@@ -1367,14 +1395,22 @@ void FVaCuusReplayRenderer::ReplayCommands(FRHICommandList& RHICmdList, const FV
 					VSParameters.bUseTexture = 0;
 
 					{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+						SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSParameters);
+#else
 						FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
 						SetShaderParameters(BatchedParameters, VertexShader, VSParameters);
 						RHICmdList.SetBatchedShaderParameters(VertexShader.GetVertexShader(), BatchedParameters);
+#endif
 					}
 					{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+						SetShaderParameters(RHICmdList, GradientShader, GradientShader.GetPixelShader(), PSParameters);
+#else
 						FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
 						SetShaderParameters(BatchedParameters, GradientShader, PSParameters);
 						RHICmdList.SetBatchedShaderParameters(GradientShader.GetPixelShader(), BatchedParameters);
+#endif
 					}
 
 					RHICmdList.SetStreamSource(0, Geo->VB, 0);
@@ -1528,14 +1564,22 @@ void FVaCuusReplayRenderer::ReplayCommands(FRHICommandList& RHICmdList, const FV
 					Parameters.bUseTexture = 0;
 
 					{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+						SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), Parameters);
+#else
 						FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
 						SetShaderParameters(BatchedParameters, VertexShader, Parameters);
 						RHICmdList.SetBatchedShaderParameters(VertexShader.GetVertexShader(), BatchedParameters);
+#endif
 					}
 					{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+						SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), Parameters);
+#else
 						FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
 						SetShaderParameters(BatchedParameters, PixelShader, Parameters);
 						RHICmdList.SetBatchedShaderParameters(PixelShader.GetPixelShader(), BatchedParameters);
+#endif
 					}
 
 					RHICmdList.SetStreamSource(0, Geo->VB, 0);
