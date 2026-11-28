@@ -148,6 +148,89 @@ private:
 	FMaterialRelevance MaterialRelevance;
 };
 
+#if WITH_EDITOR
+/**
+ * The editor-world stand-in for the plane (bShowEditorOutline): the same X = 0 rectangle the
+ * plane proxy spans -- DrawSize world units offset by the pivot -- drawn as a frame, plus a
+ * small cross on the pivot. Editor worlds create no view, so without it a panel authored in
+ * a level or a Blueprint shows nothing where it stands.
+ */
+class FVaCuusWorldOutlineProxy final : public FPrimitiveSceneProxy
+{
+public:
+	SIZE_T GetTypeHash() const override
+	{
+		static size_t UniquePointer;
+		return reinterpret_cast<size_t>(&UniquePointer);
+	}
+
+	explicit FVaCuusWorldOutlineProxy(const UVaCuusWorldComponent* InComponent)
+		: FPrimitiveSceneProxy(InComponent)
+		, DrawSize(InComponent->GetCurrentDrawSize())
+		, Pivot(InComponent->Pivot)
+		, Color(InComponent->EditorOutlineColor)
+	{
+		bWillEverBeLit = false;
+	}
+
+	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily,
+		uint32 VisibilityMap, FMeshElementCollector& Collector) const override
+	{
+		// The plane proxy's corners: Y from -width * (1 - pivot.x) to width * pivot.x, Z from
+		// -height * (1 - pivot.y) to height * pivot.y.
+		const float Left = DrawSize.X * static_cast<float>(Pivot.X);
+		const float Right = -DrawSize.X * (1.0f - static_cast<float>(Pivot.X));
+		const float Top = DrawSize.Y * static_cast<float>(Pivot.Y);
+		const float Bottom = -DrawSize.Y * (1.0f - static_cast<float>(Pivot.Y));
+		const FMatrix& LocalToWorld = GetLocalToWorld();
+		const FVector Corners[4] = {
+			LocalToWorld.TransformPosition(FVector(0.f, Left, Top)),
+			LocalToWorld.TransformPosition(FVector(0.f, Left, Bottom)),
+			LocalToWorld.TransformPosition(FVector(0.f, Right, Bottom)),
+			LocalToWorld.TransformPosition(FVector(0.f, Right, Top)),
+		};
+		const float Cross = 0.04f * FMath::Min(DrawSize.X, DrawSize.Y);
+		const FVector PivotPoint = LocalToWorld.GetOrigin();
+		const FVector CrossY = LocalToWorld.TransformVector(FVector(0.f, Cross, 0.f));
+		const FVector CrossZ = LocalToWorld.TransformVector(FVector(0.f, 0.f, Cross));
+		const FLinearColor LineColor = GetSelectionColor(FLinearColor(Color), IsSelected(), IsHovered(), false);
+
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+		{
+			if ((VisibilityMap & (1 << ViewIndex)) == 0)
+			{
+				continue;
+			}
+			FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
+			for (int32 Corner = 0; Corner < 4; ++Corner)
+			{
+				PDI->DrawLine(Corners[Corner], Corners[(Corner + 1) % 4], LineColor, SDPG_World, 2.f, 0.f, true);
+			}
+			PDI->DrawLine(PivotPoint - CrossY, PivotPoint + CrossY, LineColor, SDPG_World, 1.f, 0.f, true);
+			PDI->DrawLine(PivotPoint - CrossZ, PivotPoint + CrossZ, LineColor, SDPG_World, 1.f, 0.f, true);
+		}
+	}
+
+	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
+	{
+		// FBoxSceneProxy's relevance: lines through the PDI, composited like other editor helpers.
+		FPrimitiveViewRelevance Result;
+		Result.bDrawRelevance = IsShown(View);
+		Result.bDynamicRelevance = true;
+		Result.bShadowRelevance = false;
+		Result.bEditorPrimitiveRelevance = UseEditorCompositing(View);
+		return Result;
+	}
+
+	virtual uint32 GetMemoryFootprint() const override { return sizeof(*this) + GetAllocatedSize(); }
+
+private:
+	FIntPoint DrawSize;
+	FVector2D Pivot;
+	FColor Color;
+};
+#endif
+
 UVaCuusWorldComponent::UVaCuusWorldComponent()
 {
 	// NEVER TICKS -- see the class comment: the sink is arrival-driven and the
@@ -331,6 +414,15 @@ void UVaCuusWorldComponent::SetDrawSize(FIntPoint NewDrawSize)
 	}
 
 	DrawSize = NewDrawSize;
+	const UWorld* World = GetWorld();
+	if (CurrentDrawSize != NewDrawSize && IsRegistered() && World && !World->IsGameWorld())
+	{
+		// An editor world has no view to resize, only the bounds and the editor frame.
+		CurrentDrawSize = NewDrawSize;
+		UpdateBounds();
+		MarkRenderStateDirty();
+		return;
+	}
 	if (CurrentDrawSize == NewDrawSize || View == nullptr)
 	{
 		// Not registered into a game world yet (or no change): OnRegister applies it.
@@ -408,10 +500,20 @@ void UVaCuusWorldComponent::Close()
 
 FPrimitiveSceneProxy* UVaCuusWorldComponent::CreateSceneProxy()
 {
-	// No MID means no game-world view (editor preview, refused size, no subsystem):
-	// nothing to draw with. Editor visualization of an unregistered panel is not a
-	// v1 concern -- the component is expected to be spawned, not level-authored.
-	if (MaterialInstance == nullptr || CurrentDrawSize.X <= 0 || CurrentDrawSize.Y <= 0)
+	if (CurrentDrawSize.X <= 0 || CurrentDrawSize.Y <= 0)
+	{
+		return nullptr;
+	}
+#if WITH_EDITOR
+	// An editor world has no view (OnRegister): the frame shows where the panel stands and how big it is.
+	const UWorld* World = GetWorld();
+	if (World && !World->IsGameWorld())
+	{
+		return bShowEditorOutline ? new FVaCuusWorldOutlineProxy(this) : nullptr;
+	}
+#endif
+	// No MID means no game-world view (refused size, no subsystem): nothing to draw with.
+	if (MaterialInstance == nullptr)
 	{
 		return nullptr;
 	}

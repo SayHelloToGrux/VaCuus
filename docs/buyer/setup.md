@@ -170,6 +170,9 @@ Make `Content/DevUI/MyHud/myhud.rml` + `.rcss` in your project, link
   (`bAutoLoadDocument` loads it when the widget is built).
 - **`UVaCuusWorldComponent`** — "VaCuus World Panel", `VaCuusWorldComponent.h`. A `DrawSize`
   pixel panel on a quad in the world; same `Document` / `bAutoLoadDocument` properties.
+  Documents load in game worlds only (PIE, Simulate, a packaged game). In the level editor
+  and the Blueprint viewport the panel draws a frame of its `DrawSize` and `Pivot` instead,
+  so you can place and size it; `bShowEditorOutline` turns the frame off.
 
 Either way you get a `UVaCuusView*` from `GetView()`, and that is what you feed and drive:
 `LoadDocument`, `Close`, the data-model bindings, the input and status surface. **Bind data

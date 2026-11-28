@@ -123,7 +123,25 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VaCuus")
 	bool bGenerateMips = true;
 
-	/** Re-sizes the view, render target, quad and collision. Degenerate sizes are refused with an Error. */
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Editor worlds load no document (a view needs a game world, see OnRegister), so a panel
+	 * placed in a level or a Blueprint would be invisible where it stands. With this on, an
+	 * editor world draws a frame of the panel's current size and pivot instead, with a small
+	 * cross on the pivot, to place and size it by. Game worlds never draw it.
+	 */
+	UPROPERTY(EditAnywhere, Category = "VaCuus")
+	bool bShowEditorOutline = true;
+
+	/** Colour of the editor frame (bShowEditorOutline); the engine's selection tint applies while selected. */
+	UPROPERTY(EditAnywhere, Category = "VaCuus", meta = (EditCondition = "bShowEditorOutline"))
+	FColor EditorOutlineColor = FColor(255, 170, 40);
+#endif
+
+	/**
+	 * Re-sizes the view, render target, quad and collision; in an editor world, the editor frame
+	 * (bShowEditorOutline). Degenerate sizes are refused with an Error.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "VaCuus")
 	void SetDrawSize(FIntPoint NewDrawSize);
 
