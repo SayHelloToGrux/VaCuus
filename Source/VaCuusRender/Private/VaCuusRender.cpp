@@ -12,6 +12,7 @@
 #include "VaCuusTextureRegistry.h"
 #include "VaCuusMaterialDraw.h"
 #include "VaCuusRecordingRenderInterface.h"
+#include "VaCuusRenderCommand.h"
 #include "VaCuusReplayRenderer.h"
 #include "VaCuusStats.h"
 #include "VaCuusRmlDocumentHost.h"
@@ -3356,6 +3357,11 @@ public:
 		FVaCuusStyleRegistry::InstallRenderHooks(
 			&VaCuusMaterialDraw::PreWarmProxy_RenderThread,
 			[](const FString& Key) { return VaCuusBuiltinShaders::FindMode(Key) != INDEX_NONE; });
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		// Before the engine starts the render thread, so its first PostRenderingThreadCreated is seen
+		VaCuusWorkerRenderCommands::Startup();
+#endif
 	}
 
 	virtual void ShutdownModule() override
@@ -3378,6 +3384,11 @@ public:
 		VaCuusDemoTickers::RemoveBeginFrameHooks();
 		VaCuusWorldDemo::ShutdownWorldDemo();
 		VaCuusUMGDemo::Shutdown();
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		// After VaCuus stopped the UI thread: its last commands (the views' releases) may still wait for a render thread
+		VaCuusWorkerRenderCommands::Shutdown();
+#endif
 	}
 	//~ End IModuleInterface
 };
