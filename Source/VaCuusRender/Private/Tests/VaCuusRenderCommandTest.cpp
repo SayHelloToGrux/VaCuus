@@ -30,17 +30,18 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusRenderCommandFromWorkerTest, "VaCuus.Ren
 
 bool FVaCuusRenderCommandFromWorkerTest::RunTest(const FString& Parameters)
 {
-	if (!GIsThreadedRendering || !GRenderingThread)
+	if (!GIsThreadedRendering)
 	{
 		AddInfo(TEXT("No rendering thread in this run; render commands run on the game thread and there is nothing to suspend"));
 		return true;
 	}
 	FlushRenderingCommands();
-	const uint32 RenderThreadId = GRenderingThread->GetThreadID();
 
 	struct FRan
 	{
 		std::atomic<uint32> Thread{0};
+		/** IsInActualRenderingThread(), which a suspension does not fool, unlike IsInRenderingThread() */
+		std::atomic<bool> bOnRenderThread{false};
 		std::atomic<bool> bRanWhileSuspended{false};
 	};
 	const TSharedRef<FRan, ESPMode::ThreadSafe> Helper = MakeShared<FRan, ESPMode::ThreadSafe>();
@@ -58,6 +59,7 @@ bool FVaCuusRenderCommandFromWorkerTest::RunTest(const FString& Parameters)
 			VACUUS_ENQUEUE_RENDER_COMMAND_FROM_WORKER(VaCuusTestHelperFromWorker)([Helper](FRHICommandListImmediate&)
 			{
 				Helper->Thread = FPlatformTLS::GetCurrentThreadId();
+				Helper->bOnRenderThread = IsInActualRenderingThread();
 				Helper->bRanWhileSuspended = GIsRenderingThreadSuspended.Load() != 0;
 			});
 			return FPlatformTLS::GetCurrentThreadId();
@@ -67,7 +69,7 @@ bool FVaCuusRenderCommandFromWorkerTest::RunTest(const FString& Parameters)
 	}
 	FlushRenderingCommands();
 
-	TestEqual(TEXT("The helper's command ran on the render thread"), int64(Helper->Thread.load()), int64(RenderThreadId));
+	TestTrue(TEXT("The helper's command ran on the render thread"), Helper->bOnRenderThread.load());
 	TestFalse(TEXT("The helper's command ran after the suspension ended"), Helper->bRanWhileSuspended.load());
 	TestTrue(TEXT("The helper's command did not run on the queuing thread"), Helper->Thread.load() != WorkerThread);
 	// The engine behaviour the helper exists for; if a later engine queues this too, the helper is merely redundant
