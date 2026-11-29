@@ -6,6 +6,7 @@
 #include "VaCuusFrameSink.h"
 #include "VaCuusInteractiveSnapshot.h"
 #include "VaCuusRecordingRenderInterface.h"
+#include "VaCuusRenderCommand.h"
 #include "VaCuusScriptHost.h"
 #include "VaCuusStats.h"
 #include "VaCuusUIThread.h"
@@ -127,8 +128,9 @@ void FVaCuusRmlDocumentHost::Shutdown()
 	{
 		// Render-side teardown from THIS thread, so it is ordered after our own last
 		// publish (same-thread enqueues keep their order); the sink ref rides
-		// along in the lambda and dies with it, after the release has run.
-		ENQUEUE_RENDER_COMMAND(VaCuusReleaseView)(
+		// along in the lambda and dies with it, after the release has run. Never inline
+		// on this thread, even while the render thread is suspended (VaCuusRenderCommand.h).
+		VACUUS_ENQUEUE_RENDER_COMMAND_FROM_WORKER(VaCuusReleaseView)(
 			[LocalSink = MoveTemp(Sink)](FRHICommandListImmediate&)
 			{
 				LocalSink->ReleaseResources_RenderThread();
@@ -716,11 +718,11 @@ void FVaCuusRmlDocumentHost::RecordAndPublishFrame()
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 		Buffer->AppTime = FVaCuusUIThread::GetAppTime_UIThread();
 #endif
-		// Straight from the UI thread to the render thread: FRenderThreadCommandPipe
-		// has no game-thread requirement, and the sink is a thread-safe shared ptr
-		// captured by value, so it outlives the enqueue no matter what the game thread
-		// is doing with its own reference.
-		ENQUEUE_RENDER_COMMAND(VaCuusPublishUIFrame)(
+		// Straight from the UI thread to the render thread's queue, never inline on this
+		// thread (VaCuusRenderCommand.h); the sink is a thread-safe shared ptr captured by
+		// value, so it outlives the enqueue no matter what the game thread is doing with
+		// its own reference.
+		VACUUS_ENQUEUE_RENDER_COMMAND_FROM_WORKER(VaCuusPublishUIFrame)(
 			[LocalSink = Sink, Buf = MoveTemp(Buffer)](FRHICommandListImmediate& RHICmdList) mutable
 			{
 				LocalSink->SetPendingBuffer_RenderThread(RHICmdList, MoveTemp(Buf));
