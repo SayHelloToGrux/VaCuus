@@ -1,6 +1,6 @@
 # VaCuus on UE 4.27
 
-This branch builds VaCuus against UE 4.27 as well as UE 5.6-5.8. The UE5 build is meant to see the
+This branch builds VaCuus 2.4.1 against UE 4.27 as well as the UE5 versions upstream supports (5.6-5.9). The UE5 build is meant to see the
 upstream code unchanged: every 4.27 difference is behind `UE_VERSION_OLDER_THAN(5, 0, 0)` (C++), behind
 `#if UE_5_0_OR_LATER` (Build.cs), or written in a form both engines accept (listed under "API differences").
 
@@ -65,12 +65,95 @@ UE 4.27 and on an Oculus 4.27 fork.
   render targets and icon are created at run time (`VaCuusRender.cpp`), not loaded from assets. Generate the catalog documents and art with
   `Tools/gen_catalog_art.py` before running the catalog commands.
 
+## What 2.4.1 adds on 4.27
+
+The branch was merged from upstream 1.5.0 to 2.4.1 (2026-12-20). Every change below builds and runs on
+4.27 unless its line says otherwise. Since 2.4.0 upstream is MIT-licensed; `COMMERCIAL.md` grants MIT for
+the earlier releases too.
+
+Core (`VaCuus`, `VaCuusRml`, vendored RmlUi patches #25-#37):
+- Layout boundaries (`layout-boundary: on`), CSS grid with `calc()`, and the fix for a press whose release
+  the game consumed. These are RmlUi patches; no 4.27 change.
+- The UI thread is joined at `FCoreDelegates::OnPreExit`, before UObjects are purged. 4.27 Android skips
+  `AppPreExit`, so there it is also joined at `OnEnginePreExit`, after the game engine has cleaned up its
+  worlds and before the render thread stops.
+- Click and bounds rects follow transforms (`scale()` canvases), `vacuusback` reaches the focused element
+  before NavigateBack, the input device (keyboard, gamepad, touch) is tracked for JS prompts, `Resize`
+  carries safe-area insets, and model values are applied before a document load.
+- The idle gate (`vacuus.StaticSleep`), the per-panel update budget and the test clock.
+- Accessibility: the snapshot of roles and names, `AccessibleActivate`, and the Slate accessibility bridge.
+  4.27's `OnWidgetEventRaised` takes the old and new value as two arguments.
+- Non-Shipping tooling: the runtime profiler (`vacuus.Profile`), the file-based agent (`-VaCuusAgent=`), and
+  the editor reload that keeps form state, focus and scroll, with a stylesheet-only hot swap.
+- `UVaCuusWorldMarkers`. 4.27's `ULocalPlayer::GetProjectionData` takes the stereo pass (`eSSP_FULL`).
+- Text shaping through HarfBuzz 2.4 and ICU 64. MSDF glyphs are not built: 4.27 ships no msdfgen, so
+  `VaCuusDistanceGlyph.cpp` compiles out through upstream's own existence check.
+- `.css` stylesheets are packed and staged like `.rcss`.
+- **`UVaCuusInputProfile` is not available.** 4.27's experimental Enhanced Input has no user settings or key
+  profiles. `WatchInputProfile` logs once and returns null. `Refresh` and `FindBinding` return false.
+  `RebindKey`, `ResetKey` and `RebindFromEvent` return `Unavailable` (`InvalidRequest` for a malformed
+  event). `ResolveActionKeys` works through `QueryKeysMappedToAction`. Because of it the core still links
+  `EnhancedInput`, so **the plugin enables the Enhanced Input plugin** (experimental on 4.27) in every
+  project that uses VaCuus. Enabling it changes nothing until a project selects its input classes.
+
+Render (`VaCuusRender`, shaders):
+- Real layer rendering for `box-shadow`, `filter: blur()` and `mask-image` (`VaCuusLayerPasses`). On 4.27
+  the stencil reference is set after the PSO and parameters are set on the command list.
+- `UVaCuusWorldComponent::SendPanelRay` for controller rays, as upstream.
+- The panel scheduler and update policy, as upstream. In stereo it finds no cameras, so every visible
+  panel of a VR game updates at the near rate.
+- World panels after tonemap. 4.27's `SubscribeToPostProcessingPass` has no view argument and its
+  callbacks must fill the override output: the callback copies the scene colour there with
+  `AddDrawTexturePass` and then draws the panels. The panel shader reads 4.27's view rect
+  (`VACUUS_LEGACY_VIEW_RECT`); the pass is SM5-only. As upstream, the route is not used in stereo or on
+  ES3.1, so VR and Quest keep the material quad. `FPostProcessMaterialInputs` and `ScreenPass.h` are
+  private to the 4.27 Renderer: `VaCuusRender` adds `Renderer/Private` to its include path. As in 4.27's
+  post chain, the route is also off under the mesh and global distance field visualizers. Two 4.27 limits
+  remain: every Tonemap callback gets the same inputs, so if another view extension also subscribes to
+  Tonemap, one of the two results is lost; and once any view of a family has panels, every view of it
+  copies its scene colour once when Tonemap is the last pass.
+- Per-player input on screen widgets and `UVaCuusPlayerScreen`, as upstream.
+- Scene preview, party, character and equipment components. 4.27 sets the lighting flags as fields, uses
+  `SetSkeletalMesh`, has no mesh compilation to wait for, sets `ShowFlagSettings` as a field (it applies them
+  in `OnRegister`), and clears the anim notify queue through its public fields (`FAnimNotifyQueue::Reset` is
+  not exported).
+- Feedback, loading screen, game settings and media surface. 4.27's movie player cannot report whether it
+  is initialized; the loading screen checks the engine's own condition for initializing it (Slate has a
+  renderer, not a commandlet, not a dedicated server, and no engine PreLoadScreen registered in its place).
+  A media surface that closes its own player clears `PlayOnOpen` first: 4.27 still delivers an open event
+  queued before the close, and the WebM player would resume without its file. The demo feedback cues
+  play the VR editor's button click (`/Engine/VREditor/Sounds/UI/Click_on_Button`) on 4.27, which has no
+  `1kSineTonePing`.
+- The Basecamp, Expedition and scene demos build. Their mesh descriptions use `SetNumIndices` and no
+  `bFastBuild`. Win64, Mac and Linux non-Shipping targets stage `Content/Movies/expedition-sky.webm`
+  (837 KB) for the Expedition demo, as upstream. The movie carries a silent Opus track because the 4.27
+  WebM player opens only files with both video and audio; `Tools/Expedition/sky.py` adds it.
+
+Editor: `vacuus.ExportSchema` and `vacuus.ExportWidget`. On 4.27 the UMG slots and widgets are read through
+their public fields; 4.27 has no getters for them.
+
+Companions in `Integrations/` (copy a companion into the project's `Plugins/` to use it, as upstream says):
+- `VaCuusCommonUI` builds on 4.27. 4.27's CommonUI has no Enhanced Input support, so Back keys come from the
+  data-table Back action only. Its test sets the stack's protected transition duration by reflection.
+- `VaCuusGAS` builds on 4.27. It reads active effects through `GetActiveEffects` with an empty query (the
+  container is protected) and the public `StackCount`. 4.27 timers have no `bMaxOncePerFrame`: after a hitch
+  a looping timer fires once per elapsed period, and the binding skips the repeats of a frame.
+- **`VaCuusMVVM` is not available**: `ModelViewViewModel`, `FieldNotification` and StructUtils do not exist
+  in 4.27.
+
+Not part of the 4.27 build: the UE5 tool projects under `Tools/` (Benchmark, ReaderProbe) and the Wasm
+target. `Tools/Preview` and `Web/` do not depend on the engine.
+`Wasm` is listed in `SupportedTargetPlatforms`, as upstream; UBT 4.27 prints "Unknown platform Wasm" for
+it and builds normally.
+
 ## What is not built on 4.27
 
 - **Legacy screen drawing on GLES or a multiview texture array** is guarded. The custom
   drawer requires a single 2D layer and does not apply the GLES vertical-axis convention.
 - **`vacuus.WorldDemo.Mips`** is guarded on 4.27 because the world renderer uses a single-mip target.
 - **Automation cases** requiring parallel RHI upload or world-panel mip generation remain guarded.
+- **Enhanced Input key profiles** (`UVaCuusInputProfile`), **MSDF glyphs** and the **MVVM companion**: see
+  "What 2.4.1 adds on 4.27".
 
 ## Behaviour differences on 4.27
 
@@ -81,9 +164,14 @@ UE 4.27 and on an Oculus 4.27 fork.
 - **Virtual keyboard**: VaCuus uses the platform's native predicate by default. On 4.27,
   `vacuus.AllowVirtualKeyboard 1` also enables VaCuus's keyboard route for desktop testing.
   Reopening or switching fields creates a fresh entry and retires the old one. VaCuus
-  only shows the keyboard for the Slate user currently focused on the widget. On 4.27,
+  shows the keyboard only while the widget holds Slate focus: a widget bound to a player
+  needs that player's focus, an unbound one any user's. On 4.27,
   the native selection setter converts UTF-16 indices against the current edit value.
   Win64's generic platform text field does not display an OS keyboard.
+- **QuickJS stack budget**: 384 KiB on 4.27 Win64 instead of 256 KiB. The prebuilt MSVC 14.29
+  library's `JS_CallInternal` frame is 5,024 bytes, against 3,584 to 3,856 bytes from the compilers
+  UE5 builds QuickJS with, and the TrailConsole Preact tree exhausted 256 KiB. Android compiles
+  QuickJS from source and keeps 256 KiB.
 - **Bundle cook dependencies.** A fresh 4.27 cook commandlet reads the DevUI tree once, when
   validating a previously cooked bundle or saving the first one. It uses the same immutable
   index and bytes for every bundle in that process. The cooker compares per-package GUIDs in
@@ -131,12 +219,22 @@ UE 4.27 and on an Oculus 4.27 fork.
   published, and a static document stayed blank. This was reported by CrazySpecOps on 1.1.0, is still
   present in 1.5.0, and reproduced on 4.27 with `m1_hud.rml`.
 
+- **The virtual keyboard after focus loss.** 2.4.1 checks Slate focus only for a widget bound to a player,
+  so an unbound widget showed the keyboard again on the tick after `OnFocusLost` retracted it. An unbound
+  widget now needs any user's focus, as its IME surface does. The 1.5 port had this fix (1c0ec44); the
+  2.4.1 merge dropped it and the fork's keyboard test caught it.
+
+- **The Expedition movie's silent audio track** (see "What 2.4.1 adds on 4.27") is in the asset both
+  engines use. UE5 plays it as before.
+
 ## API differences on 4.27
 
 - `FVaCuusJsValue::Number` is C++-only, because UE 4.27 Blueprint has no `double`. Blueprint reads the value
   through `String`, which `MakeNumber` also fills on 4.x.
 - Reflected object members are raw pointers instead of `TObjectPtr` on both engines (UE5's header tool
   accepts raw pointers silently by default). Container `IsEmpty()` calls became `Num() == 0`.
+- `UVaCuusView::InputProfile` is a raw pointer for the same reason.
+- `FMath::IsNearlyEqual` comparisons in tests cast float rotations to `double`; 4.27 rotators are float.
 
 ## How the differences are expressed
 
@@ -153,7 +251,10 @@ Constraints of UBT 4.27:
 - `FileReference` lives in `Tools.DotNETCommon` (UE5: `EpicGames.Core`);
 - a module's `Internal/` folder is not on dependents' include paths (VaCuus adds it);
 - `VaCuusRender` turns `bEnforceIWYU` off, because its compiled-out files put the version header ahead of
-  their own header.
+  their own header;
+- `VaCuusRender` adds the engine's `Renderer/Private` folder to its include path for the after-tonemap pass
+  (`PostProcess/PostProcessMaterial.h`, `ScreenPass.h`);
+- the `CommonUI` and `GAS` companions set C++17 like the plugin's modules.
 
 Android on 4.27 uses NDK r21 (clang 9) and compiles `.c` files as gnu11. Clang 9 has no `deprecated-copy`
 warning group, so the vector relays also ignore `-Wunknown-warning-option` (`VaCuusRml/gen_relays.sh`).
@@ -189,22 +290,32 @@ accept instead (for example a raw object pointer instead of `TObjectPtr`).
   - `TObjectPtr`, `FTSTicker` (over `FTicker`) and `UE::Tasks` (over the task graph);
   - `TSpscQueue` / `TMpscQueue` (over `TQueue`) and `FXxHash64Builder` (a stand-in stream hash over CityHash,
     used only for the frame-change check);
-  - `EAllowShrinking`, `UE_JOIN`, `UE_SMALL_NUMBER`, `UE_PI`, `UE_SOURCE_LOCATION` and
-    `UE_INLINE_GENERATED_CPP_BY_NAME`.
+  - `EAllowShrinking`, `UE_JOIN`, `UE_SMALL_NUMBER`, `UE_PI`, `UE_DOUBLE_PI`, `UE_SOURCE_LOCATION` and
+    `UE_INLINE_GENERATED_CPP_BY_NAME`;
+  - `FQuat4f`, aliasing 4.27's `FQuat`.
 - `Source/VaCuusRender/Public/VaCuusLegacyRHICompat.h` has the replay path's RHI helpers, with one
   signature on both engines:
   - an `FRHITextureCreateDesc` builder for 4.x, plus `CreateTexture`;
   - vertex and index buffers from arrays, as distinct 4.27 types;
-  - `GetTextureDesc`, `GetSizeXY`, `CalcTexturePlatformSize` and the `VaCuusTexCreate` flag names.
+  - `GetTextureDesc`, `GetSizeXY`, `CalcTexturePlatformSize` and the `VaCuusTexCreate` flag names;
+  - `WaitForGPU` and `LockTextureReadback` for the tests' GPU readbacks.
 
   Shader parameters use 4.27's `SetShaderParameters(RHICmdList, Shader, ShaderRHI, Params)`; the stencil
   reference is set after the PSO.
 - Patches to the vendored RmlUi, all engine-agnostic:
   - `TransformPrimitive.h` suppresses MSVC C4582/C4583 around its union (4.27 makes them errors);
   - `DataModelHandle.h` and `DataVariable.h` compare pointers with `!= nullptr` (C4800);
-  - the `FontGlyph` member-count guard in `FontFaceHandleDefault.cpp` is C++20-only.
+  - the `FontGlyph` member-count guard in `FontFaceHandleDefault.cpp` is C++20-only;
+  - `ObserverPtr.h` adds `operator!=` when the compiler cannot rewrite it from `operator==` (C++17).
 
 ## Verification on 4.27
+
+- 2.4.1 merge (2026-12-20). The host editor (Win64, launcher 4.27) builds VaCuus with the
+  CommonUI and GAS companions: zero errors, zero warnings. In one hidden `-RenderOffscreen` run
+  all 412 VaCuus cases passed, upstream's new tests included; 35 passed with fixture warnings
+  (documents without a font family, deliberately missing files, the inline-mode notice). The
+  host builds for Android arm64 on UEQuest with both companions: zero errors, one third-party
+  pragma message from rlottie's miniz. Device execution on Quest was not run.
 
 - Bundle review of `ea08f39`. The Win64 editor, Win64 Development game and Quest arm64
   game built with zero errors. The 104-case Win64 run covers bundle, JS, vector, shadow,
