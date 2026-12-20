@@ -326,6 +326,10 @@ accept instead (for example a raw object pointer instead of `TObjectPtr`).
   (documents without a font family, deliberately missing files, the inline-mode notice). The
   host builds for Android arm64 on UEQuest with both companions: zero errors, one third-party
   pragma message from rlottie's miniz. Device execution on Quest was not run.
+- In HSA (Hellsplit Arena, UE 4.27), Hellsplit_ArenaEditor builds with no errors or warnings. One hidden
+  editor ran HSA's 23 Hellplacer panel tests (PIE) and then the 410 VaCuus cases HSA loads (it does not
+  enable the companions): all 433 passed. That run first exposed the two test-isolation fixes above
+  (`MissingGlyph`, the idle UI thread).
 
 - Bundle review of `ea08f39`. The Win64 editor, Win64 Development game and Quest arm64
   game built with zero errors. The 104-case Win64 run covers bundle, JS, vector, shadow,
