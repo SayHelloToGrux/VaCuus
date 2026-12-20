@@ -5,6 +5,7 @@
 #include "VaCuus.h"
 #include "VaCuusBasecampHero.h"
 #include "VaCuusDefines.h"
+#include "VaCuusEngineCompat.h"
 #include "VaCuusFeedback.h"
 #include "VaCuusGameSettings.h"
 #include "VaCuusMediaSurface.h"
@@ -140,7 +141,7 @@ void UVaCuusExpedition::Attach(UVaCuusView* View, UVaCuusPartyPreviewComponent* 
 	else Settings = nullptr;
 
 	Feedback = NewObject<UVaCuusFeedback>(this);
-	auto* Sound = LoadObject<USoundBase>(nullptr, TEXT("/Engine/EngineSounds/1kSineTonePing.1kSineTonePing"));
+	auto* Sound = LoadObject<USoundBase>(nullptr, VaCuusCompat::FeedbackToneSoundPath());
 	for (const FName CueName : { FName(TEXT("reward")), FName(TEXT("accept")), FName(TEXT("select")), FName(TEXT("boost")) })
 	{
 		auto& Cue = Feedback->Cues.Add(CueName);

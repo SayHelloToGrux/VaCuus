@@ -6,6 +6,7 @@
 #include "MediaPlayer.h"
 #include "MediaSource.h"
 #include "MediaTexture.h"
+#include "Misc/EngineVersionComparison.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VaCuusMediaSurface)
 
@@ -160,7 +161,16 @@ void UVaCuusMediaSurface::Release()
 	{
 		Player->OnMediaOpenFailed.RemoveDynamic(this, &UVaCuusMediaSurface::OpenFailed);
 		Player->OnEndReached.RemoveDynamic(this, &UVaCuusMediaSurface::EndReached);
-		if (bOwnsPlayer) Player->Close();
+		if (bOwnsPlayer)
+		{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+			// 4.27's facade still delivers an open event queued before Close (MediaPlayerFacade.cpp:1975-1982),
+			// and PlayOnOpen then resumes the closed WebM player, whose next fetch reads its released
+			// segment (WebMMediaPlayer.cpp:695, :752).
+			Player->PlayOnOpen = false;
+#endif
+			Player->Close();
+		}
 	}
 	if (Texture)
 	{

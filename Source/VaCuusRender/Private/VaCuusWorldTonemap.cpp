@@ -36,6 +36,20 @@ public:
 		SHADER_PARAMETER(FVector4f, ClipAcross)
 		SHADER_PARAMETER(FVector4f, ClipDown)
 	END_SHADER_PARAMETER_STRUCT()
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// Same platforms as the pixel shader. The define keeps MainPS, which reads View, out of this stage:
+	// 4.27 declares View only for shaders whose parameters reference it.
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& Environment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, Environment);
+		Environment.SetDefine(TEXT("VACUUS_LEGACY_VIEW_RECT"), 1);
+	}
+#endif
 };
 
 class FVaCuusPanelPS : public FGlobalShader
@@ -159,8 +173,10 @@ static bool HasTonemapPass(const FSceneView& View)
 	return Flags.PostProcessing && Flags.Tonemapper && !Flags.ShaderComplexity && !Flags.VisualizeMotionBlur &&
 		!Flags.VisualizeDistanceFieldAO && !Flags.VisualizeShadingModels &&
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-		// 4.27 has no empty-space-skipping visualization.
-		!Flags.VisualizeVolumetricCloudConservativeDensity;
+		// 4.27 has no empty-space-skipping visualization, and its post-processing branch also skips
+		// the two distance field visualizers (PostProcessing.cpp:115-128).
+		!Flags.VisualizeVolumetricCloudConservativeDensity && !Flags.VisualizeMeshDistanceFields &&
+		!Flags.VisualizeGlobalDistanceField;
 #else
 		!Flags.VisualizeVolumetricCloudConservativeDensity && !Flags.VisualizeVolumetricCloudEmptySpaceSkipping;
 #endif

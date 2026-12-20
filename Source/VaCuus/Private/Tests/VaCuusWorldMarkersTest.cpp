@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Math/PerspectiveMatrix.h"
+#include "Misc/EngineVersionComparison.h"
 #include "Misc/ScopeExit.h"
 #include "SceneView.h"
 
@@ -20,6 +21,11 @@ static FSceneViewProjectionData Camera()
 	// A second player's 800x600 region with 100-pixel letterbox bars.
 	// Use camera space directly, so +Z is forward with one unit of near clip.
 	FSceneViewProjectionData Data;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 4.27 leaves the view origin and rotation uninitialized (UE5 defaults them to zero and identity).
+	Data.ViewOrigin = FVector::ZeroVector;
+	Data.ViewRotationMatrix = FMatrix::Identity;
+#endif
 	Data.SetViewRectangle(FIntRect(800, 0, 1600, 600));
 	Data.SetConstrainedViewRectangle(FIntRect(800, 100, 1600, 500));
 	Data.ProjectionMatrix = FReversedZPerspectiveMatrix(UE_DOUBLE_PI / 4., UE_DOUBLE_PI / 4., 1., 1., 1., 1.);
@@ -95,7 +101,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusMarkersVisibilityTest, "VaCuus.Game.Mark
 bool FVaCuusMarkersVisibilityTest::RunTest(const FString& Parameters)
 {
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-	// 4.27 takes no initialization values; its game world has a physics scene and trace collision.
+	// 4.27 takes no initialization values. Its game world gets a physics scene with trace collision and no
+	// navigation, AI or physics simulation (World.cpp:1862); only audio playback stays allowed.
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true);
 #else
 	UWorld::InitializationValues Init;

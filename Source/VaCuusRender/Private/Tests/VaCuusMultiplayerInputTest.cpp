@@ -6,6 +6,7 @@
 
 #include "SVaCuusWidget.h"
 #include "VaCuus.h"
+#include "VaCuusEngineCompat.h"
 #include "VaCuusInteractiveSnapshot.h"
 #include "VaCuusPlayerScreen.h"
 #include "VaCuusUIThread.h"
@@ -358,7 +359,7 @@ bool FVaCuusMobilePlayerTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	IConsoleVariable* AllowKeyboard = IConsoleManager::Get().FindConsoleVariable(TEXT("AllowVirtualKeyboard"));
+	IConsoleVariable* AllowKeyboard = IConsoleManager::Get().FindConsoleVariable(VaCuusCompat::VirtualKeyboardOverrideName());
 	if (!TestNotNull(TEXT("Virtual keyboard simulation setting"), AllowKeyboard))
 	{
 		return false;

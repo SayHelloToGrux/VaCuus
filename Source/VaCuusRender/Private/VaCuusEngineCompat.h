@@ -84,6 +84,16 @@ inline FTexturePlatformData* GetPlatformData(UTexture2D& Texture)
 #endif
 }
 
+/** The short tone the demo feedback cues play. 4.27 ships no 1kSineTonePing; its nearest short engine sound is the VR editor's button click. */
+inline const TCHAR* FeedbackToneSoundPath()
+{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	return TEXT("/Engine/VREditor/Sounds/UI/Click_on_Button.Click_on_Button");
+#else
+	return TEXT("/Engine/EngineSounds/1kSineTonePing.1kSineTonePing");
+#endif
+}
+
 inline const TCHAR* VirtualKeyboardOverrideName()
 {
 #if UE_VERSION_OLDER_THAN(5, 0, 0)

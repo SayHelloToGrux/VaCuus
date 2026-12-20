@@ -61,6 +61,11 @@ bool FVaCuusAfterTonemapTest::RunTest(const FString& Parameters)
 	Init.SetViewRectangle(FIntRect(0, 0, 64, 32));
 #endif
 	FSceneView View(Init);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 4.27 leaves the no-AA projection unset until the renderer saves it before gathering
+	// (SceneVisibility.cpp:3160); Collect projects with it.
+	View.ViewMatrices.SaveProjectionNoAAMatrix();
+#endif
 	View.bIsGameView = true;
 	const TSharedRef<FVaCuusWorldSink, ESPMode::ThreadSafe> Sink = MakeShared<FVaCuusWorldSink, ESPMode::ThreadSafe>();
 

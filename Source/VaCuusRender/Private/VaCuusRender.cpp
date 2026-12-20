@@ -1204,7 +1204,7 @@ static void Toggle(const TCHAR* DocumentVfsPath)
 		if (AActor* Hero = VaCuusBasecamp::SpawnHero(World, View)) GState->FeaturePanels.Add(Hero);
 		GState->Feedback = TStrongObjectPtr<UVaCuusFeedback>(NewObject<UVaCuusFeedback>());
 		auto& Reward = GState->Feedback->Cues.Add(FName(TEXT("reward")));
-		Reward.Sound = LoadObject<USoundBase>(nullptr, TEXT("/Engine/EngineSounds/1kSineTonePing.1kSineTonePing"));
+		Reward.Sound = LoadObject<USoundBase>(nullptr, VaCuusCompat::FeedbackToneSoundPath());
 		Reward.Volume = 0.18f;
 		Reward.PulseStrength = 0.25f;
 		Reward.PulseSeconds = 0.12f;

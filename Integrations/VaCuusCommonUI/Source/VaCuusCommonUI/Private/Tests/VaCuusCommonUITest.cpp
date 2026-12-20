@@ -7,6 +7,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Misc/EngineVersionComparison.h"
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Containers/Ticker.h"
 #include "Input/CommonInputMode.h"
 #include "Input/UIActionBindingHandle.h"
 #else
@@ -202,6 +203,12 @@ bool FVaCuusCommonUIStackTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Popping a stock screen restores the document"), Next->IsActivated() && Stack->GetActiveWidget() == Next);
 	Stack->ClearWidgets();
 	SlateRoot.Reset();
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 4.27 CommonUI holds released screens until its next core ticker callback
+	// (CommonActivatableWidgetContainer.cpp:215-228); UE5 also drops them in ReleaseSlateResources.
+	// The engine loop ticks the core ticker once a frame, and this test's frames do not.
+	FTicker::GetCoreTicker().Tick(0.f);
+#endif
 	if (!Pump())
 	{
 		return false;

@@ -68,7 +68,7 @@ Add `VaCuusRender` to your C++ module dependencies. Include `MediaAssets` in mod
 
 ### Sample movie and packaging
 
-`Content/Movies/expedition-sky.webm` is a silent 1280 × 720 VP8 loop, 24 frames per second for eight seconds, 832,638 bytes. For the sample on Windows, Linux or macOS, enable **WebM Video Player** (`WebMMedia`) in the host project and restart Unreal. The plugin does not force a decoder. Decoder availability depends on the engine distribution and target. The demo uses its static background on other platforms or if playback is unavailable.
+`Content/Movies/expedition-sky.webm` is a 1280 × 720 VP8 loop, 24 frames per second for eight seconds, 837,664 bytes. Its Opus audio track is silent: the UE 4.27 WebM player opens only files that have both video and audio. For the sample on Windows, Linux or macOS, enable **WebM Video Player** (`WebMMedia`) in the host project and restart Unreal. The plugin does not force a decoder. Decoder availability depends on the engine distribution and target. The demo uses its static background on other platforms or if playback is unavailable.
 
 The module stages this clip as a loose NonUFS runtime dependency in non-Shipping desktop builds. For your own game, use a supported source and package it for your chosen decoder, including any external files it reads. The stock Expedition command and clip are development examples. In the source repository, `python3 Tools/Expedition/sky.py` regenerates the movie with NumPy and FFmpeg's `libvpx` encoder using the bundled Northbound panorama.
 

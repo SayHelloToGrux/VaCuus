@@ -13,6 +13,9 @@ void MainVS(uint VertexId : SV_VertexID, out float4 Position : SV_POSITION, out 
 	Position = ClipOrigin + UV.x * ClipAcross + UV.y * ClipDown;
 }
 
+#if defined(VACUUS_LEGACY_VIEW_RECT) && !PIXELSHADER
+// UE 4.27 compiles the whole file for each stage but declares View only for the pixel shader.
+#else
 Texture2D PanelTexture;
 Texture2D PanelSceneDepth;
 SamplerState PanelSampler;
@@ -46,3 +49,4 @@ float4 MainPS(float4 Position : SV_POSITION, float2 UV : TEXCOORD0) : SV_Target0
 	}
 	return UI;
 }
+#endif

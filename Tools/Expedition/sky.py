@@ -53,9 +53,13 @@ if __name__ == "__main__":
     command = [
         "ffmpeg", "-v", "error", "-y", "-loop", "1", "-framerate", str(RATE), "-i", str(BACKGROUND),
         "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{W}x{H}", "-r", str(RATE), "-i", "-",
-        "-filter_complex", f"[0]scale={W}:{H}:flags=lanczos,setsar=1[sky];[sky][1]overlay=shortest=1",
+        # A silent Opus track: UE 4.27's WebM player opens only files with both
+        # video and audio (WebMMediaPlayer.cpp:680-684).
+        "-f", "lavfi", "-t", "8", "-i", "anullsrc=r=48000:cl=mono",
+        "-filter_complex", f"[0]scale={W}:{H}:flags=lanczos,setsar=1[sky];[sky][1]overlay=shortest=1[out]",
+        "-map", "[out]", "-map", "2:a",
         "-c:v", "libvpx", "-crf", "10", "-b:v", "1400k", "-g", str(4*RATE),
-        "-pix_fmt", "yuv420p", "-threads", "4", "-an", str(OUT),
+        "-pix_fmt", "yuv420p", "-threads", "4", "-c:a", "libopus", "-b:a", "6k", str(OUT),
     ]
     with subprocess.Popen(command, stdin=subprocess.PIPE) as encoder:
         for frame in render():

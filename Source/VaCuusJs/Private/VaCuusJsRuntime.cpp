@@ -11,6 +11,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/UnrealMemory.h"
+#include "Misc/EngineVersionComparison.h"
 
 static TAutoConsoleVariable<int32> CVarVaCuusJsMemoryLimitMB(
 	TEXT("vacuus.Js.MemoryLimitMB"),
@@ -106,6 +107,12 @@ void FVaCuusJsRuntime::Construct(const FParams& InParams)
 	// Expedition exhausts 256 KiB mounting its Preact tree on Wasm. Keep QuickJS's
 	// bounded default (quickjs.h:441-442) inside the UI worker's 2 MiB stack.
 	constexpr int32 StackBudget = JS_DEFAULT_STACK_SIZE;
+#elif UE_VERSION_OLDER_THAN(5, 0, 0) && PLATFORM_WINDOWS
+	// 4.27 Win64 links QuickJS built by MSVC 14.29 (v142), whose JS_CallInternal frame is
+	// 5,024 bytes; MSVC 14.38 and 14.44, which build it for UE5, make 3,856 and 3,584. 256 KiB
+	// scaled by the larger ratio, rounded up: the TrailConsole Preact tree exhausts 256 KiB
+	// there (VaCuus.Js.Preact.TrailConsole).
+	constexpr int32 StackBudget = 384 * 1024;
 #else
 	// Leave room for RmlUi and callbacks on the same thread. QuickJS checks
 	// the native stack pointer before entering another frame (quickjs.c:2305-2310).
