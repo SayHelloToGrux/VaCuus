@@ -761,9 +761,14 @@ void SVaCuusWidget::TickVirtualKeyboard()
 	// READ-ONLY FIELDS GET NO KEYBOARD, which is Slate's rule too (`!OwnerWidget->IsTextReadOnly()`
 	// guards the whole show at SlateEditableTextLayout.cpp:881). A modal keyboard over a field
 	// that will refuse every character is worse than none.
+	//
+	// SLATE FOCUS FOR AN UNBOUND WIDGET TOO: OnFocusLost retracts the keyboard, and without this
+	// check the next tick would show it again while another widget owns the keys. An unbound
+	// widget accepts any user, so any user's focus counts, as for the IME surface above.
 	const bool bWantKeyboard = bVirtualKeyboardIsTheInputMethod && ViewPtr != nullptr &&
 		Snapshot.bTextInputFocused && Snapshot.TextField.Generation != 0 && !Snapshot.TextField.bReadOnly &&
-		(InputPlayer.IsExplicitlyNull() || (InputUserIndex != INDEX_NONE && HasUserFocus(InputUserIndex).IsSet()));
+		(InputPlayer.IsExplicitlyNull() ? HasAnyUserFocus().IsSet() :
+			(InputUserIndex != INDEX_NONE && HasUserFocus(InputUserIndex).IsSet()));
 
 	if (!bWantKeyboard)
 	{
