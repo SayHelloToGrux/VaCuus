@@ -2,6 +2,8 @@
 
 #include "VaCuusGameSettings.h"
 
+#include "Misc/EngineVersionComparison.h"
+
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/GameUserSettings.h"
@@ -74,7 +76,11 @@ bool UVaCuusGameSettings::InitializeSettings(UGameUserSettings* Settings, bool b
 			Committed.Volume = FMath::Clamp(Volume, 0.f, 1.f);
 	}
 	Active = Committed;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	BoundClass = VolumeClass ? VolumeClass : GetDefault<UAudioSettings>()->GetDefaultSoundClass();
+#else
 	BoundClass = VolumeClass ? VolumeClass.Get() : GetDefault<UAudioSettings>()->GetDefaultSoundClass();
+#endif
 	UpdateVolume(Active.Volume);
 	return true;
 }

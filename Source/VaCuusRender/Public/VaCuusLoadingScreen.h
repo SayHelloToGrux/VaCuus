@@ -4,6 +4,7 @@
 
 #include "Containers/Ticker.h"
 #include "Subsystems/GameInstanceSubsystem.h"
+#include "VaCuusLegacyEngineCompat.h" // FTSTicker
 #include "VaCuusLoadingScreen.generated.h"
 
 class SWidget;
@@ -108,7 +109,7 @@ private:
 	void OnDocumentLoaded(UVaCuusView* View, bool bSuccess);
 
 	UPROPERTY(Transient)
-	TObjectPtr<UVaCuusWidget> Widget;
+	UVaCuusWidget* Widget = nullptr;
 
 	UPROPERTY(Transient)
 	FVaCuusLoadingState State;

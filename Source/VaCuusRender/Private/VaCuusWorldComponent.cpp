@@ -59,7 +59,7 @@ public:
 		return reinterpret_cast<size_t>(&UniquePointer);
 	}
 
-	FVaCuusWorldSceneProxy(UVaCuusWorldComponent* InComponent, const TSharedPtr<FVaCuusWorldTonemap>& Extension)
+	FVaCuusWorldSceneProxy(UVaCuusWorldComponent* InComponent, const TSharedPtr<FVaCuusWorldTonemap, ESPMode::ThreadSafe>& Extension)
 		: FPrimitiveSceneProxy(InComponent)
 		, DrawSize(InComponent->GetCurrentDrawSize())
 		, Pivot(InComponent->Pivot)
@@ -158,8 +158,8 @@ private:
 	FVector2D Pivot;
 	UMaterialInstanceDynamic* MaterialInstance;
 	FMaterialRelevance MaterialRelevance;
-	TSharedPtr<FVaCuusWorldTonemap> TonemapExtension;
-	TSharedPtr<FVaCuusWorldSink> Sink;
+	TSharedPtr<FVaCuusWorldTonemap, ESPMode::ThreadSafe> TonemapExtension;
+	TSharedPtr<FVaCuusWorldSink, ESPMode::ThreadSafe> Sink;
 	bool bTwoSided;
 };
 
@@ -400,7 +400,7 @@ void UVaCuusWorldComponent::CreateView()
 	// DrawSize UP FRONT, unlike the UMG widget's deliberate zero (its size is a layout
 	// fact it does not have yet, VaCuusUMGWidget.cpp:69-76); ours is a property. The
 	// context is laid out at the real size before the first recorded frame.
-	auto Budget = MakeShared<FVaCuusPanelBudget>(GetUniqueID());
+	auto Budget = MakeShared<FVaCuusPanelBudget, ESPMode::ThreadSafe>(GetUniqueID());
 	UVaCuusView* NewView = Subsystem->CreateView(MakeUnique<FVaCuusRmlDocumentHost>(NewSink, Budget), CurrentDrawSize);
 	if (!NewView)
 	{

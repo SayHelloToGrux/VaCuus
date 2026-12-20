@@ -80,10 +80,10 @@ private:
 	void EndReached();
 
 	UPROPERTY(Transient)
-	TObjectPtr<UMediaPlayer> Player;
+	UMediaPlayer* Player = nullptr;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UMediaTexture> Texture;
+	UMediaTexture* Texture = nullptr;
 
 	EVaCuusMediaState State = EVaCuusMediaState::Closed;
 	FString Key;

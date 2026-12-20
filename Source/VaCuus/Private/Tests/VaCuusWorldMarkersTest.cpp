@@ -84,7 +84,7 @@ bool FVaCuusMarkersProjectionTest::RunTest(const FString& Parameters)
 
 	Targets.AddDefaulted_GetRef().Id = TEXT("front");
 	TestFalse(TEXT("Duplicate identities fail the frame"), Project());
-	TestTrue(TEXT("Rejected frames clear stale data"), Frame.Markers.IsEmpty() && Frame.Width == 0);
+	TestTrue(TEXT("Rejected frames clear stale data"), Frame.Markers.Num() == 0 && Frame.Width == 0);
 	TestFalse(TEXT("Missing local viewport fails closed"), UVaCuusWorldMarkers::ProjectWorldMarkers(nullptr, Targets, Options, Frame));
 	return true;
 }
@@ -94,9 +94,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusMarkersVisibilityTest, "VaCuus.Game.Mark
 
 bool FVaCuusMarkersVisibilityTest::RunTest(const FString& Parameters)
 {
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 4.27 takes no initialization values; its game world has a physics scene and trace collision.
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true);
+#else
 	UWorld::InitializationValues Init;
 	Init.AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Init);
+#endif
 	if (!TestNotNull(TEXT("World"), World)) return false;
 	ON_SCOPE_EXIT { World->DestroyWorld(false); };
 	APlayerController* First = World->SpawnActor<APlayerController>();

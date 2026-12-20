@@ -28,9 +28,16 @@ static void ConfigureSubject(UMeshComponent* Component)
 	Component->SetGenerateOverlapEvents(false);
 	Component->SetCanEverAffectNavigation(false);
 	Component->SetCastShadow(false);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 4.27 has no setters for these; the component is not registered yet, so the fields suffice.
+	Component->bAffectDistanceFieldLighting = false;
+	Component->bAffectDynamicIndirectLighting = false;
+	Component->bVisibleInRayTracing = false;
+#else
 	Component->SetAffectDistanceFieldLighting(false);
 	Component->SetAffectDynamicIndirectLighting(false);
 	Component->SetVisibleInRayTracing(false);
+#endif
 	Component->SetVisibleInSceneCaptureOnly(true);
 }
 }
@@ -77,7 +84,11 @@ bool UVaCuusScenePreviewComponent::SetPreviewCharacter(USkeletalMesh* Mesh, UAni
 		CharacterComponent->bSuppressNotifyEventDispatch = true;
 #endif
 		CharacterComponent->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		CharacterComponent->SetSkeletalMesh(Mesh);
+#else
 		CharacterComponent->SetSkeletalMeshAsset(Mesh);
+#endif
 		CharacterComponent->RegisterComponent();
 		// The capture samples an explicit pose. This avoids a second animation clock
 		// and keeps an offscreen portrait from running animation work every game tick.
@@ -151,7 +162,18 @@ void UVaCuusScenePreviewComponent::SampleAnimation(float Seconds)
 		CharacterComponent->SetPosition(AnimationTime, false);
 	}
 	CharacterComponent->TickAnimation(0.f, false);
-#if UE_VERSION_OLDER_THAN(5, 8, 0)
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 4.27 has no ClearQueuedAnimEvents. Its notify queue is public: discard the notifies the
+	// zero-delta tick may have queued before RefreshBoneTransforms dispatches them.
+	// FAnimNotifyQueue::Reset is not exported, so do what it does (AnimNotifyQueue.cpp:91-96).
+	if (UAnimInstance* Instance = CharacterComponent->GetAnimInstance())
+	{
+		FAnimNotifyQueue& Queue = Instance->NotifyQueue;
+		Queue.AnimNotifies.Reset();
+		Queue.UnfilteredMontageAnimNotifies.Reset();
+		Queue.PredictedLODLevel = CharacterComponent->GetPredictedLODLevel();
+	}
+#elif UE_VERSION_OLDER_THAN(5, 8, 0)
 	// In 5.6 and 5.7 a zero delta forces immediate evaluation. Discard its
 	// events before RefreshBoneTransforms dispatches them (5.6 AnimInstance.cpp:810,856).
 	if (UAnimInstance* Instance = CharacterComponent->GetAnimInstance())
@@ -185,7 +207,7 @@ UStaticMeshComponent* UVaCuusScenePreviewComponent::GetPreviewEquipment(FName Sl
 bool UVaCuusScenePreviewComponent::SetPreviewEquipment(FName Slot, UStaticMesh* Mesh, FName Socket, const FTransform& Offset)
 {
 	check(IsInGameThread());
-	UMeshComponent* Subject = CharacterComponent ? static_cast<UMeshComponent*>(CharacterComponent.Get()) : ItemComponent.Get();
+	UMeshComponent* Subject = CharacterComponent ? static_cast<UMeshComponent*>(CharacterComponent) : static_cast<UMeshComponent*>(ItemComponent);
 	if (!Camera || !Subject || Slot.IsNone() || (Mesh && (!IsValid(Mesh) || !Offset.IsValid() ||
 		(!Socket.IsNone() && !Subject->DoesSocketExist(Socket)))))
 	{

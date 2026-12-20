@@ -18,6 +18,7 @@
 #include "GameFramework/Actor.h"
 #include "HAL/PlatformProcess.h"
 #include "InputCoreTypes.h"
+#include "Misc/ScopeExit.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS

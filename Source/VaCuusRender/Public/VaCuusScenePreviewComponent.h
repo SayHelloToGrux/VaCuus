@@ -38,17 +38,17 @@ public:
 	FIntPoint Resolution = FIntPoint(512, 512);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VaCuus|Preview")
-	TObjectPtr<UStaticMesh> Item;
+	UStaticMesh* Item = nullptr;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VaCuus|Preview")
 	FRotator ItemRotation = FRotator::ZeroRotator;
 
 	/** Initial character. Takes precedence over Item on startup. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VaCuus|Character")
-	TObjectPtr<USkeletalMesh> CharacterMesh;
+	USkeletalMesh* CharacterMesh = nullptr;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VaCuus|Character")
-	TObjectPtr<UAnimSequence> CharacterAnimation;
+	UAnimSequence* CharacterAnimation = nullptr;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VaCuus|Character")
 	bool bLoopAnimation = true;
@@ -165,7 +165,7 @@ public:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
 
 protected:
-	virtual bool HasPreviewSubjects() const { return Item || CharacterMesh || !Equipment.IsEmpty(); }
+	virtual bool HasPreviewSubjects() const { return Item || CharacterMesh || Equipment.Num() > 0; }
 
 	/** Runs at capture cadence after the visibility check. Return true after changing an articulated subject. */
 	virtual bool AdvancePreviewPose(float Seconds) { return false; }
@@ -199,19 +199,19 @@ private:
 	bool UpdateEffects();
 
 	UPROPERTY(Transient)
-	TObjectPtr<UTextureRenderTarget2D> Target;
+	UTextureRenderTarget2D* Target = nullptr;
 
 	UPROPERTY(Transient)
-	TObjectPtr<USceneCaptureComponent2D> Camera;
+	USceneCaptureComponent2D* Camera = nullptr;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UStaticMeshComponent> ItemComponent;
+	UStaticMeshComponent* ItemComponent = nullptr;
 
 	UPROPERTY(Transient)
-	TObjectPtr<USkeletalMeshComponent> CharacterComponent;
+	USkeletalMeshComponent* CharacterComponent = nullptr;
 
 	UPROPERTY(Transient)
-	TMap<FName, TObjectPtr<UStaticMeshComponent>> Equipment;
+	TMap<FName, UStaticMeshComponent*> Equipment;
 
 	float AnimationTime = 0.f;
 	bool bAnimationPaused = false;

@@ -71,7 +71,7 @@ void FRecorder::RecordState(uint32 View, const FVaCuusBoundModel& Model)
 		}
 		if (**Before != *Entry.Value) Changes->SetField(Entry.Key, Entry.Value);
 	}
-	if (Changes->Values.IsEmpty()) return;
+	if (Changes->Values.Num() == 0) return;
 	auto Patch = MakeShared<FJsonObject>();
 	Patch->SetStringField(TEXT("name"), Name);
 	Patch->SetObjectField(TEXT("values"), Changes);
@@ -269,7 +269,7 @@ static FString Perform(const FJsonObject& Action, FObject Out, Rml::Context& Con
 }
 }
 
-void FVaCuusUIThread::EnqueueAgent(uint32 ViewId, TSharedRef<FVaCuusAgentQuery> Query)
+void FVaCuusUIThread::EnqueueAgent(uint32 ViewId, TSharedRef<FVaCuusAgentQuery, ESPMode::ThreadSafe> Query)
 {
 	check(IsInGameThread());
 	FVaCuusUICommand Command;
@@ -415,7 +415,7 @@ namespace VaCuusAgent
 {
 static FTSTicker::FDelegateHandle Handle;
 static FString Directory, PendingId, Screenshot;
-static TSharedPtr<FVaCuusAgentQuery> Pending;
+static TSharedPtr<FVaCuusAgentQuery, ESPMode::ThreadSafe> Pending;
 static double Deadline;
 
 static void Reply(const FString& Payload)
@@ -475,7 +475,7 @@ static bool Poll(float)
 		{
 			uint32 ViewId = 0;
 			Action->TryGetNumberField(TEXT("view"), ViewId);
-			Pending = MakeShared<FVaCuusAgentQuery>();
+			Pending = MakeShared<FVaCuusAgentQuery, ESPMode::ThreadSafe>();
 			Pending->Request = MoveTemp(Raw);
 			Thread->EnqueueAgent(ViewId, Pending.ToSharedRef());
 		}

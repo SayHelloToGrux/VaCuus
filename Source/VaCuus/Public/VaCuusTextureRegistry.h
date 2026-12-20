@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 
+#include "RHI.h" // UE 4.27: RHIResources.h needs the RHI globals declared first
 #include "RHIResources.h" // FTextureRHIRef, held by the render-thread mirror below
 
 #include "VaCuusTextureRegistry.generated.h"

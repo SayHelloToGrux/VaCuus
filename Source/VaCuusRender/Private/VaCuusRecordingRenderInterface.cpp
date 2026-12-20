@@ -1451,7 +1451,7 @@ void FVaCuusRecordingRenderInterface::PopLayer()
 		return;
 	}
 
-	if (!ensure(!OpenLayers.IsEmpty()))
+	if (!ensure(OpenLayers.Num() > 0))
 	{
 		return;
 	}
@@ -1467,7 +1467,7 @@ void FVaCuusRecordingRenderInterface::PopLayer()
 Rml::TextureHandle FVaCuusRecordingRenderInterface::SaveLayerAsTexture()
 {
 	CheckOwnerThread();
-	if (!ensure(bInFrame && !OpenLayers.IsEmpty() && OpenLayers.Last().PushIndex != INDEX_NONE))
+	if (!ensure(bInFrame && OpenLayers.Num() > 0 && OpenLayers.Last().PushIndex != INDEX_NONE))
 	{
 		return 0;
 	}
@@ -1497,7 +1497,7 @@ Rml::TextureHandle FVaCuusRecordingRenderInterface::SaveLayerAsTexture()
 Rml::CompiledFilterHandle FVaCuusRecordingRenderInterface::SaveLayerAsMaskImage()
 {
 	CheckOwnerThread();
-	if (!ensure(bInFrame && !OpenLayers.IsEmpty() && OpenLayers.Last().PushIndex != INDEX_NONE))
+	if (!ensure(bInFrame && OpenLayers.Num() > 0 && OpenLayers.Last().PushIndex != INDEX_NONE))
 	{
 		return 0;
 	}
@@ -1702,8 +1702,8 @@ bool FVaCuusRecordingRenderInterface::CanSleep() const
 {
 	// BeginFrame clears the drawn sets. Consult the previous record while they still identify
 	// material and texture draws whose pixels can change outside RmlUi.
-	return CVarVaCuusIdleGate.GetValueOnAnyThread() != 0 && !Pending && InFlightTextures.IsEmpty() &&
-		MaterialShadersDrawnThisFrame.IsEmpty() && ExternalTexturesDrawnThisFrame.IsEmpty();
+	return CVarVaCuusIdleGate.GetValueOnAnyThread() != 0 && !Pending && InFlightTextures.Num() == 0 &&
+		MaterialShadersDrawnThisFrame.Num() == 0 && ExternalTexturesDrawnThisFrame.Num() == 0;
 }
 
 TUniquePtr<FVaCuusCommandBuffer> FVaCuusRecordingRenderInterface::EndFrameAndPublish()

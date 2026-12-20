@@ -89,7 +89,7 @@ bool FVaCuusFeedbackCueTest::RunTest(const FString& Parameters)
 
 	auto NewView = [UI]()
 	{
-		return UI->CreateView(MakeUnique<FVaCuusRmlDocumentHost>(MakeShared<FVaCuusSlateElement>()), FIntPoint(320, 200));
+		return UI->CreateView(MakeUnique<FVaCuusRmlDocumentHost>(MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>()), FIntPoint(320, 200));
 	};
 	UVaCuusView* First = NewView();
 	UVaCuusView* Second = NewView();
@@ -123,7 +123,7 @@ bool FVaCuusFeedbackCueTest::RunTest(const FString& Parameters)
 	First->OnJsEvent.Broadcast(TEXT("cue"), {Item});
 	Item.Value = FVaCuusJsValue::MakeNumber(1.0);
 	First->OnJsEvent.Broadcast(TEXT("cue"), {Item});
-	TestTrue(TEXT("Unbound, malformed and unknown requests are silent"), Accepted.IsEmpty());
+	TestTrue(TEXT("Unbound, malformed and unknown requests are silent"), Accepted.Num() == 0);
 
 	if (Thread->HasScriptHost())
 	{
@@ -131,7 +131,7 @@ bool FVaCuusFeedbackCueTest::RunTest(const FString& Parameters)
 			"vacuus.emit('cue',{name:'reward'}); vacuus.emit('cue',{name:'reward'});"
 			"vacuus.emit('cue',{name:'hover'});</script></head><body/></rml>"));
 		if (!TestTrue(TEXT("Document executed"), Game.RunFrames(*Thread))) return false;
-		TestTrue(TEXT("Delivery waits for game-thread drain"), Accepted.IsEmpty());
+		TestTrue(TEXT("Delivery waits for game-thread drain"), Accepted.Num() == 0);
 		UI->Tick(0.016f);
 	}
 	else
@@ -157,7 +157,7 @@ bool FVaCuusFeedbackCueTest::RunTest(const FString& Parameters)
 	Accepted.Reset();
 	Item.Value = FVaCuusJsValue::MakeString(TEXT("reward"));
 	First->OnJsEvent.Broadcast(TEXT("cue"), {Item});
-	TestTrue(TEXT("Old view disconnected"), Accepted.IsEmpty());
+	TestTrue(TEXT("Old view disconnected"), Accepted.Num() == 0);
 	Second->OnJsEvent.Broadcast(TEXT("cue"), {Item});
 	TestEqual(TEXT("New view starts with no cooldown"), Accepted.Num(), 1);
 	TestEqual(TEXT("Haptics disabled, no additional controller effects"), Player->ActiveForceFeedbackEffects.Num(), 1);
@@ -220,7 +220,7 @@ bool FVaCuusLoadingScreenTest::RunTest(const FString& Parameters)
 	Screen->TickLoading(0.25f);
 	TestEqual(TEXT("Halfway in"), Screen->GetLoadingState().Opacity, 0.5f);
 	View->PublishModelUpdates();
-	const TSharedRef<FVaCuusElementBoundsQuery> Query = MakeShared<FVaCuusElementBoundsQuery>();
+	const TSharedRef<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe> Query = MakeShared<FVaCuusElementBoundsQuery, ESPMode::ThreadSafe>();
 	Query->ElementId = TEXT("fill");
 	View->QueryElementBounds(Query);
 	if (!TestTrue(TEXT("Progress document updated"), Game.RunFrames(*Thread))) return false;

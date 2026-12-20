@@ -72,15 +72,15 @@ bool FVaCuusPreviewParityTest::RunTest(const FString& Parameters)
 	FVaCuusUIThread* Thread = Module.GetOrStartUIThread();
 	if (!TestNotNull(TEXT("UI thread"), Thread)) return false;
 	ON_SCOPE_EXIT { Module.StopUIThread(); };
-	const auto Sink = MakeShared<FCaptureSink>();
-	const auto Status = MakeShared<FVaCuusViewStatus>();
+	const auto Sink = MakeShared<FCaptureSink, ESPMode::ThreadSafe>();
+	const auto Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	const uint32 Id = Thread->AllocateViewId();
 	Thread->EnqueueAddView(Id, MakeUnique<FVaCuusRmlDocumentHost>(Sink), Size, Status);
 	Thread->EnqueueLoadDocumentFile(Id, Path, 1);
 	for (int32 Tick = 0; Tick < Frames; ++Tick)
 	{
 		if (bExport) VaCuusTestClock::SetPreviewTick(Tick);
-		TArray<TSharedRef<FVaCuusAgentQuery>> Pending;
+		TArray<TSharedRef<FVaCuusAgentQuery, ESPMode::ThreadSafe>> Pending;
 		while (Cursor < Actions.Num())
 		{
 			const TSharedPtr<FJsonObject>* Step = nullptr;
@@ -91,7 +91,7 @@ bool FVaCuusPreviewParityTest::RunTest(const FString& Parameters)
 				return false;
 			}
 			if (Frame != Tick) break;
-			auto Action = MakeShared<FVaCuusAgentQuery>();
+			auto Action = MakeShared<FVaCuusAgentQuery, ESPMode::ThreadSafe>();
 			FJsonSerializer::Serialize(Step->ToSharedRef(), TJsonWriterFactory<>::Create(&Action->Request));
 			Thread->EnqueueAgent(Id, Action);
 			Pending.Add(Action);
@@ -121,7 +121,7 @@ bool FVaCuusPreviewParityTest::RunTest(const FString& Parameters)
 	FlushRenderingCommands();
 	if (!TestTrue(TEXT("Document loaded"), Status->LoadCompletedSerial.load() == 1 &&
 		Status->LoadResult.load() == uint8(EVaCuusLoadResult::Succeeded)) ||
-		!TestTrue(TEXT("Published frame"), !Sink->Buffers.IsEmpty())) return false;
+		!TestTrue(TEXT("Published frame"), Sink->Buffers.Num() > 0)) return false;
 
 	TArray<FColor> Pixels = Draw(*Sink, 1, Size);
 	if (!TestEqual(TEXT("GPU readback"), Pixels.Num(), Size.X * Size.Y)) return false;
@@ -141,10 +141,16 @@ bool FVaCuusPreviewParityTest::RunTest(const FString& Parameters)
 		Pixel.G = Straight(Pixel.G);
 		Pixel.B = Straight(Pixel.B);
 	}
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 4.27's CompressImageArray writes PNG.
+	TArray<uint8> Encoded;
+	FImageUtils::CompressImageArray(Size.X, Size.Y, Pixels, Encoded);
+#else
 	TArray64<uint8> Encoded;
 	FImageUtils::PNGCompressImageArray(Size.X, Size.Y, Pixels, Encoded);
+#endif
 	IFileManager::Get().MakeDirectory(*Dir, true);
-	return TestTrue(TEXT("Capture written"), !Encoded.IsEmpty() &&
+	return TestTrue(TEXT("Capture written"), Encoded.Num() > 0 &&
 		FFileHelper::SaveArrayToFile(Encoded, *(Dir / (Capture + TEXT(".png")))));
 }
 

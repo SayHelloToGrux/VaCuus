@@ -56,7 +56,7 @@ struct FWindow
 class FProfiler
 {
 public:
-	void Track(uint32 View, const TSharedPtr<FVaCuusViewStatus>& Status);
+	void Track(uint32 View, const TSharedPtr<FVaCuusViewStatus, ESPMode::ThreadSafe>& Status);
 	void Retire(uint32 View);
 	void BeginFrame();
 	void Pump(IVaCuusScriptHost& Scripts, double Now);
@@ -69,7 +69,7 @@ public:
 private:
 	friend FCallbacks* CurrentCallbacks(uint32 View);
 	bool Includes(uint32 View) const { return Mode > 0 && (Filter == 0 || Filter == View); }
-	TMap<uint32, TSharedPtr<FVaCuusViewStatus>> Statuses;
+	TMap<uint32, TSharedPtr<FVaCuusViewStatus, ESPMode::ThreadSafe>> Statuses;
 	TMap<uint32, FWindow> Windows;
 	int32 Mode = 0;
 	uint32 Filter = 0;

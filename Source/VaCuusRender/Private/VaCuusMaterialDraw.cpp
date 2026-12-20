@@ -138,6 +138,14 @@ static void CreateMaterialView(FPassState& PassState, FIntPoint RTSize, const FM
 	View->ViewUniformBuffer = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(Parameters, UniformBuffer_SingleFrame);
 	PassState.View = View;
 }
+
+TUniformBufferRef<FViewUniformShaderParameters> CreateViewUniformBuffer(FIntPoint RTSize, const FMatrix44f& Projection)
+{
+	// The same recipe as the replay pass's view, at time zero; only the uniform buffer outlives it.
+	FPassState PassState;
+	CreateMaterialView(PassState, RTSize, Projection);
+	return PassState.View->ViewUniformBuffer;
+}
 #else
 TUniformBufferRef<FViewUniformShaderParameters> CreateViewUniformBuffer(FIntPoint RTSize, const FMatrix44f& Projection)
 {

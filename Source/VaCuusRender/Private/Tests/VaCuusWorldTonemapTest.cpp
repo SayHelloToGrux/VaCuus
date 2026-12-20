@@ -7,7 +7,13 @@
 #include "VaCuusWorldTonemap.h"
 #include "VaCuusWorldSink.h"
 
+#include "Misc/EngineVersionComparison.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "PostProcess/PostProcessMaterial.h"
+#include "VaCuusLegacyRHICompat.h"
+#else
 #include "PostProcess/PostProcessMaterialInputs.h"
+#endif
 
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
@@ -36,15 +42,27 @@ bool FVaCuusAfterTonemapTest::RunTest(const FString& Parameters)
 
 	// The production view extension receives only gathered geometry. A view
 	// created before registration must keep the material until it has a hook.
-	const TSharedRef<FVaCuusWorldTonemap> Extension = FVaCuusWorldTonemap::Acquire_GameThread();
+	const TSharedRef<FVaCuusWorldTonemap, ESPMode::ThreadSafe> Extension = FVaCuusWorldTonemap::Acquire_GameThread();
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 4.27 needs explicit family times and leaves the view matrices uninitialized.
+	FSceneViewFamilyContext Family(FSceneViewFamily::ConstructionValues(nullptr, nullptr, FEngineShowFlags(ESFIM_Game))
+		.SetWorldTimes(0.f, 0.f, 0.f));
+	FSceneViewInitOptions Init;
+	Init.ViewFamily = &Family;
+	Init.SetViewRectangle(FIntRect(0, 0, 64, 32));
+	Init.ViewOrigin = FVector::ZeroVector;
+	Init.ViewRotationMatrix = FMatrix::Identity;
+	Init.ProjectionMatrix = FMatrix::Identity;
+#else
 	FSceneViewFamilyContext Family(FSceneViewFamily::ConstructionValues(nullptr, nullptr, FEngineShowFlags(ESFIM_Game))
 		.SetTime(FGameTime::GetTimeSinceAppStart()));
 	FSceneViewInitOptions Init;
 	Init.ViewFamily = &Family;
 	Init.SetViewRectangle(FIntRect(0, 0, 64, 32));
+#endif
 	FSceneView View(Init);
 	View.bIsGameView = true;
-	const TSharedRef<FVaCuusWorldSink> Sink = MakeShared<FVaCuusWorldSink>();
+	const TSharedRef<FVaCuusWorldSink, ESPMode::ThreadSafe> Sink = MakeShared<FVaCuusWorldSink, ESPMode::ThreadSafe>();
 
 	// At device Z 0.5 the panel is behind the left half of this depth image
 	// and in front of the right half. Different depth and colour extents and
@@ -72,17 +90,28 @@ bool FVaCuusAfterTonemapTest::RunTest(const FString& Parameters)
 				Family.EngineShowFlags.SetPostProcessing(true);
 				bLate = Collect();
 				FAfterPassCallbackDelegateArray Callbacks;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+				Extension->SubscribeToPostProcessingPass(ISceneViewExtension::EPostProcessingPass::Tonemap, Callbacks, true);
+#else
 				Extension->SubscribeToPostProcessingPass(ISceneViewExtension::EPostProcessingPass::Tonemap, View, Callbacks, true);
+#endif
 				bSubscribed = Callbacks.Num() == 1;
 				if (!bSubscribed)
 				{
 					return;
 				}
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+				FTextureRHIRef Panel = VaCuusRHI::CreateTexture(Cmd, FRHITextureCreateDesc::Create2D(TEXT("TestPanelUI"), FIntPoint(16, 16), PF_B8G8R8A8)
+					.SetFlags(VaCuusTexCreate::RenderTargetable | VaCuusTexCreate::ShaderResource)
+					.SetClearValue(FClearValueBinding::Transparent)
+					.SetInitialState(ERHIAccess::SRVMask));
+#else
 				FTextureRHIRef Panel = Cmd.CreateTexture(FRHITextureCreateDesc::Create2D(TEXT("TestPanelUI"), FIntPoint(16, 16), PF_B8G8R8A8)
 					.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
 					.SetClearValue(FClearValueBinding::Transparent)
 					.SetInitialState(ERHIAccess::SRVMask));
+#endif
 				Sink->SetDestination_RenderThread(Cmd, Panel);
 				FRDGBuilder Graph(Cmd);
 				const auto MakeTarget = [&Graph](FIntPoint Size, EPixelFormat Format, const TCHAR* Name)
@@ -93,7 +122,11 @@ bool FVaCuusAfterTonemapTest::RunTest(const FString& Parameters)
 				const FIntPoint DepthSize(64, 32);
 				FRDGTextureRef Depth = MakeTarget(DepthSize, PF_R32_FLOAT, TEXT("TestPanelDepth"));
 				FRDGTextureRef Color = MakeTarget(FIntPoint(160, 80), PF_B8G8R8A8, TEXT("TestPanelScene"));
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+				FRDGTextureRef UI = Graph.RegisterExternalTexture(CreateRenderTarget(Panel, TEXT("TestPanelUI")));
+#else
 				FRDGTextureRef UI = RegisterExternalTexture(Graph, Panel, TEXT("TestPanelUI"));
+#endif
 				AddClearRenderTargetPass(Graph, Depth, FLinearColor(0.25f, 0, 0, 1));
 				AddClearRenderTargetPass(Graph, Depth, FLinearColor(0.75f, 0, 0, 1), FIntRect(0, 0, 32, 32));
 				AddClearRenderTargetPass(Graph, Color, FLinearColor::Blue);
@@ -102,8 +135,12 @@ bool FVaCuusAfterTonemapTest::RunTest(const FString& Parameters)
 				View.ViewUniformBuffer = VaCuusMaterialDraw::CreateViewUniformBuffer(DepthSize,
 					VaCuusReplay::MakePixelToClipMatrix(DepthSize));
 				FPostProcessMaterialInputs Inputs;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+				Inputs.SetInput(EPostProcessMaterialInput::SceneColor, FScreenPassTexture(Color, FIntRect(16, 8, 144, 72)));
+#else
 				Inputs.SetInput(Graph, EPostProcessMaterialInput::SceneColor,
 					FScreenPassTexture(Color, FIntRect(16, 8, 144, 72)));
+#endif
 				auto* Scene = Graph.AllocParameters<FSceneTextureUniformParameters>();
 				Scene->SceneDepthTexture = Depth;
 				Inputs.SceneTextures.SceneTextures = Graph.CreateUniformBuffer(Scene);
@@ -113,6 +150,15 @@ bool FVaCuusAfterTonemapTest::RunTest(const FString& Parameters)
 				View.ViewUniformBuffer.SafeRelease();
 				Sink->ReleaseResources_RenderThread();
 			}
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+			VaCuusRHI::WaitForGPU(Cmd);
+			int32 Pitch = 0;
+			if (const void* Data = VaCuusRHI::LockTextureReadback(Cmd, Readback, Pitch))
+			{
+				Pixels.Append(static_cast<const FColor*>(Data) + int64(40) * Pitch, 160);
+				Readback.Unlock();
+			}
+#else
 			Cmd.SubmitAndBlockUntilGPUIdle();
 			int32 Pitch = 0;
 			if (Readback.IsReady())
@@ -123,6 +169,7 @@ bool FVaCuusAfterTonemapTest::RunTest(const FString& Parameters)
 					Readback.Unlock();
 				}
 			}
+#endif
 		});
 	FlushRenderingCommands();
 	TestTrue(TEXT("material before extension registration"), bFallbackBeforeRegistration);

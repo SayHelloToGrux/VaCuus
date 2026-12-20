@@ -36,7 +36,7 @@ bool FVaCuusAccessibilityTest::RunTest(const FString& Parameters)
 
 	TStrongObjectPtr<UGameInstance> Instance(NewObject<UGameInstance>(GetTransientPackage()));
 	TStrongObjectPtr<UVaCuusSubsystem> Subsystem(NewObject<UVaCuusSubsystem>(Instance.Get()));
-	const auto Element = MakeShared<FVaCuusSlateElement>();
+	const auto Element = MakeShared<FVaCuusSlateElement, ESPMode::ThreadSafe>();
 	auto* View = Subsystem->CreateView(MakeUnique<FVaCuusRmlDocumentHost>(Element), FIntPoint(500, 300));
 	if (!TestNotNull(TEXT("View"), View)) return false;
 	const auto Widget = SNew(SVaCuusWidget, View, Element, false);
@@ -71,7 +71,7 @@ div, button, input, label {display:block;width:200px;height:28px;}
 </body></rml>)");
 	View->LoadDocumentFromMemory(Source);
 	if (!Pulse(8)) return false;
-	TestTrue(TEXT("Inactive bridge collects no semantics"), View->GetSnapshot().AccessibleNodes.IsEmpty());
+	TestTrue(TEXT("Inactive bridge collects no semantics"), View->GetSnapshot().AccessibleNodes.Num() == 0);
 	Widget->SyncAccessibilityForTesting(true);
 	if (!Pulse(2)) return false;
 	Widget->SyncAccessibilityForTesting(true);
@@ -120,7 +120,7 @@ div, button, input, label {display:block;width:200px;height:28px;}
 	Widget->SyncAccessibilityForTesting(false);
 	if (!Pulse(2)) return false;
 	TestTrue(TEXT("Deactivation releases nodes and stops collection"), Children->Num() == 0 &&
-		View->GetSnapshot().AccessibleNodes.IsEmpty());
+		View->GetSnapshot().AccessibleNodes.Num() == 0);
 	return true;
 }
 

@@ -10,7 +10,13 @@
 #include "Misc/EngineVersionComparison.h"
 #include "Misc/ScopeLock.h"
 #include "PipelineStateCache.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+// UE 4.27 keeps the post-process inputs in the renderer's private headers.
+#include "PostProcess/PostProcessMaterial.h"
+#include "VaCuusLegacyRHICompat.h"
+#else
 #include "PostProcess/PostProcessMaterialInputs.h"
+#endif
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RHIStaticStates.h"
@@ -47,6 +53,19 @@ public:
 		SHADER_PARAMETER(uint32, DecodeToLinear)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// Only the deferred post chain composites panels; 4.27's view uniform has no ViewRectMinAndSize.
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& Environment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, Environment);
+		Environment.SetDefine(TEXT("VACUUS_LEGACY_VIEW_RECT"), 1);
+	}
+#endif
 };
 
 IMPLEMENT_GLOBAL_SHADER(FVaCuusPanelVS, "/Plugin/VaCuus/Private/VaCuusWorldPanel.usf", "MainVS", SF_Vertex);
@@ -75,8 +94,13 @@ static void AddPanel(FRDGBuilder& Graph, const FScreenPassTexture& Output, FRDGT
 	Params->PanelSceneDepth = Depth;
 	Params->PanelSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	Params->OutputMinAndInvSize = FVector4f(Rect.Min.X, Rect.Min.Y, 1.0f / Rect.Width(), 1.0f / Rect.Height());
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	Params->DecodeToLinear = VaCuusCompositeWantsLinearOutput(Output.Texture->Desc.Format) ||
+		EnumHasAnyFlags(Output.Texture->Desc.Flags, TexCreate_SRGB);
+#else
 	Params->DecodeToLinear = VaCuusCompositeWantsLinearOutput(Output.Texture->Desc.Format) ||
 		EnumHasAnyFlags(Output.Texture->Desc.Flags, ETextureCreateFlags::SRGB);
+#endif
 	Params->RenderTargets[0] = FRenderTargetBinding(Output.Texture, ERenderTargetLoadAction::ELoad);
 
 	Graph.AddPass(RDG_EVENT_NAME("VaCuusWorldAfterTonemap"), Params, ERDGPassFlags::Raster,
@@ -95,19 +119,29 @@ static void AddPanel(FRDGBuilder& Graph, const FScreenPassTexture& Output, FRDGT
 			Pipeline.BoundShaderState.VertexShaderRHI = VS.GetVertexShader();
 			Pipeline.BoundShaderState.PixelShaderRHI = PS.GetPixelShader();
 			Pipeline.PrimitiveType = PT_TriangleStrip;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+			// 4.27: no stencil argument (this pass leaves the stencil alone) and unbatched parameters.
+			SetGraphicsPipelineState(Cmd, Pipeline);
+#else
 			SetGraphicsPipelineState(Cmd, Pipeline, 0);
+#endif
 			Cmd.SetViewport(float(Rect.Min.X), float(Rect.Min.Y), 0, float(Rect.Max.X), float(Rect.Max.Y), 1);
 
 			FVaCuusPanelVS::FParameters Transform;
 			Transform.ClipOrigin = Quad.Origin;
 			Transform.ClipAcross = Quad.Across;
 			Transform.ClipDown = Quad.Down;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+			SetShaderParameters(Cmd, VS, VS.GetVertexShader(), Transform);
+			SetShaderParameters(Cmd, PS, PS.GetPixelShader(), *Params);
+#else
 			FRHIBatchedShaderParameters& VSBatch = Cmd.GetScratchShaderParameters();
 			SetShaderParameters(VSBatch, VS, Transform);
 			Cmd.SetBatchedShaderParameters(VS.GetVertexShader(), VSBatch);
 			FRHIBatchedShaderParameters& PSBatch = Cmd.GetScratchShaderParameters();
 			SetShaderParameters(PSBatch, PS, *Params);
 			Cmd.SetBatchedShaderParameters(PS.GetPixelShader(), PSBatch);
+#endif
 			Cmd.DrawPrimitive(0, 2, 1);
 		});
 }
@@ -124,17 +158,42 @@ static bool HasTonemapPass(const FSceneView& View)
 	const FEngineShowFlags& Flags = View.Family->EngineShowFlags;
 	return Flags.PostProcessing && Flags.Tonemapper && !Flags.ShaderComplexity && !Flags.VisualizeMotionBlur &&
 		!Flags.VisualizeDistanceFieldAO && !Flags.VisualizeShadingModels &&
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		// 4.27 has no empty-space-skipping visualization.
+		!Flags.VisualizeVolumetricCloudConservativeDensity;
+#else
 		!Flags.VisualizeVolumetricCloudConservativeDensity && !Flags.VisualizeVolumetricCloudEmptySpaceSkipping;
+#endif
 }
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+/**
+ * UE 4.27 has no ReturnUntouchedSceneColorForPostProcessing. When this callback is the last pass,
+ * the renderer hands it the final target in OverrideOutput: copy the scene colour there, with
+ * format conversion, and blend into it. Otherwise blend into the scene colour itself.
+ */
+static FScreenPassTexture UntouchedSceneColor(FRDGBuilder& Graph, const FSceneView& View, const FPostProcessMaterialInputs& Inputs)
+{
+	const FScreenPassTexture SceneColor = Inputs.GetInput(EPostProcessMaterialInput::SceneColor);
+	if (!Inputs.OverrideOutput.IsValid())
+	{
+		return SceneColor;
+	}
+	// The renderer runs after-pass callbacks with its FViewInfo (PostProcessing.cpp:391-407), which
+	// derives from FSceneView alone; the cast only names the type the exported helper takes.
+	AddDrawTexturePass(Graph, static_cast<const FViewInfo&>(View), SceneColor, Inputs.OverrideOutput);
+	return FScreenPassTexture(Inputs.OverrideOutput);
+}
+#endif
 } // namespace VaCuusPanelPrivate
 
-TSharedRef<FVaCuusWorldTonemap> FVaCuusWorldTonemap::Acquire_GameThread()
+TSharedRef<FVaCuusWorldTonemap, ESPMode::ThreadSafe> FVaCuusWorldTonemap::Acquire_GameThread()
 {
 	check(IsInGameThread());
 	// The view family and proxies retain the extension while rendering. With
 	// no opted-in components the engine can let its weak registration expire.
-	static TWeakPtr<FVaCuusWorldTonemap> Weak;
-	TSharedPtr<FVaCuusWorldTonemap> Extension = Weak.Pin();
+	static TWeakPtr<FVaCuusWorldTonemap, ESPMode::ThreadSafe> Weak;
+	TSharedPtr<FVaCuusWorldTonemap, ESPMode::ThreadSafe> Extension = Weak.Pin();
 	if (!Extension)
 	{
 		Extension = FSceneViewExtensions::NewExtension<FVaCuusWorldTonemap>();
@@ -144,7 +203,7 @@ TSharedRef<FVaCuusWorldTonemap> FVaCuusWorldTonemap::Acquire_GameThread()
 }
 
 bool FVaCuusWorldTonemap::Collect(const FSceneView& View, const FMatrix& LocalToWorld, FIntPoint Size,
-	FVector2D Pivot, bool bTwoSided, const TSharedPtr<FVaCuusWorldSink>& Sink)
+	FVector2D Pivot, bool bTwoSided, const TSharedPtr<FVaCuusWorldSink, ESPMode::ThreadSafe>& Sink)
 {
 	check(IsInParallelRenderingThread());
 	// Registration can follow the collection of this frame's view extensions.
@@ -175,6 +234,63 @@ bool FVaCuusWorldTonemap::Collect(const FSceneView& View, const FMatrix& LocalTo
 	return true;
 }
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+void FVaCuusWorldTonemap::SortFarToNear(TArray<FPanel>& Panels)
+{
+	Panels.Sort([](const FPanel& A, const FPanel& B) { return A.DistanceSquared > B.DistanceSquared; });
+}
+
+void FVaCuusWorldTonemap::SubscribeToPostProcessingPass(EPostProcessingPass Pass,
+	FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled)
+{
+	if (Pass != EPostProcessingPass::Tonemap || !bIsPassEnabled)
+	{
+		return;
+	}
+	check(IsInRenderingThread());
+	{
+		// The scene proxies collected this family's views before post processing starts. With
+		// nothing collected there is no callback, so the chain stays exactly as without VaCuus.
+		FScopeLock Guard(&Lock);
+		if (Visible.Num() == 0)
+		{
+			return;
+		}
+	}
+	// 4.27 names no view here: the callback takes the panels of the view it runs for. The view
+	// family holds this extension until its rendering ends, so the callback may use it.
+	InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateLambda(
+		[this](FRDGBuilder& Graph, const FSceneView& View, const FPostProcessMaterialInputs& Inputs)
+		{
+			const FScreenPassTexture Output = VaCuusPanelPrivate::UntouchedSceneColor(Graph, View, Inputs);
+			FViewPanels Batch;
+			{
+				FScopeLock Guard(&Lock);
+				if (!Visible.RemoveAndCopyValue(&View, Batch))
+				{
+					return Output;
+				}
+			}
+			SortFarToNear(Batch.Panels);
+			const auto Scene = Inputs.SceneTextures.SceneTextures;
+			FRDGTextureRef Depth = Scene ? Scene->GetParameters().GetContents()->SceneDepthTexture : nullptr;
+			if (!Depth || Depth->Desc.NumSamples != 1 || !View.ViewUniformBuffer.IsValid() ||
+				!Output.IsValid() || Output.ViewRect.IsEmpty())
+			{
+				return Output;
+			}
+			for (const FPanel& Panel : Batch.Panels)
+			{
+				if (FRHITexture* Target = Panel.Sink->GetDestination_RenderThread())
+				{
+					FRDGTextureRef Texture = Graph.RegisterExternalTexture(CreateRenderTarget(Target, TEXT("VaCuusWorldPanel")));
+					VaCuusPanelPrivate::AddPanel(Graph, Output, Depth, Texture, Panel.Quad, View.ViewUniformBuffer);
+				}
+			}
+			return Output;
+		}));
+}
+#else
 void FVaCuusWorldTonemap::SubscribeToPostProcessingPass(EPostProcessingPass Pass, const FSceneView& InView,
 	FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled)
 {
@@ -216,8 +332,13 @@ void FVaCuusWorldTonemap::SubscribeToPostProcessingPass(EPostProcessingPass Pass
 			return Output;
 		}));
 }
+#endif
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+void FVaCuusWorldTonemap::PostRenderViewFamily_RenderThread(FRHICommandListImmediate&, FSceneViewFamily& Family)
+#else
 void FVaCuusWorldTonemap::PostRenderViewFamily_RenderThread(FRDGBuilder&, FSceneViewFamily& Family)
+#endif
 {
 	check(IsInRenderingThread());
 	// A suppressed post chain has no subscription callback. Discard its

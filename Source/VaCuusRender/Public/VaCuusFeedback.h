@@ -19,14 +19,14 @@ struct VACUUSRENDER_API FVaCuusFeedbackCue
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VaCuus|Feedback")
-	TObjectPtr<USoundBase> Sound = nullptr;
+	USoundBase* Sound = nullptr;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VaCuus|Feedback", meta = (ClampMin = "0", ClampMax = "1"))
 	float Volume = 1.f;
 
 	/** A one-shot effect that also works in a pause menu. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VaCuus|Feedback")
-	TObjectPtr<UForceFeedbackEffect> ForceFeedback = nullptr;
+	UForceFeedbackEffect* ForceFeedback = nullptr;
 
 	/** Optional motor pulse when no effect is assigned. Skipped during pause. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VaCuus|Feedback", meta = (ClampMin = "0", ClampMax = "1"))

@@ -74,7 +74,11 @@ bool UVaCuusWorldMarkers::ProjectWorldMarkers(APlayerController* Player, const T
 	const ULocalPlayer* Local = IsValid(Player) ? Player->GetLocalPlayer() : nullptr;
 	FViewport* Viewport = Local && Local->ViewportClient ? Local->ViewportClient->Viewport : nullptr;
 	FSceneViewProjectionData Camera;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	if (!Viewport || !Local->GetProjectionData(Viewport, eSSP_FULL, Camera))
+#else
 	if (!Viewport || !Local->GetProjectionData(Viewport, Camera))
+#endif
 	{
 		Frame = {};
 		return false;

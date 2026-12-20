@@ -298,8 +298,8 @@ private:
 	TSet<uint64> ActivePanelRays;
 
 	friend class UVaCuusPanelScheduler;
-	TSharedPtr<FVaCuusPanelBudget> PanelBudget;
-	TSharedPtr<FVaCuusWorldTonemap> TonemapExtension;
+	TSharedPtr<FVaCuusPanelBudget, ESPMode::ThreadSafe> PanelBudget;
+	TSharedPtr<FVaCuusWorldTonemap, ESPMode::ThreadSafe> TonemapExtension;
 
 	/** Creates the sink + host + view (DrawSize up front) or refuses. Game worlds only. */
 	void CreateView();

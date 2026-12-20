@@ -26,7 +26,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
-#if WITH_EDITOR
+// UE 4.27 builds meshes while loading them: there is no asynchronous compilation to wait for.
+#if WITH_EDITOR && !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "AssetCompilingManager.h"
 #include "StaticMeshCompiler.h"
 #endif
@@ -51,6 +52,7 @@
 #include "RHI.h"
 #include "RHIGPUReadback.h"
 #include "RenderingThread.h"
+#include "ShaderCompiler.h"
 #include "TextureResource.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -1354,14 +1356,18 @@ bool FVaCuusItemPreviewTest::RunTest(const FString& Parameters)
 	auto* Camera = Owner->FindComponentByClass<USceneCaptureComponent2D>();
 	if (!TestNotNull(TEXT("Owned camera"), Camera)) return false;
 	TestTrue(TEXT("Registration preserves the transparent sky settings"),
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		!Camera->ShowFlags.Atmosphere && !Camera->ShowFlags.Fog); // 4.27 has no Cloud flag
+#else
 		!Camera->ShowFlags.Atmosphere && !Camera->ShowFlags.Cloud && !Camera->ShowFlags.Fog);
+#endif
 	TestTrue(TEXT("Only the model is visible to this capture"), Camera->ShowOnlyComponents.Contains(Item) &&
 		Camera->PrimitiveRenderMode == ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList);
 	auto Tick = [Preview](float Seconds)
 	{
 		Preview->TickComponent(Seconds, LEVELTICK_All, &Preview->PrimaryComponentTick);
 	};
-#if WITH_EDITOR
+#if WITH_EDITOR && !UE_VERSION_OLDER_THAN(5, 0, 0)
 	if (Cube->IsCompiling())
 	{
 		Tick(.05f);
@@ -1437,7 +1443,7 @@ bool FVaCuusItemPreviewTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A capture dirties the otherwise static document"), View->GetFramesPublished() > Before);
 	Preview->DegreesPerSecond = 60;
 	Tick(.5f);
-	TestTrue(TEXT("Automatic rotation integrates seconds"), FMath::IsNearlyEqual(Preview->ItemRotation.Yaw, 61.0, .001));
+	TestTrue(TEXT("Automatic rotation integrates seconds"), FMath::IsNearlyEqual(double(Preview->ItemRotation.Yaw), 61.0, .001));
 	TArray<FVaCuusJsKeyValue> Payload;
 	Payload.AddDefaulted_GetRef().Key = TEXT("yaw");
 	Payload.Last().Value = FVaCuusJsValue::MakeNumber(23);
@@ -1447,7 +1453,7 @@ bool FVaCuusItemPreviewTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("An unrelated event cannot change playback"), Preview->DegreesPerSecond, 60.f);
 	View->OnJsEvent.Broadcast(TEXT("inspect"), Payload);
 	TestEqual(TEXT("UI can stop the turntable"), Preview->DegreesPerSecond, 0.f);
-	TestTrue(TEXT("UI yaw is a delta in degrees"), FMath::IsNearlyEqual(Preview->ItemRotation.Yaw, 84.0, .001));
+	TestTrue(TEXT("UI yaw is a delta in degrees"), FMath::IsNearlyEqual(double(Preview->ItemRotation.Yaw), 84.0, .001));
 
 	// Use a real component if the project loads Niagara, without acquiring a module dependency.
 	UClass* NiagaraClass = FindObject<UClass>(nullptr, TEXT("/Script/Niagara.NiagaraComponent"));
@@ -1520,8 +1526,10 @@ bool FVaCuusSceneCharacterTest::RunTest(const FString& Parameters)
 	auto* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	if (!TestNotNull(TEXT("Engine tutorial skeletal mesh"), Body) || !TestNotNull(TEXT("Walk clip"), Clip) ||
 		!TestNotNull(TEXT("First equipment"), Cube) || !TestNotNull(TEXT("Second equipment"), Sphere)) return false;
+#if WITH_EDITOR && !UE_VERSION_OLDER_THAN(5, 0, 0)
 	UObject* Inputs[] = {Body, Clip, Cube, Sphere};
 	FAssetCompilingManager::Get().FinishCompilationForObjects(Inputs);
+#endif
 
 	AActor* Owner = World->SpawnActor<AActor>();
 	auto* Preview = NewObject<UVaCuusScenePreviewComponent>(Owner);
@@ -1658,7 +1666,15 @@ bool FVaCuusSceneScoutTest::RunTest(const FString& Parameters)
 		if (!TestNotNull(TEXT("Baked color material"), Material)) return false;
 		// In this synchronous fixture no editor tick can finish an on-demand
 		// shader before the readback (MaterialInterface.cpp:2637-2650).
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		// 4.27 has no per-material wait; finish every pending shader instead.
+		if (GShaderCompilingManager)
+		{
+			GShaderCompilingManager->FinishAllCompilation();
+		}
+#else
 		Material->EnsureIsComplete();
+#endif
 	}
 	// Match the live command. The first draw must see an already registered texture.
 	const FString Ready = Thread->HasScriptHost() ? TEXT("<script>vacuus.basecampReady=function(){};</script>") : TEXT("");
@@ -1754,7 +1770,7 @@ bool FVaCuusSceneScoutTest::RunTest(const FString& Parameters)
 	Send(TEXT("outfit"), TEXT("index"), 0.5);
 	TestEqual(TEXT("Fractional indexes cannot select an outfit"), Hero->GetOutfitIndex(), 2);
 	Send(TEXT("inspect"), TEXT("yaw"), -42);
-	TestTrue(TEXT("Inspection rotates the full outfit"), FMath::IsNearlyEqual(Hero->GetPreviewMeshComponent()->GetRelativeRotation().Yaw, -54., .001));
+	TestTrue(TEXT("Inspection rotates the full outfit"), FMath::IsNearlyEqual(double(Hero->GetPreviewMeshComponent()->GetRelativeRotation().Yaw), -54., .001));
 	Send(TEXT("inspect"), TEXT("zoom"), 1.6);
 	Send(TEXT("inspect"), TEXT("panY"), 32);
 	TestTrue(TEXT("Independent inspect messages preserve the previous field"),
@@ -1771,7 +1787,7 @@ bool FVaCuusSceneScoutTest::RunTest(const FString& Parameters)
 		if (!TestTrue(TEXT("New Basecamp document loaded"), RunFrames(*Thread, 3))) return false;
 		View->PollStatus();
 		TestTrue(TEXT("Reload resets the turntable to the document's Front angle"),
-			FMath::IsNearlyEqual(Hero->GetPreviewMeshComponent()->GetRelativeRotation().Yaw, -12., .001));
+			FMath::IsNearlyEqual(double(Hero->GetPreviewMeshComponent()->GetRelativeRotation().Yaw), -12., .001));
 		UI->PumpUIFrame();
 		if (!TestTrue(TEXT("Ready callback reached JS"), RunFrames(*Thread, 3))) return false;
 		UI->Tick(.016f);

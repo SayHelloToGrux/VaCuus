@@ -92,11 +92,11 @@ void FWindow::Inspect(IVaCuusDocumentHost& Host)
 		}
 	}
 
-	const bool bHasBaseline = !Elements.IsEmpty();
+	const bool bHasBaseline = Elements.Num() > 0;
 	Boxes = 0;
 	bTruncated = Context->GetNumDocuments() > MaxNodes;
 	int32 Count = 0;
-	while (!Stack.IsEmpty() && Count < MaxNodes)
+	while (Stack.Num() > 0 && Count < MaxNodes)
 	{
 		auto* Node = Stack.Pop(EAllowShrinking::No);
 		FElement Row;
@@ -188,7 +188,7 @@ void FWindow::Record(IVaCuusDocumentHost& Host, const FVaCuusViewStatus& Status,
 	Pending = 0;
 	Draws = Status.LastPublishedDrawCalls.load(std::memory_order_relaxed);
 	Commands = Status.LastPublishedCommands.load(std::memory_order_relaxed);
-	if (bInspect && (bPublished || (Samples == 1 && Elements.IsEmpty())))
+	if (bInspect && (bPublished || (Samples == 1 && Elements.Num() == 0)))
 	{
 		Inspect(Host);
 	}
@@ -253,7 +253,7 @@ void FWindow::ResetCounters()
 	}
 }
 
-void FProfiler::Track(uint32 View, const TSharedPtr<FVaCuusViewStatus>& Status)
+void FProfiler::Track(uint32 View, const TSharedPtr<FVaCuusViewStatus, ESPMode::ThreadSafe>& Status)
 {
 	check(FVaCuusUIThread::IsInUIThread());
 	Statuses.Add(View, Status);
@@ -370,7 +370,7 @@ void FProfiler::EndFrame()
 		}
 		Window.ResetCounters();
 	}
-	if (!Lines.IsEmpty())
+	if (Lines.Num() > 0)
 	{
 		UE_LOG(LogVaCuus, Display, TEXT("VaCuus process | resident textures %d logical %llu B allocated %llu B"),
 			FVaCuusPerfLog::GetResidentTextureCount(), FVaCuusPerfLog::GetResidentTextureBytes(),

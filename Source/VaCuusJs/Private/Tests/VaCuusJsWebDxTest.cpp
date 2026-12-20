@@ -592,8 +592,7 @@ bool FVaCuusJsGameComponentsTest::RunTest(const FString& Parameters)
 	}
 
 	// No game is bound. Exercise the same initial selection as the standalone fixture.
-	AddExpectedMessagePlain(TEXT("model 'kit', path 'Selected'"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("model 'kit', path 'Selected'"), ELogVerbosity::Warning, 1);
 	FJsDocProbeHost* Probe = nullptr;
 	const uint32 ViewId = AddSeamView(Rig, Probe, TEXT("vacuus_js_kit"));
 	Rig.Thread->EnqueueLoadDocumentFile(ViewId, TEXT("FieldKit/kit.rml"), 1, FIntPoint(1280, 720));

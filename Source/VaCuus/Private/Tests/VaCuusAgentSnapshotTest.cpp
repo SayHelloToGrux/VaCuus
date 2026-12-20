@@ -32,7 +32,7 @@ bool FVaCuusAgentSnapshotTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Scalar array in struct"), Root->GetObjectField(TEXT("Panel"))->GetArrayField(TEXT("Items"))[0]->AsNumber(), 121.);
 	TestTrue(TEXT("Never coerce a numeric string"), Root->GetArrayField(TEXT("Labels"))[1]->AsString().Equals(TEXT("07")));
 	TestEqual(TEXT("Signed number"), Root->GetArrayField(TEXT("Numbers"))[0]->AsNumber(), -42.);
-	TestTrue(TEXT("Keep empty arrays"), Root->GetArrayField(TEXT("Ratios")).IsEmpty());
+	TestTrue(TEXT("Keep empty arrays"), Root->GetArrayField(TEXT("Ratios")).Num() == 0);
 	Snapshot.RemainingNodes = 1;
 	TestFalse(TEXT("Do not silently truncate"), Snapshot.Read(Layout, &Data, MakeShared<FJsonObject>()));
 	return true;

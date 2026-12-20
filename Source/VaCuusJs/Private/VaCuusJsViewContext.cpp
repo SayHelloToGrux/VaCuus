@@ -349,7 +349,7 @@ JSValue FVaCuusJsViewContext::UnsubscribeDeviceThunk(
 
 void FVaCuusJsViewContext::DispatchModelChange(FName Model)
 {
-	if (ModelListeners.IsEmpty()) return;
+	if (ModelListeners.Num() == 0) return;
 	// JS may subscribe, unmount or remove a sibling during dispatch. Snapshot ids
 	// and hold a temporary reference only for the function currently executing.
 	TArray<uint32, TInlineAllocator<8>> Ids;
@@ -379,7 +379,7 @@ void FVaCuusJsViewContext::DispatchModelChange(FName Model)
 void FVaCuusJsViewContext::SetInputDevice(EVaCuusInputDevice Device)
 {
 	DeviceFamily = Device;
-	if (DeviceListeners.IsEmpty()) return;
+	if (DeviceListeners.Num() == 0) return;
 	// Callbacks can unmount themselves and siblings. Snapshot ids only, then keep the
 	// current callback alive until it returns, even if it just unsubscribed.
 	TArray<uint32, TInlineAllocator<8>> Ids;

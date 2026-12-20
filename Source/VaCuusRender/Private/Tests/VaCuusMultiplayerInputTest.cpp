@@ -159,7 +159,11 @@ struct FPane
 		TArray<FWidgetAndPointer> Entries;
 		for (int32 Index = 0; Index < Found.Widgets.Num(); ++Index)
 		{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+			Entries.Add(FWidgetAndPointer(Found.Widgets[Index], {}));
+#else
 			Entries.Emplace(Found.Widgets[Index]);
+#endif
 		}
 		Path = FWidgetPath(Entries);
 		Widget->Tick(Geometry(), 0.0, 0.f);

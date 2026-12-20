@@ -1612,7 +1612,7 @@ void FVaCuusUIThread::ApplyModelUpdatesForView(uint32 ViewId)
 {
 	check(IsInUIThread());
 
-	TArray<TSharedRef<FVaCuusBoundModel>>* ViewModels = Models.Find(ViewId);
+	TArray<TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>>* ViewModels = Models.Find(ViewId);
 	if (ViewModels == nullptr)
 	{
 		// A view with no model has nothing a load could read stale.
@@ -1621,7 +1621,7 @@ void FVaCuusUIThread::ApplyModelUpdatesForView(uint32 ViewId)
 
 	// Only the shadow is needed now. DataApply still owns recording, wakeups and
 	// JS delivery after the entire view's batch is ready (VaCuusUIThread.cpp:1527-1554).
-	for (const TSharedRef<FVaCuusBoundModel>& Model : *ViewModels)
+	for (const TSharedRef<FVaCuusBoundModel, ESPMode::ThreadSafe>& Model : *ViewModels)
 	{
 		Model->ApplyBeforeDocumentLoad();
 	}

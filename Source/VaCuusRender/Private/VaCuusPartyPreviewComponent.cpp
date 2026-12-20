@@ -2,6 +2,8 @@
 
 #include "VaCuusPartyPreviewComponent.h"
 
+#include "Misc/EngineVersionComparison.h"
+
 #include "Components/PointLightComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -42,7 +44,11 @@ UVaCuusScenePreviewComponent* UVaCuusPartyPreviewComponent::AddSubject(FName Slo
 
 UVaCuusScenePreviewComponent* UVaCuusPartyPreviewComponent::GetPartyMember(FName Slot) const
 {
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	auto* Member = Members.FindRef(Slot);
+#else
 	auto* Member = Members.FindRef(Slot).Get();
+#endif
 	return IsValid(Member) && Member->bSharedCamera ? Member : nullptr;
 }
 
@@ -62,7 +68,11 @@ bool UVaCuusPartyPreviewComponent::SetPartyPose(FName Slot, const FTransform& Po
 bool UVaCuusPartyPreviewComponent::RemovePartyMember(FName Slot)
 {
 	check(IsInGameThread());
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	UVaCuusScenePreviewComponent* Member = nullptr;
+#else
 	TObjectPtr<UVaCuusScenePreviewComponent> Member;
+#endif
 	if (!Members.RemoveAndCopyValue(Slot, Member)) return false;
 	Orientations.Remove(Slot);
 	if (IsValid(Member)) Member->DestroyComponent();
@@ -80,7 +90,7 @@ void UVaCuusPartyPreviewComponent::ClearParty()
 
 void UVaCuusPartyPreviewComponent::RefreshLighting(UVaCuusScenePreviewComponent* Member)
 {
-	const bool bPortrait = !Lights.IsEmpty();
+	const bool bPortrait = Lights.Num() > 0;
 	auto SetChannel = [bPortrait](UPrimitiveComponent* Mesh)
 	{
 		if (IsValid(Mesh)) Mesh->SetLightingChannels(!bPortrait, false, bPortrait);

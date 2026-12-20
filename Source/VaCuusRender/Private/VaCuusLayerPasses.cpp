@@ -3,7 +3,13 @@
 #include "VaCuusLayerPasses.h"
 
 #include "CommonRenderResources.h"
+#include "Misc/EngineVersionComparison.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "RenderUtils.h" // GWhiteTexture
+#include "VaCuusLegacyRHICompat.h"
+#else
 #include "GlobalRenderResources.h"
+#endif
 #include "GlobalShader.h"
 #include "PipelineStateCache.h"
 #include "RHICommandList.h"
@@ -91,9 +97,16 @@ static void Draw(FRHICommandList& Cmd, FRHITexture* Source, FRHITexture* Mask, f
 	Pipeline.BoundShaderState.VertexShaderRHI = VS.GetVertexShader();
 	Pipeline.BoundShaderState.PixelShaderRHI = PS.GetPixelShader();
 	Pipeline.PrimitiveType = PT_TriangleList;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 4.27's SetGraphicsPipelineState takes no stencil reference; set it right after.
+	SetGraphicsPipelineState(Cmd, Pipeline);
+	Cmd.SetStencilRef(StencilRef);
+	const FIntPoint Size = VaCuusRHI::GetSizeXY(Source);
+#else
 	SetGraphicsPipelineState(Cmd, Pipeline, StencilRef);
 
 	const FIntPoint Size = Source->GetSizeXY();
+#endif
 	const float DX = 1.0f / Size.X;
 	const float DY = 1.0f / Size.Y;
 	FVaCuusLayerPS::FParameters Params{};
@@ -104,9 +117,13 @@ static void Draw(FRHICommandList& Cmd, FRHITexture* Source, FRHITexture* Mask, f
 	Params.InvSizeAndStep = FVector4f(DX, DY, bHorizontal ? DX : 0.0f, bHorizontal ? 0.0f : DY);
 	Params.HasMask = Mask ? 1u : 0u;
 	FillKernel(Params, Sigma);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	SetShaderParameters(Cmd, PS, PS.GetPixelShader(), Params);
+#else
 	FRHIBatchedShaderParameters& Batched = Cmd.GetScratchShaderParameters();
 	SetShaderParameters(Batched, PS, Params);
 	Cmd.SetBatchedShaderParameters(PS.GetPixelShader(), Batched);
+#endif
 	Cmd.DrawPrimitive(0, 1, 1);
 }
 } // namespace VaCuusLayerPrivate
@@ -116,6 +133,20 @@ FVaCuusLayerPasses::FSurface FVaCuusLayerPasses::CreateSurface(
 {
 	FSurface Result;
 	Result.Handle = Handle;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	Result.Color = VaCuusRHI::CreateTexture(Cmd, FRHITextureCreateDesc::Create2D(TEXT("VaCuusLayer"), Size, PF_B8G8R8A8)
+		.SetFlags(VaCuusTexCreate::RenderTargetable | VaCuusTexCreate::ShaderResource)
+		.SetClearValue(FClearValueBinding::Transparent)
+		.SetInitialState(ERHIAccess::SRVMask));
+	if (Samples > 1)
+	{
+		Result.Multisampled = VaCuusRHI::CreateTexture(Cmd, FRHITextureCreateDesc::Create2D(TEXT("VaCuusLayerMSAA"), Size, PF_B8G8R8A8)
+			.SetFlags(VaCuusTexCreate::RenderTargetable)
+			.SetClearValue(FClearValueBinding::Transparent)
+			.SetNumSamples(uint8(Samples))
+			.SetInitialState(ERHIAccess::RTV));
+	}
+#else
 	Result.Color = Cmd.CreateTexture(FRHITextureCreateDesc::Create2D(TEXT("VaCuusLayer"), Size, PF_B8G8R8A8)
 		.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
 		.SetClearValue(FClearValueBinding::Transparent)
@@ -128,16 +159,25 @@ FVaCuusLayerPasses::FSurface FVaCuusLayerPasses::CreateSurface(
 			.SetNumSamples(uint8(Samples))
 			.SetInitialState(ERHIAccess::RTV));
 	}
+#endif
 	return Result;
 }
 
 FTextureRHIRef FVaCuusLayerPasses::CreateStencil(FRHICommandList& Cmd, FIntPoint Size, int32 Samples)
 {
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	return VaCuusRHI::CreateTexture(Cmd, FRHITextureCreateDesc::Create2D(TEXT("VaCuusClipMaskStencil"), Size, PF_DepthStencil)
+		.SetFlags(VaCuusTexCreate::DepthStencilTargetable)
+		.SetClearValue(FClearValueBinding::DepthZero)
+		.SetNumSamples(uint8(Samples))
+		.SetInitialState(ERHIAccess::DSVWrite));
+#else
 	return Cmd.CreateTexture(FRHITextureCreateDesc::Create2D(TEXT("VaCuusClipMaskStencil"), Size, PF_DepthStencil)
 		.SetFlags(ETextureCreateFlags::DepthStencilTargetable)
 		.SetClearValue(FClearValueBinding::DepthZero)
 		.SetNumSamples(uint8(Samples))
 		.SetInitialState(ERHIAccess::DSVWrite));
+#endif
 }
 
 FVaCuusLayerPasses::FVaCuusLayerPasses(FRHICommandList& Cmd, const TArray<FVaCuusCommand>& InCommands,
@@ -147,8 +187,13 @@ FVaCuusLayerPasses::FVaCuusLayerPasses(FRHICommandList& Cmd, const TArray<FVaCuu
 	, Commands(InCommands)
 	, Filters(InFilters)
 	, FiltersInOrder(InFiltersInOrder)
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	, Extent(VaCuusRHI::GetSizeXY(Root.Color))
+	, SampleCount(Root.Multisampled.IsValid() ? VaCuusRHI::GetTextureDesc(Root.Multisampled).NumSamples : 1)
+#else
 	, Extent(Root.Color->GetSizeXY())
 	, SampleCount(Root.Multisampled.IsValid() ? Root.Multisampled->GetDesc().NumSamples : 1)
+#endif
 	, Stencil(InStencil)
 	, Scissor(FIntPoint::ZeroValue, Extent)
 {
@@ -255,7 +300,7 @@ void FVaCuusLayerPasses::HandleCommand(int32& Index, FRHIDepthStencilState* Dept
 		if (!bBackdrop)
 		{
 			End(false);
-			FSurface Layer = Pool.IsEmpty() ? CreateSurface(RHICmdList, Extent, SampleCount, Command.SourceLayer)
+			FSurface Layer = Pool.Num() == 0 ? CreateSurface(RHICmdList, Extent, SampleCount, Command.SourceLayer)
 											: Pool.Pop(EAllowShrinking::No);
 			Layer.Handle = Command.SourceLayer;
 			Stack.Add(MoveTemp(Layer));

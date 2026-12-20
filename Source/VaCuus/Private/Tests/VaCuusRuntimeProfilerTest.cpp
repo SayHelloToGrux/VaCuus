@@ -82,7 +82,7 @@ bool FVaCuusRuntimeProfilerTest::RunTest(const FString&)
 	const uint32 Id = Worker.AllocateViewId();
 	auto Owned = MakeUnique<VaCuusProfilerTest::FHost>();
 	auto* Host = Owned.Get();
-	Worker.EnqueueAddView(Id, MoveTemp(Owned), FIntPoint(640, 480), MakeShared<FVaCuusViewStatus>());
+	Worker.EnqueueAddView(Id, MoveTemp(Owned), FIntPoint(640, 480), MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>());
 	Worker.EnqueueLoadDocumentFromMemory(Id, TEXT(R"RML(<rml><head><style>
 		body {font-family: LatoLatin;}
 		#panel {display:block; width:60px; height:40px; tab-index:auto; background-color:#000000;}
@@ -111,7 +111,7 @@ bool FVaCuusRuntimeProfilerTest::RunTest(const FString&)
 	Report.ResetCounters();
 	TestEqual(TEXT("New interval"), Report.Samples, 0);
 	TestTrue(TEXT("Keep the last baseline without old change counts"),
-		!Report.Elements.IsEmpty() && !Report.Elements.ContainsByPredicate([](const FElement& Row) { return Row.ChangedFrames != 0; }));
+		Report.Elements.Num() > 0 && !Report.Elements.ContainsByPredicate([](const FElement& Row) { return Row.ChangedFrames != 0; }));
 	return true;
 }
 #endif

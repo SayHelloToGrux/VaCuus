@@ -16,6 +16,28 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Misc/App.h"
+#include "Misc/EngineVersionComparison.h"
+
+/** UE5 builds meshes asynchronously; 4.27 builds them while loading, so they are never compiling. */
+template <typename TMesh>
+static bool VaCuusIsCompiling(const TMesh* Mesh)
+{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	return false;
+#else
+	return Mesh->IsCompiling();
+#endif
+}
+
+/** FIntRect::Intersect, which 4.27 lacks: whether the two rectangles overlap. */
+static bool VaCuusIntersect(const FIntRect& A, const FIntRect& B)
+{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	return B.Min.X < A.Max.X && B.Max.X > A.Min.X && B.Min.Y < A.Max.Y && B.Max.Y > A.Min.Y;
+#else
+	return A.Intersect(B);
+#endif
+}
 
 #if __has_include("FXSystemComponent.h")
 #include "FXSystemComponent.h"
@@ -99,7 +121,12 @@ bool UVaCuusScenePreviewComponent::StartPreview(const FString& Key, FIntPoint Si
 		Setting.ShowFlagName = Name;
 		Setting.Enabled = false;
 	}
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 4.27 has no setter; OnRegister applies the settings (SceneCaptureComponent.cpp:171-172).
+	Camera->ShowFlagSettings = Flags;
+#else
 	Camera->SetShowFlagSettings(Flags);
+#endif
 	Camera->RegisterComponent();
 
 	CreateItemComponent();
@@ -128,9 +155,16 @@ void UVaCuusScenePreviewComponent::CreateItemComponent()
 	ItemComponent->SetGenerateOverlapEvents(false);
 	ItemComponent->SetCanEverAffectNavigation(false);
 	ItemComponent->SetCastShadow(false);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 4.27 has no setters for these; the component is not registered yet, so the fields suffice.
+	ItemComponent->bAffectDistanceFieldLighting = false;
+	ItemComponent->bAffectDynamicIndirectLighting = false;
+	ItemComponent->bVisibleInRayTracing = false;
+#else
 	ItemComponent->SetAffectDistanceFieldLighting(false);
 	ItemComponent->SetAffectDynamicIndirectLighting(false);
 	ItemComponent->SetVisibleInRayTracing(false);
+#endif
 	ItemComponent->SetVisibleInSceneCaptureOnly(true);
 	ItemComponent->RegisterComponent();
 	Camera->ShowOnlyComponent(ItemComponent);
@@ -191,10 +225,10 @@ void UVaCuusScenePreviewComponent::SetPreviewMesh(UStaticMesh* Mesh)
 
 void UVaCuusScenePreviewComponent::UpdateItemTransform()
 {
-	if (CharacterMesh && CharacterComponent && !CharacterMesh->IsCompiling())
+	if (CharacterMesh && CharacterComponent && !VaCuusIsCompiling(CharacterMesh))
 	{
 		const FBoxSphereBounds Extent = CharacterMesh->GetBounds();
-		const double Scale = 86.0 / FMath::Max(.01, Extent.BoxExtent.GetMax());
+		const double Scale = 86.0 / FMath::Max(.01, double(Extent.BoxExtent.GetMax()));
 		const FQuat Orientation = ItemRotation.Quaternion();
 		CharacterComponent->SetRelativeTransform(FTransform(Orientation,
 			-Orientation.RotateVector(Extent.Origin * Scale), FVector(Scale)));
@@ -203,7 +237,7 @@ void UVaCuusScenePreviewComponent::UpdateItemTransform()
 	{
 		ItemComponent->SetRelativeTransform(FTransform(ItemRotation));
 	}
-	else if (Item && ItemComponent && !Item->IsCompiling())
+	else if (Item && ItemComponent && !VaCuusIsCompiling(Item))
 	{
 		// Rotate around the bounding sphere center even on assets with an offset pivot.
 		const FBoxSphereBounds MeshBounds = Item->GetBounds();
@@ -290,7 +324,7 @@ bool UVaCuusScenePreviewComponent::BindPreviewEffect(UFXSystemComponent* Effect,
 {
 	check(IsInGameThread());
 	if (bSharedCamera || !Camera || !IsValid(Effect) || !Effect->IsRegistered() || Effect->GetAttachParent() != this ||
-		Effect->GetMobility() != EComponentMobility::Movable || Effect->IsUsingAbsoluteLocation() ||
+		Effect->Mobility != EComponentMobility::Movable || Effect->IsUsingAbsoluteLocation() ||
 		Effect->bHiddenInSceneCapture || Anchor.ContainsNaN() ||
 		Anchor.X < 0 || Anchor.Y < 0 || Anchor.X > 1 || Anchor.Y > 1)
 	{
@@ -354,7 +388,7 @@ bool UVaCuusScenePreviewComponent::UpdateEffects()
 		}
 		const FIntRect ViewRect(FIntPoint::ZeroValue, Layout->ViewSize);
 		const FIntRect* Rect = ImageId == INDEX_NONE ? &ViewRect : Layout->FindMeasuredRect(ImageId);
-		if (!Rect || Rect->Width() <= 0 || Rect->Height() <= 0 || !Rect->Intersect(ViewRect))
+		if (!Rect || Rect->Width() <= 0 || Rect->Height() <= 0 || !VaCuusIntersect(*Rect, ViewRect))
 		{
 			return false;
 		}
@@ -374,7 +408,7 @@ bool UVaCuusScenePreviewComponent::UpdateEffects()
 		}
 		const FIntRect* Rect = Binding.MeasureId == INDEX_NONE ? &Image :
 			(Layout ? Layout->FindMeasuredRect(Binding.MeasureId) : nullptr);
-		const bool bShow = Rect && Rect->Width() > 0 && Rect->Height() > 0 && Rect->Intersect(Image);
+		const bool bShow = Rect && Rect->Width() > 0 && Rect->Height() > 0 && VaCuusIntersect(*Rect, Image);
 		if (bShow)
 		{
 			const double U = (Rect->Min.X - Image.Min.X + Binding.Anchor.X * Rect->Width()) / Image.Width();
@@ -399,11 +433,11 @@ bool UVaCuusScenePreviewComponent::UpdateEffects()
 
 bool UVaCuusScenePreviewComponent::IsWaitingForMeshes() const
 {
-	bool bWaiting = (Item && Item->IsCompiling()) || (CharacterMesh && CharacterMesh->IsCompiling());
+	bool bWaiting = (Item && VaCuusIsCompiling(Item)) || (CharacterMesh && VaCuusIsCompiling(CharacterMesh));
 	for (const auto& Pair : Equipment)
 	{
 		const UStaticMesh* Gear = Pair.Value ? Pair.Value->GetStaticMesh() : nullptr;
-		bWaiting |= Gear && Gear->IsCompiling();
+		bWaiting |= Gear && VaCuusIsCompiling(Gear);
 	}
 	return bWaiting;
 }

@@ -64,7 +64,7 @@ protected:
 
 private:
 	UPROPERTY(Transient)
-	TObjectPtr<UVaCuusWidget> Surface;
+	UVaCuusWidget* Surface = nullptr;
 
 	TWeakObjectPtr<UVaCuusView> PreparedView;
 	TWeakObjectPtr<UCommonActivatableWidgetStack> OwningStack;

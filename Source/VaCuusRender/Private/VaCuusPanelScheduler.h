@@ -47,7 +47,7 @@ class UVaCuusPanelScheduler final : public UTickableWorldSubsystem
 
 public:
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
-	virtual bool IsTickable() const override { return !Panels.IsEmpty(); }
+	virtual bool IsTickable() const override { return Panels.Num() > 0; }
 	virtual TStatId GetStatId() const override;
 	virtual void Tick(float DeltaTime) override;
 

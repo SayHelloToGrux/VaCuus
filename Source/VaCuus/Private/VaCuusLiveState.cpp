@@ -24,7 +24,7 @@ static FIndex IndexDocument(Rml::ElementDocument& Document)
 {
 	FIndex Index;
 	TArray<Rml::Element*> Pending{&Document};
-	while (!Pending.IsEmpty())
+	while (Pending.Num() > 0)
 	{
 		Rml::Element* Node = Pending.Pop(EAllowShrinking::No);
 		if (!Node->GetId().empty())
@@ -293,7 +293,7 @@ void Reload(IVaCuusDocumentHost& Host, IVaCuusScriptHost* Script, uint32 ViewId,
 		{
 			Host.SetVisible(false);
 		}
-		if (!Entries.IsEmpty())
+		if (Entries.Num() > 0)
 		{
 			Restore(*Current, Entries);
 		}

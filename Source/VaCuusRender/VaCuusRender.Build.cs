@@ -98,6 +98,9 @@ public class VaCuusRender : ModuleRules
 		// whole, which puts the version macro's include ahead of their own header; UBT 4.27's
 		// first-include check would refuse that.
 		bEnforceIWYU = false;
+		// UE 4.27 keeps the post-process inputs and ScreenPass.h in the renderer's private headers
+		// (VaCuusWorldTonemap and its test); UE5 made them public.
+		PrivateIncludePaths.Add(System.IO.Path.Combine(EngineDirectory, "Source", "Runtime", "Renderer", "Private"));
 #endif
 
 		PublicDependencyModuleNames.AddRange(new string[] {

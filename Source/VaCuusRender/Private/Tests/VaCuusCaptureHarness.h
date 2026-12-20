@@ -19,6 +19,7 @@
 #include "RenderingThread.h"
 #include "RHICommandList.h"
 #include "RHIGPUReadback.h"
+#include "VaCuusLegacyRHICompat.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -86,7 +87,7 @@ inline TArray<FColor> Draw(const FCaptureSink& Sink, int32 Samples, FIntPoint Si
 			Replayer.Replay(RHICmdList, *Sink.Buffers.Last());
 			if (FRHITexture* Target = Replayer.GetOutputRT())
 			{
-				if (Target->GetSizeXY() != Size)
+				if (VaCuusRHI::GetSizeXY(Target) != Size)
 				{
 					Replayer.ReleaseResources();
 					return;
@@ -94,19 +95,16 @@ inline TArray<FColor> Draw(const FCaptureSink& Sink, int32 Samples, FIntPoint Si
 				RHICmdList.Transition(FRHITransitionInfo(Target, ERHIAccess::SRVMask, ERHIAccess::CopySrc));
 				FRHIGPUTextureReadback Readback(TEXT("VaCuusLayerReadback"));
 				Readback.EnqueueCopy(RHICmdList, Target);
-				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				VaCuusRHI::WaitForGPU(RHICmdList);
 				int32 Pitch = 0;
-				if (Readback.IsReady())
+				if (const void* Data = VaCuusRHI::LockTextureReadback(RHICmdList, Readback, Pitch))
 				{
-					if (const void* Data = Readback.Lock(Pitch))
+					const FColor* Rows = static_cast<const FColor*>(Data);
+					for (int32 Y = 0; Y < Size.Y; ++Y)
 					{
-						const FColor* Rows = static_cast<const FColor*>(Data);
-						for (int32 Y = 0; Y < Size.Y; ++Y)
-						{
-							Pixels.Append(Rows + int64(Y) * Pitch, Size.X);
-						}
-						Readback.Unlock();
+						Pixels.Append(Rows + int64(Y) * Pitch, Size.X);
 					}
+					Readback.Unlock();
 				}
 			}
 			Replayer.ReleaseResources();

@@ -43,8 +43,8 @@ bool FVaCuusRecorderTest::RunTest(const FString& Parameters)
 	if (!Thread) return false;
 	ON_SCOPE_EXIT { Module.StopUIThread(); };
 	const auto Id = Thread->AllocateViewId();
-	Thread->EnqueueAddView(Id, MakeUnique<VaCuusAgentTest::FInputHost>(), FIntPoint(480, 360), MakeShared<FVaCuusViewStatus>());
-	const auto Model = MakeShared<FVaCuusBoundModel>(TEXT("stats"), FVaCuusArrayTestModel::StaticStruct());
+	Thread->EnqueueAddView(Id, MakeUnique<VaCuusAgentTest::FInputHost>(), FIntPoint(480, 360), MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>());
+	const auto Model = MakeShared<FVaCuusBoundModel, ESPMode::ThreadSafe>(TEXT("stats"), FVaCuusArrayTestModel::StaticStruct());
 	Thread->EnqueueBindModel(Id, Model);
 	FVaCuusArrayTestModel Data;
 	Data.Scalar = 5;
@@ -68,7 +68,7 @@ bool FVaCuusRecorderTest::RunTest(const FString& Parameters)
 	};
 	auto Query = [&](const TCHAR* Request)
 	{
-		auto Q = MakeShared<FVaCuusAgentQuery>();
+		auto Q = MakeShared<FVaCuusAgentQuery, ESPMode::ThreadSafe>();
 		Q->Request = Request;
 		Thread->EnqueueAgent(Id, Q);
 		for (int I = 0; I < 5 && !Q->Ready.load(std::memory_order_acquire); ++I)

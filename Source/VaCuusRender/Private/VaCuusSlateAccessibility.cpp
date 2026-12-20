@@ -57,8 +57,14 @@ public:
 		Node = InNode;
 		SetEnabled(!Node.bDisabled);
 		if (bGainedFocus && FSlateApplication::IsInitialized())
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+			// 4.27 takes the event's fields as arguments, not as one struct.
+			FSlateApplication::Get().GetAccessibleMessageHandler()->OnWidgetEventRaised(
+				AsShared(), EAccessibleEvent::FocusChange, false, true);
+#else
 			FSlateApplication::Get().GetAccessibleMessageHandler()->OnWidgetEventRaised(
 				{AsShared(), EAccessibleEvent::FocusChange, false, true});
+#endif
 	}
 
 	void Activate()

@@ -25,8 +25,14 @@ float4 MainPS(float4 Position : SV_POSITION, float2 UV : TEXCOORD0) : SV_Target0
 	// original depth. Only the depth lookup follows the scene's TAA jitter.
 	float2 ViewUV = (Position.xy - OutputMinAndInvSize.xy) * OutputMinAndInvSize.zw;
 	ViewUV += View.TemporalAAJitter.xy * float2(0.5, -0.5);
+#if defined(VACUUS_LEGACY_VIEW_RECT)
+	// UE 4.27's view uniform has the rect as floats.
+	uint2 DepthSize = uint2(View.ViewSizeAndInvSize.xy);
+	uint2 Pixel = uint2(View.ViewRectMin.xy) + min(uint2(saturate(ViewUV) * DepthSize), DepthSize - 1);
+#else
 	uint2 DepthSize = View.ViewRectMinAndSize.zw;
 	uint2 Pixel = View.ViewRectMinAndSize.xy + min(uint2(saturate(ViewUV) * DepthSize), DepthSize - 1);
+#endif
 	float SceneDeviceZ = PanelSceneDepth.Load(int3(Pixel, 0)).r;
 	// Unreal uses reversed device Z. Equality passes for a flush panel.
 	clip(Position.z - SceneDeviceZ);

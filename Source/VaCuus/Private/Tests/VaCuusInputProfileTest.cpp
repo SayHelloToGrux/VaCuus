@@ -16,14 +16,44 @@
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "Misc/ScopeExit.h"
-#include "PlayerMappableKeySettings.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "PlayerMappableKeySettings.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
+#endif
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusInputProfileTest, "VaCuus.Game.InputProfile",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+// UE 4.27's Enhanced Input has no user settings or key profiles: every profile entry point
+// must refuse cleanly, and the request validation that needs no profile still runs.
+bool FVaCuusInputProfileTest::RunTest(const FString& Parameters)
+{
+	using Status = EVaCuusRebindStatus;
+	TestNull(TEXT("No profile to watch on 4.27"), UVaCuusInputProfile::WatchInputProfile(nullptr, nullptr));
+
+	TStrongObjectPtr<UVaCuusInputProfile> Watcher(NewObject<UVaCuusInputProfile>());
+	TestFalse(TEXT("Refresh has nothing to read"), Watcher->Refresh());
+	FVaCuusInputBinding Binding;
+	Binding.Action = TEXT("Climb");
+	Binding.Key = TEXT("SpaceBar");
+	TestTrue(TEXT("Rebind is unavailable"), Watcher->RebindKey(Binding, EKeys::J).Status == Status::Unavailable);
+	TestTrue(TEXT("Reset is unavailable"), Watcher->ResetKey(Binding).Status == Status::Unavailable);
+	TestTrue(TEXT("Another event is still an invalid request"),
+		Watcher->RebindFromEvent(TEXT("jump"), {}).Status == Status::InvalidRequest);
+	TArray<FVaCuusJsKeyValue> Request;
+	Request.SetNum(6);
+	TestTrue(TEXT("A rebind request is unavailable"), Watcher->RebindFromEvent(TEXT("rebind"), Request).Status == Status::Unavailable);
+	TestFalse(TEXT("No rows to find"), Watcher->FindBinding(TEXT("Climb"), 0, NAME_None, Binding));
+
+	UInputAction* Action = NewObject<UInputAction>();
+	TestEqual(TEXT("No player, no keys"), UVaCuusInputProfile::ResolveActionKeys(nullptr, Action).Num(), 0);
+	Watcher->Stop();
+	return true;
+}
+#else
 bool FVaCuusInputProfileTest::RunTest(const FString& Parameters)
 {
 	if (!FPlatformProcess::SupportsMultithreading())
@@ -139,5 +169,6 @@ bool FVaCuusInputProfileTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Old watcher cannot mutate settings"), Watcher->ResetKey(Current).Status == Status::Unavailable);
 	return true;
 }
+#endif
 
 #endif

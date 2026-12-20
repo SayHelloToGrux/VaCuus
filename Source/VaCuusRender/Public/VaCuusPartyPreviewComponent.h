@@ -60,7 +60,7 @@ public:
 	virtual void StopPreview() override;
 
 protected:
-	virtual bool HasPreviewSubjects() const override { return !Members.IsEmpty() || Super::HasPreviewSubjects(); }
+	virtual bool HasPreviewSubjects() const override { return Members.Num() > 0 || Super::HasPreviewSubjects(); }
 	virtual bool AdvancePreviewPose(float Seconds) override;
 
 private:
@@ -69,10 +69,10 @@ private:
 	void RefreshLighting(UVaCuusScenePreviewComponent* Member);
 
 	UPROPERTY(Transient)
-	TMap<FName, TObjectPtr<UVaCuusScenePreviewComponent>> Members;
+	TMap<FName, UVaCuusScenePreviewComponent*> Members;
 
 	UPROPERTY(Transient)
-	TMap<FName, TObjectPtr<UPointLightComponent>> Lights;
+	TMap<FName, UPointLightComponent*> Lights;
 
 	TMap<FName, FQuat> Orientations;
 };

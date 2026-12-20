@@ -130,7 +130,7 @@ bool FVaCuusPreserveStateTest::RunTest(const FString&)
 
 	auto Owned = MakeUnique<FHost>();
 	auto* Host = Owned.Get();
-	auto Status = MakeShared<FVaCuusViewStatus>();
+	auto Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 	const uint32 Id = Worker.AllocateViewId();
 	Worker.EnqueueAddView(Id, MoveTemp(Owned), FIntPoint(640, 480), Status);
 	uint64 Serial = 0;

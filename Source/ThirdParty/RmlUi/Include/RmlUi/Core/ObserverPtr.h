@@ -79,6 +79,11 @@ public:
 	// Comparison operators return true when they point to the same object, or they are both nullptr or expired.
 	bool operator==(const T* other) const noexcept { return get() == other; }
 	bool operator==(const ObserverPtr<T>& other) const noexcept { return get() == other.get(); }
+#if !defined(__cpp_impl_three_way_comparison)
+	// VaCuus UE 4.27 port: C++17 does not rewrite != into the == above.
+	bool operator!=(const T* other) const noexcept { return get() != other; }
+	bool operator!=(const ObserverPtr<T>& other) const noexcept { return get() != other.get(); }
+#endif
 
 	// Retrieve the pointer to the observed object if we have one and it's still alive.
 	T* get() const noexcept { return block ? static_cast<T*>(block->pointed_to_object) : nullptr; }

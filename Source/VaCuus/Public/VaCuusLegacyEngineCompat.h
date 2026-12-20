@@ -13,7 +13,7 @@
  * declarations -- UnrealHeaderTool cannot be given version-conditional declarations, see the
  * port note docs/ue4.27-port.md), spelled in terms of what 4.27 already has:
  *
- *   - FVector2f / FVector3f / FVector4f / FMatrix44f: UE5 split each math type into a double
+ *   - FVector2f / FVector3f / FVector4f / FMatrix44f / FQuat4f: UE5 split each math type into a double
  *     default (FVector) and a float twin (FVector3f). In 4.27 the plain types ARE the float
  *     ones, so the float names alias them exactly -- same layout, same shader-parameter size.
  *   - TObjectPtr<T>: UE5's object handle. 4.27 has none; this is a thin raw-pointer wrapper
@@ -24,7 +24,7 @@
  *   - EAllowShrinking::No/Yes: plain bools, which is what 4.27's TArray takes there.
  *   - UE::Tasks (Launch/FTask/Wait) and UE_SOURCE_LOCATION, on the 4.27 task graph.
  *   - TSpscQueue/TMpscQueue over TQueue, and UE_JOIN over PREPROCESSOR_JOIN.
- *   - UE_SMALL_NUMBER / UE_KINDA_SMALL_NUMBER / UE_PI over the 4.27 names.
+ *   - UE_SMALL_NUMBER / UE_KINDA_SMALL_NUMBER / UE_PI over the 4.27 names, and UE_DOUBLE_PI.
  *   - FTSTicker: UE5's thread-safe core ticker.
  * Below the 4.x block, for both engines: VaCuusGetElementSize (FProperty element size) and
  * TVaCuusThreadSafeStrongPtr (the model layer's struct reference, taken on the UI thread). 4.27 has FTicker (game thread only); every
@@ -44,6 +44,7 @@ using FVector2f = FVector2D;
 using FVector3f = FVector;
 using FVector4f = FVector4;
 using FMatrix44f = FMatrix;
+using FQuat4f = FQuat;
 
 /** UE 4.27 app clocks sampled as a unit on the game thread. */
 struct FVaCuusLegacyAppTime
@@ -262,6 +263,9 @@ inline bool Wait(const TArray<FTask>& Tasks, FTimespan Timeout)
 #endif
 #ifndef UE_PI
 #define UE_PI PI
+#endif
+#ifndef UE_DOUBLE_PI
+#define UE_DOUBLE_PI (3.141592653589793238462643383279502884197169399)
 #endif
 
 #ifndef UE_JOIN

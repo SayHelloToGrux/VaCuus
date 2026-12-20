@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "Misc/EngineVersionComparison.h"
 #include "Scalability.h"
 
 #include "VaCuusGameSettings.generated.h"
@@ -67,7 +68,7 @@ public:
 
 	/** Optional mix target. Defaults to the project's default sound class and its children. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VaCuus|Settings")
-	TObjectPtr<USoundClass> VolumeClass;
+	USoundClass* VolumeClass = nullptr;
 
 	UPROPERTY(BlueprintAssignable, Category="VaCuus|Settings")
 	FVaCuusSettingsChanged OnSettingsChanged;
@@ -108,17 +109,22 @@ private:
 	void FinishTransaction();
 
 	UPROPERTY(Transient)
-	TObjectPtr<UGameUserSettings> Target;
+	UGameUserSettings* Target = nullptr;
 
 	UPROPERTY(Transient)
-	TObjectPtr<USoundMix> Mix;
+	USoundMix* Mix = nullptr;
 
 	UPROPERTY(Transient)
-	TObjectPtr<USoundClass> BoundClass;
+	USoundClass* BoundClass = nullptr;
 
 	FVaCuusGameOptions Committed;
 	FVaCuusGameOptions Active;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 4.27 has only the default constructor (all levels at 3); the value is overwritten before use.
+	Scalability::FQualityLevels SavedQuality;
+#else
 	Scalability::FQualityLevels SavedQuality{false};
+#endif
 	bool bEditing = false;
 	bool bDisplayChanged = false;
 	bool bRendererChanged = false;

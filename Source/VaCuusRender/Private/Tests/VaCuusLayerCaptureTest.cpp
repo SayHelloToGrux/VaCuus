@@ -88,8 +88,8 @@ bool FVaCuusLayerCaptureTest::RunTest(const FString& Parameters)
 		Module.StopUIThread();
 	};
 
-	const TSharedRef<FCaptureSink> Sink = MakeShared<FCaptureSink>();
-	const TSharedRef<FVaCuusViewStatus> Status = MakeShared<FVaCuusViewStatus>();
+	const TSharedRef<FCaptureSink, ESPMode::ThreadSafe> Sink = MakeShared<FCaptureSink, ESPMode::ThreadSafe>();
+	const TSharedRef<FVaCuusViewStatus, ESPMode::ThreadSafe> Status = MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>();
 
 	TUniquePtr<FVaCuusRmlDocumentHost> OwnedHost = MakeUnique<FVaCuusRmlDocumentHost>(Sink);
 
@@ -122,14 +122,14 @@ bool FVaCuusLayerCaptureTest::RunTest(const FString& Parameters)
 	}
 
 	const FVaCuusCommandBuffer& Last = *Sink->Buffers.Last();
-	TestTrue(TEXT("hover reuses cached textures"), Last.NewLayerTextures.IsEmpty());
+	TestTrue(TEXT("hover reuses cached textures"), Last.NewLayerTextures.Num() == 0);
 	int32 NumCaptures = 0;
 	for (const auto& Buffer : Sink->Buffers)
 	{
 		for (const FVaCuusLayerTextureData& Capture : Buffer->NewLayerTextures)
 		{
 			++NumCaptures;
-			TestTrue(TEXT("captured shadow includes its draw commands"), !Capture.Commands.IsEmpty());
+			TestTrue(TEXT("captured shadow includes its draw commands"), Capture.Commands.Num() > 0);
 			TestTrue(TEXT("the hover frame references the cached shadow"), Last.Commands.ContainsByPredicate(
 				[&Capture](const FVaCuusCommand& Command)
 				{
@@ -152,9 +152,9 @@ bool FVaCuusLayerCaptureTest::RunTest(const FString& Parameters)
 	// BoxShadowCache.cpp:37-59 stores a callback texture and geometry owned
 	// by one render manager. The next view needs its own resources even if
 	// every byte of its stylesheet matches a document that is still alive.
-	const auto SecondSink = MakeShared<FCaptureSink>();
+	const auto SecondSink = MakeShared<FCaptureSink, ESPMode::ThreadSafe>();
 	const uint32 SecondView = UIThread->AllocateViewId();
-	UIThread->EnqueueAddView(SecondView, MakeUnique<FVaCuusRmlDocumentHost>(SecondSink), GViewSize, MakeShared<FVaCuusViewStatus>());
+	UIThread->EnqueueAddView(SecondView, MakeUnique<FVaCuusRmlDocumentHost>(SecondSink), GViewSize, MakeShared<FVaCuusViewStatus, ESPMode::ThreadSafe>());
 	UIThread->EnqueueLoadDocumentFromMemory(SecondView, GDocument, 1);
 	if (!TestTrue(TEXT("second view frames ran"), RunFrames(*UIThread, 4)))
 	{

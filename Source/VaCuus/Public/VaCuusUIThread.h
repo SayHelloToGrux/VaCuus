@@ -228,7 +228,7 @@ public:
 
 	void EnqueueShutdown();
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-	void EnqueueAgent(uint32 ViewId, TSharedRef<FVaCuusAgentQuery> Query);
+	void EnqueueAgent(uint32 ViewId, TSharedRef<FVaCuusAgentQuery, ESPMode::ThreadSafe> Query);
 #endif
 
 	/**
@@ -592,7 +592,7 @@ private:
 	/** Answers every pending query against the tree this frame just laid out, then empties the list. */
 	void AnswerBoundsQueries(bool bShuttingDown);
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-	TArray<TPair<uint32, TSharedRef<FVaCuusAgentQuery>>> AgentRequests;
+	TArray<TPair<uint32, TSharedRef<FVaCuusAgentQuery, ESPMode::ThreadSafe>>> AgentRequests;
 	void RecordAgentModel(uint32 ViewId, const FVaCuusBoundModel& Model);
 	void AnswerAgent(uint32 ViewId, FVaCuusAgentQuery& Query);
 #endif

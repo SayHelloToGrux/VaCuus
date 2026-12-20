@@ -724,7 +724,7 @@ private:
 	friend class UVaCuusInputProfile;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UVaCuusInputProfile> InputProfile;
+	UVaCuusInputProfile* InputProfile = nullptr;
 
 	/** Copies the newest published snapshot into CachedSnapshot, if there is a newer one. */
 	void RefreshSnapshot();

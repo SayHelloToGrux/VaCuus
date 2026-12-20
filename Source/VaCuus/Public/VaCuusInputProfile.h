@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "InputCoreTypes.h"
+#include "Misc/EngineVersionComparison.h"
 #include "UObject/Object.h"
 #include "VaCuusJsValue.h"
 
@@ -81,7 +82,13 @@ struct VACUUS_API FVaCuusRebindResult
 	FString Detail;
 };
 
-/** A view-owned subscription to one local player's active Enhanced Input profile. */
+/**
+ * A view-owned subscription to one local player's active Enhanced Input profile.
+ *
+ * UE 4.27: Enhanced Input there has no user settings or player-mappable key profiles, so
+ * WatchInputProfile returns null, the rebind calls answer Unavailable and Refresh fails.
+ * ResolveActionKeys works: it reads the active mapping contexts.
+ */
 UCLASS(BlueprintType)
 class VACUUS_API UVaCuusInputProfile : public UObject
 {
@@ -93,9 +100,11 @@ public:
 	static UVaCuusInputProfile* WatchInputProfile(UVaCuusView* View, APlayerController* Player,
 		const FString& ModelName = TEXT("controls"));
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	/** For custom settings providers. The caller owns the settings instance. */
 	static UVaCuusInputProfile* WatchSettings(UVaCuusView* View, UEnhancedInputUserSettings* Settings,
 		const FString& ModelName = TEXT("controls"));
+#endif
 
 	/** Runtime action keys include active mappings that are not player-mappable. */
 	UFUNCTION(BlueprintPure, Category = "VaCuus|Input")
@@ -127,14 +136,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "VaCuus|Input")
 	void Stop();
 
-private:
-	UFUNCTION()
+	// UE 4.27's header tool cannot evaluate this guard and skips the block, but it refuses a
+	// line that starts with UFUNCTION inside one: each line starts with the access specifier.
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
+	private: UFUNCTION()
 	void OnSettingsChanged(UEnhancedInputUserSettings* Updated);
-	UFUNCTION()
+	private: UFUNCTION()
 	void OnProfileChanged(const UEnhancedPlayerMappableKeyProfile* Active);
-	UFUNCTION()
+	private: UFUNCTION()
 	void OnMappingRegistered(const UInputMappingContext* Context);
+#endif
 
+private:
 	FVaCuusRebindResult Change(const FVaCuusInputBinding& Binding, FKey Key, bool bReset, bool bAllowConflict);
 
 	TWeakObjectPtr<UVaCuusView> OwnerView;

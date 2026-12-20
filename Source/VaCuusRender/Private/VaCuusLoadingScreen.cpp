@@ -2,6 +2,8 @@
 
 #include "VaCuusLoadingScreen.h"
 
+#include "Misc/EngineVersionComparison.h"
+
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/StreamableManager.h"
@@ -253,7 +255,16 @@ bool UVaCuusLoadingScreen::PrepareMapLoadingScreen(const FText& Label)
 {
 	check(IsInGameThread());
 	IGameMoviePlayer* Movies = IsMoviePlayerEnabled() ? GetMoviePlayer() : nullptr;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 4.27 cannot be asked whether the movie player is initialized. The engine
+	// initializes it whenever Slate has a renderer outside commandlets and
+	// dedicated servers (LaunchEngineLoop.cpp:3160-3181), so ask that instead.
+	const bool bMoviesReady = !IsRunningCommandlet() && !IsRunningDedicatedServer() &&
+		FSlateApplication::IsInitialized() && FSlateApplication::Get().GetRenderer();
+	if (!Movies || !bMoviesReady || Movies->IsMovieCurrentlyPlaying() ||
+#else
 	if (!Movies || !Movies->IsInitialized() || Movies->IsMovieCurrentlyPlaying() ||
+#endif
 		Movies->LoadingScreenIsPrepared() || !FSlateApplication::IsInitialized())
 	{
 		return false;

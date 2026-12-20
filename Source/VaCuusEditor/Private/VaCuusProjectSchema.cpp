@@ -6,11 +6,16 @@
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/EngineVersionComparison.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonSerializer.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Engine/UserDefinedStruct.h"
+#else
 #include "StructUtils/UserDefinedStruct.h"
+#endif
 #include "UObject/UObjectGlobals.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -84,7 +89,7 @@ static bool BuildSchema(const FJsonObject& Config, FJsonObject& Schema, FString&
 {
 	check(IsInGameThread());
 	const TSharedPtr<FJsonObject>* Models = nullptr;
-	if (!Config.TryGetObjectField(TEXT("models"), Models) || (*Models)->Values.IsEmpty())
+	if (!Config.TryGetObjectField(TEXT("models"), Models) || (*Models)->Values.Num() == 0)
 	{
 		Error = TEXT("Expected a non-empty models object mapping view model names to struct paths");
 		return false;
@@ -129,7 +134,7 @@ static bool BuildSchema(const FJsonObject& Config, FJsonObject& Schema, FString&
 		// Reuse the production exposure rules and Blueprint authored names. Never retain
 		// the layout's property pointers across another asset load or a struct recompile.
 		const FVaCuusModelLayout Layout(Type);
-		if (Layout.GetFields().IsEmpty())
+		if (Layout.GetFields().Num() == 0)
 		{
 			Error = FString::Printf(TEXT("Model '%s' (%s) has no bindable fields. Check Edit or Blueprint visibility"), *Name, *Path);
 			return false;

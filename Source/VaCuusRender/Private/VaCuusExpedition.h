@@ -55,16 +55,16 @@ private:
 	void UpdateMotion();
 
 	UPROPERTY(Transient)
-	TObjectPtr<UVaCuusFeedback> Feedback;
+	UVaCuusFeedback* Feedback = nullptr;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UVaCuusGameSettings> Settings;
+	UVaCuusGameSettings* Settings = nullptr;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UVaCuusPartyPreviewComponent> Party;
+	UVaCuusPartyPreviewComponent* Party = nullptr;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UVaCuusMediaSurface> Sky;
+	UVaCuusMediaSurface* Sky = nullptr;
 
 	TWeakObjectPtr<UVaCuusView> Document;
 	int32 Skins[3] = {0, 1, 2};

@@ -109,7 +109,7 @@ public:
 		Document = nullptr;
 		Previous.Reset();
 		if (!Failure.IsEmpty()) return Failure;
-		if (Steps.IsEmpty()) return TEXT("No supported actions recorded");
+		if (Steps.Num() == 0) return TEXT("No supported actions recorded");
 		Push(TEXT("wait"), MakeShared<FJsonValueNumber>(4));
 		Out.SetArrayField(TEXT("scenario"), MoveTemp(Steps));
 		Out.SetNumberField(TEXT("skipped"), Skipped);

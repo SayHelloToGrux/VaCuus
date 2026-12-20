@@ -375,7 +375,7 @@ public:
 	 * undone on focus loss, and a leaked override would silently kill arrow-key
 	 * navigation for that user after leaving the view.
 	 */
-	bool IsNavigationConfigOverridden_Debug() const { return !NavigationOverrides.IsEmpty(); }
+	bool IsNavigationConfigOverridden_Debug() const { return NavigationOverrides.Num() > 0; }
 
 	/**
 	 * How many navigation key presses the analog throttle has synthesized.

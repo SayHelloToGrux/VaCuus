@@ -5,6 +5,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Misc/EngineVersionComparison.h"
 
 #if !UE_BUILD_SHIPPING
 #include "Materials/MaterialInterface.h"
@@ -33,7 +34,11 @@ static UStaticMesh* BuildCrystal()
 	const FName Slot(TEXT("Ice"));
 	Attributes.GetPolygonGroupMaterialSlotNames()[Group] = Slot;
 	auto UVs = Attributes.GetVertexInstanceUVs();
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	UVs.SetNumIndices(1);
+#else
 	UVs.SetNumChannels(1);
+#endif
 
 	// Each facet needs separate color endpoints and a hard normal. Unreal's
 	// fast build converts linear colors to sRGB bytes (StaticMesh.cpp:9235-9251).
@@ -103,7 +108,9 @@ static UStaticMesh* BuildCrystal()
 	auto* Mesh = NewObject<UStaticMesh>(GetTransientPackage(), NAME_None, RF_Transient);
 	Mesh->GetStaticMaterials().Add(FStaticMaterial(Surface, Slot));
 	UStaticMesh::FBuildMeshDescriptionsParams Build;
-	Build.bFastBuild = true;
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
+	Build.bFastBuild = true; // 4.27 has no fast build
+#endif
 	Build.bMarkPackageDirty = false;
 	Build.bCommitMeshDescription = false;
 	return Mesh->BuildFromMeshDescriptions({&Geometry}, Build) ? Mesh : nullptr;

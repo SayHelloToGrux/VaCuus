@@ -46,7 +46,7 @@
 #include "RenderingThread.h"
 #include "TextureResource.h"
 #include "UObject/StrongObjectPtr.h"
-#if WITH_EDITOR
+#if WITH_EDITOR && !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "AssetCompilingManager.h"
 #endif
 
@@ -186,8 +186,10 @@ bool FVaCuusPartyTest::RunTest(const FString& Parameters)
 	auto* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/Tutorial/SubEditors/TutorialAssets/Character/TutorialTPP.TutorialTPP"));
 	auto* Walk = LoadObject<UAnimSequence>(nullptr, TEXT("/Engine/Tutorial/SubEditors/TutorialAssets/Character/Tutorial_Walk_Fwd.Tutorial_Walk_Fwd"));
 	if (!TestNotNull(TEXT("Body"), Mesh) || !TestNotNull(TEXT("Walk"), Walk)) return false;
+#if WITH_EDITOR && !UE_VERSION_OLDER_THAN(5, 0, 0)
 	UObject* Inputs[] = {Cube, Mesh, Walk};
 	FAssetCompilingManager::Get().FinishCompilationForObjects(Inputs);
+#endif
 	TestTrue(TEXT("Two independent UE characters"), A->SetPreviewCharacter(Mesh, Walk) && B->SetPreviewCharacter(Mesh, Walk));
 	B->SetPreviewAnimationPaused(true);
 #else
@@ -208,15 +210,15 @@ bool FVaCuusPartyTest::RunTest(const FString& Parameters)
 	Group->SetPreviewCamera(1.6f, FVector2D(0, 24));
 	A->SetPreviewCamera(2.f, FVector2D(0, 66));
 	Tick(.12f);
-	TestTrue(TEXT("Both subjects turn in place"), FMath::IsNearlyEqual(A->GetRelativeRotation().Yaw, 27., .01) &&
-		FMath::IsNearlyEqual(B->GetRelativeRotation().Yaw, 27., .01) && A->GetRelativeLocation().Y == -55);
+	TestTrue(TEXT("Both subjects turn in place"), FMath::IsNearlyEqual(double(A->GetRelativeRotation().Yaw), 27., .01) &&
+		FMath::IsNearlyEqual(double(B->GetRelativeRotation().Yaw), 27., .01) && A->GetRelativeLocation().Y == -55);
 	TestTrue(TEXT("One camera controls the whole party"), Cameras[0]->GetRelativeLocation().Z == 24);
 	Group->DegreesPerSecond = 24.f;
 	Tick(.5f);
 	Group->DegreesPerSecond = 0.f;
 	TestTrue(TEXT("Group speed turns both slots without a mesh at the root"),
-		FMath::IsNearlyEqual(A->GetRelativeRotation().Yaw, 39., .01) &&
-		FMath::IsNearlyEqual(B->GetRelativeRotation().Yaw, 39., .01));
+		FMath::IsNearlyEqual(double(A->GetRelativeRotation().Yaw), 39., .01) &&
+		FMath::IsNearlyEqual(double(B->GetRelativeRotation().Yaw), 39., .01));
 	TestTrue(TEXT("Equipment receives portrait light"), A->GetPreviewEquipment(TEXT("Pack"))->LightingChannels.bChannel2);
 #if WITH_EDITOR
 	TestTrue(TEXT("One paused member does not freeze another"), A->GetPreviewAnimationTime() > 0 && B->GetPreviewAnimationTime() == 0);
@@ -346,7 +348,7 @@ bool FVaCuusExpeditionViewTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The new leader comes to the front"), First && Second &&
 		Second->GetRelativeLocation().X < First->GetRelativeLocation().X);
 	TestTrue(TEXT("Inspection controls update the same camera"), FMath::IsNearlyEqual(Party->CameraZoom, 1.3f) &&
-		FMath::IsNearlyEqual(Party->ItemRotation.Yaw, -22., .01));
+		FMath::IsNearlyEqual(double(Party->ItemRotation.Yaw), -22., .01));
 	const auto Draft = Settings->ReadSettings();
 	TestTrue(TEXT("The live JS preview adjusts gain and motion"), Draft.bReducedMotion && Draft.bHighContrast &&
 		!Draft.bHaptics && FMath::IsNearlyEqual(Draft.Volume, .37f));

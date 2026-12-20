@@ -95,7 +95,7 @@ int32 UVaCuusPanelScheduler::SelectRate(const FVaCuusPanelUpdatePolicy& Policy, 
 			return FMath::Clamp(Policy.NearFramesPerSecond, 0, 240);
 		}
 	}
-	if (Cameras.IsEmpty())
+	if (Cameras.Num() == 0)
 	{
 		return FMath::Clamp(Policy.NearFramesPerSecond, 0, 240);
 	}
@@ -114,7 +114,11 @@ void UVaCuusPanelScheduler::Tick(float DeltaTime)
 		{
 			FViewport* Viewport = Player && Player->ViewportClient ? Player->ViewportClient->Viewport : nullptr;
 			FSceneViewProjectionData Projection;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+			if (!Viewport || (GEngine && GEngine->IsStereoscopic3D(Viewport)) || !Player->GetProjectionData(Viewport, eSSP_FULL, Projection))
+#else
 			if (!Viewport || (GEngine && GEngine->IsStereoscopic3D(Viewport)) || !Player->GetProjectionData(Viewport, Projection))
+#endif
 			{
 				Cameras.Reset();
 				break;

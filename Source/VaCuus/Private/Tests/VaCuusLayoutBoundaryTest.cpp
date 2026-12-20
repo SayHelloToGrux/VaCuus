@@ -3,6 +3,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "VaCuusEngine.h"
+#include "VaCuusTestCompat.h"
 
 #include <RmlUi/Core.h>
 
@@ -127,7 +128,7 @@ bool FVaCuusLayoutBoundaryTest::RunTest(const FString& Parameters)
 	};
 
 	// #static, once, at its first full pass; not again on the full passes after it.
-	AddExpectedMessagePlain(TEXT("layout-boundary ignored"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	VaCuusExpectMessage(*this, TEXT("layout-boundary ignored"), ELogVerbosity::Warning, 1);
 
 	Rml::ElementDocument* Document = Context->LoadDocumentFromMemory(GDocument, "vacuus://layout_boundary.rml");
 	if (!TestNotNull(TEXT("Document"), Document))

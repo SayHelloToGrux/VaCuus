@@ -17,6 +17,7 @@
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/EngineVersionComparison.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -36,7 +37,11 @@ static FValues Margin(const FMargin& M)
 
 static FString Color(const FLinearColor& C)
 {
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	return FString(TEXT("#")) + C.ToFColor(true).ToHex();
+#else
 	return FString(TEXT("#")) + C.ToFColorSRGB().ToHex();
+#endif
 }
 
 // Export designer templates directly. Constructing a user widget could run Blueprint code
@@ -72,6 +77,39 @@ static TSharedPtr<FJsonObject> Node(UWidget* W, int32 Depth, int32& Count)
 		Out->SetArrayField(TEXT("margin"), Margin(Padding));
 		if (Size.SizeRule == ESlateSizeRule::Fill) Out->SetNumberField(TEXT("grow"), Size.Value);
 	};
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// UE 4.27's UMG has these as public properties; UE 5.1 put getters in front of them.
+	if (auto* S = Cast<UHorizontalBoxSlot>(W->Slot)) SetBox(S->Padding, S->Size);
+	if (auto* S = Cast<UVerticalBoxSlot>(W->Slot)) SetBox(S->Padding, S->Size);
+	if (auto* S = Cast<UButtonSlot>(W->Slot)) Out->SetArrayField(TEXT("margin"), Margin(S->Padding));
+	if (auto* S = Cast<UOverlaySlot>(W->Slot)) Out->SetArrayField(TEXT("margin"), Margin(S->Padding));
+	if (auto* Text = Cast<UTextBlock>(W))
+	{
+		Out->SetStringField(TEXT("text"), Text->GetText().ToString());
+		Out->SetNumberField(TEXT("fontSize"), Text->Font.Size);
+		if (Text->ColorAndOpacity.IsColorSpecified())
+			Out->SetStringField(TEXT("color"), Color(Text->ColorAndOpacity.GetSpecifiedColor()));
+	}
+	if (auto* Button = Cast<UButton>(W))
+		Out->SetStringField(TEXT("background"), Color(Button->BackgroundColor));
+	if (auto* Border = Cast<UBorder>(W))
+	{
+		Out->SetArrayField(TEXT("padding"), Margin(Border->Padding));
+		Out->SetStringField(TEXT("background"), Color(Border->BrushColor));
+	}
+	if (auto* Image = Cast<UImage>(W))
+	{
+		Out->SetStringField(TEXT("asset"), GetPathNameSafe(Image->Brush.GetResourceObject()));
+		Out->SetStringField(TEXT("tint"), Color(Image->ColorAndOpacity));
+	}
+	if (auto* Box = Cast<USizeBox>(W))
+	{
+		if (Box->bOverride_WidthOverride) Out->SetNumberField(TEXT("width"), Box->WidthOverride);
+		if (Box->bOverride_HeightOverride) Out->SetNumberField(TEXT("height"), Box->HeightOverride);
+	}
+	if (auto* Scroll = Cast<UScrollBox>(W))
+		Out->SetBoolField(TEXT("horizontal"), Scroll->Orientation == Orient_Horizontal);
+#else
 	if (auto* S = Cast<UHorizontalBoxSlot>(W->Slot)) SetBox(S->GetPadding(), S->GetSize());
 	if (auto* S = Cast<UVerticalBoxSlot>(W->Slot)) SetBox(S->GetPadding(), S->GetSize());
 	if (auto* S = Cast<UButtonSlot>(W->Slot)) Out->SetArrayField(TEXT("margin"), Margin(S->GetPadding()));
@@ -102,6 +140,7 @@ static TSharedPtr<FJsonObject> Node(UWidget* W, int32 Depth, int32& Count)
 	}
 	if (auto* Scroll = Cast<UScrollBox>(W))
 		Out->SetBoolField(TEXT("horizontal"), Scroll->GetOrientation() == Orient_Horizontal);
+#endif
 
 	FValues Children;
 	if (auto* Panel = Cast<UPanelWidget>(W))

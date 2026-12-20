@@ -342,7 +342,7 @@ void FVaCuusJsScriptHost::OnDocumentClosing(uint32 ViewId)
 	else if (auto* Active = FindViewContext(ViewId); Active && !ReloadSnapshots.Contains(ViewId))
 	{
 		auto Bytes = VaCuusJsLiveState::Save(*Active);
-		if (!Bytes.IsEmpty())
+		if (Bytes.Num() > 0)
 		{
 			ReloadSnapshots.Add(ViewId, MoveTemp(Bytes));
 		}

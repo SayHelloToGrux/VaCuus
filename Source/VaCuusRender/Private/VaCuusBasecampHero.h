@@ -12,7 +12,7 @@ struct FVaCuusScoutOutfit
 	GENERATED_BODY()
 
 	UPROPERTY(Transient)
-	TMap<FName, TObjectPtr<UStaticMesh>> Pieces;
+	TMap<FName, UStaticMesh*> Pieces;
 
 	TMap<FName, FVector> Pivots;
 	int32 Light = INDEX_NONE;

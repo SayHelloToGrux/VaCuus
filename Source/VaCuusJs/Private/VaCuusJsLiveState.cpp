@@ -91,7 +91,7 @@ TArray<char> Save(FVaCuusJsViewContext& View)
 
 void Install(FVaCuusJsViewContext& View, const TArray<char>& Bytes)
 {
-	check(!Bytes.IsEmpty() && Bytes.Last() == '\0');
+	check(Bytes.Num() > 0 && Bytes.Last() == '\0');
 	JSContext* Ctx = View.GetContext();
 	bool bFailed;
 	{

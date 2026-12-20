@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "VaCuusLegacyEngineCompat.h"
 
 #include "VaCuusWorldMarkers.generated.h"
 
@@ -35,9 +36,9 @@ struct VACUUS_API FVaCuusMarkerTarget
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VaCuus")
 	EVaCuusMarkerAnchor Anchor = EVaCuusMarkerAnchor::Actor;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VaCuus", meta = (EditCondition = "Anchor == EVaCuusMarkerAnchor::Actor"))
-	TObjectPtr<AActor> Actor;
+	AActor* Actor = nullptr;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VaCuus", meta = (EditCondition = "Anchor == EVaCuusMarkerAnchor::Component"))
-	TObjectPtr<USceneComponent> Component;
+	USceneComponent* Component = nullptr;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VaCuus", meta = (EditCondition = "Anchor == EVaCuusMarkerAnchor::Component"))
 	FName Socket;
 	/** Absolute position for World Point. World-space offset for an actor or a component. */

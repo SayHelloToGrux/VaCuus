@@ -844,7 +844,7 @@ static void PumpCameraPan()
 	// for the whole session, which a linear pan would sweep away in seconds.
 	FRotator Rotation = PlayerController->GetControlRotation();
 	// The alpine backdrop has a finite width. Keep both edges outside the viewport.
-	const bool bAlpine = !GState->FeaturePanels.IsEmpty();
+	const bool bAlpine = GState->FeaturePanels.Num() > 0;
 	const float Sweep = bAlpine ? 4.0f : 10.0f;
 	Rotation.Yaw = (GState->bM5Demo || bAlpine)
 					   ? GState->CameraPanBaseYaw + Sweep * float(FMath::Sin(Elapsed * 0.5))
@@ -3069,7 +3069,13 @@ static FAutoConsoleCommand GFeatureCommand(
 	TEXT("Toggle a feature scene: hud, input, world, glass, materials, vectors, scene, radio, trail, ops, camp, expedition."),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		// 4.27's TTuple constructor is explicit, so it cannot be copy-list-initialized.
+		struct FScene { const TCHAR* Key; const TCHAR* Value; };
+		static const FScene Scenes[] = {
+#else
 		static const TPair<const TCHAR*, const TCHAR*> Scenes[] = {
+#endif
 			{TEXT("hud"), GFeatureHud},
 			{TEXT("input"), TEXT("Features/input.rml")},
 			{TEXT("world"), TEXT("Features/world.rml")},

@@ -9,7 +9,10 @@
 #include "GameplayTagContainer.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "UserSettings/EnhancedInputUserSettings.h"
+#endif
+#include "VaCuusDefines.h"
 #include "VaCuusView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VaCuusInputProfile)
@@ -21,16 +24,19 @@ static UEnhancedInputLocalPlayerSubsystem* GetInput(APlayerController* Player)
 	return IsValid(Player) ? ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(Player->GetLocalPlayer()) : nullptr;
 }
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 static FString KeyName(const FKey& Key)
 {
 	return Key.IsValid() ? Key.GetFName().ToString() : FString();
 }
+#endif
 
 static FString HardwareName(FName Hardware)
 {
 	return Hardware.IsNone() ? FString() : Hardware.ToString();
 }
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 static const TCHAR* Device(const FKey& Key)
 {
 	if (Key.IsGamepadKey()) return TEXT("gamepad");
@@ -70,6 +76,8 @@ static FVaCuusInputProfileData Read(const UEnhancedPlayerMappableKeyProfile& Pro
 	return Result;
 }
 
+#endif
+
 static FVaCuusRebindResult Result(EVaCuusRebindStatus Status, FString Detail = {})
 {
 	FVaCuusRebindResult Out;
@@ -83,9 +91,22 @@ UVaCuusInputProfile* UVaCuusInputProfile::WatchInputProfile(UVaCuusView* View, A
 	const FString& ModelName)
 {
 	check(IsInGameThread());
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// UE 4.27's Enhanced Input has no user settings and no player-mappable key profiles.
+	static bool bLogged = false;
+	if (!bLogged)
+	{
+		bLogged = true;
+		UE_LOG(LogVaCuus, Log, TEXT("WatchInputProfile: Enhanced Input key profiles are not available on UE 4.27"));
+	}
+	return nullptr;
+#else
 	const auto* Input = VaCuusInput::GetInput(Player);
 	return Input ? WatchSettings(View, Input->GetUserSettings(), ModelName) : nullptr;
+#endif
 }
+
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 
 UVaCuusInputProfile* UVaCuusInputProfile::WatchSettings(UVaCuusView* View, UEnhancedInputUserSettings* Settings,
 	const FString& ModelName)
@@ -109,16 +130,19 @@ UVaCuusInputProfile* UVaCuusInputProfile::WatchSettings(UVaCuusView* View, UEnha
 	Settings->OnMappingContextRegistered.AddDynamic(Watcher, &ThisClass::OnMappingRegistered);
 	return Watcher;
 }
+#endif
 
 void UVaCuusInputProfile::Stop()
 {
 	check(IsInGameThread());
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	if (UEnhancedInputUserSettings* Settings = UserSettings.Get())
 	{
 		Settings->OnSettingsChanged.RemoveDynamic(this, &ThisClass::OnSettingsChanged);
 		Settings->OnKeyProfileChanged.RemoveDynamic(this, &ThisClass::OnProfileChanged);
 		Settings->OnMappingContextRegistered.RemoveDynamic(this, &ThisClass::OnMappingRegistered);
 	}
+#endif
 	if (UVaCuusView* View = OwnerView.Get(); View && View->InputProfile == this)
 	{
 		View->InputProfile = nullptr;
@@ -137,6 +161,9 @@ TArray<FKey> UVaCuusInputProfile::ResolveActionKeys(APlayerController* Player, c
 bool UVaCuusInputProfile::Refresh()
 {
 	check(IsInGameThread());
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	return false;
+#else
 	UVaCuusView* View = OwnerView.Get();
 	const auto* Settings = UserSettings.Get();
 	const auto* Profile = Settings ? Settings->GetActiveKeyProfile() : nullptr;
@@ -144,8 +171,10 @@ bool UVaCuusInputProfile::Refresh()
 
 	Snapshot = VaCuusInput::Read(*Profile);
 	return View->BindOrUpdateModel(BoundName, FVaCuusInputProfileData::StaticStruct(), &Snapshot);
+#endif
 }
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 void UVaCuusInputProfile::OnSettingsChanged(UEnhancedInputUserSettings*)
 {
 	Refresh();
@@ -160,6 +189,7 @@ void UVaCuusInputProfile::OnMappingRegistered(const UInputMappingContext*)
 {
 	Refresh();
 }
+#endif
 
 bool UVaCuusInputProfile::FindBinding(FName Action, int32 Slot, FName Hardware, FVaCuusInputBinding& Binding) const
 {
@@ -193,6 +223,9 @@ FVaCuusRebindResult UVaCuusInputProfile::Change(const FVaCuusInputBinding& Bindi
 	check(IsInGameThread());
 	using namespace VaCuusInput;
 	using Status = EVaCuusRebindStatus;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	return Result(Status::Unavailable);
+#else
 	UEnhancedInputUserSettings* Settings = UserSettings.Get();
 	const auto* Profile = Settings ? Settings->GetActiveKeyProfile() : nullptr;
 	if (!Profile || !OwnerView.IsValid() || !OwnerView->IsViewValid()) return Result(Status::Unavailable);
@@ -263,6 +296,7 @@ FVaCuusRebindResult UVaCuusInputProfile::Change(const FVaCuusInputBinding& Bindi
 	const auto* Updated = Settings->GetActiveKeyProfile() == Profile ? Profile->FindKeyMapping(Args) : nullptr;
 	if (!Updated || Updated->GetCurrentKey() != Key) return Result(Status::Rejected);
 	return Result(Status::Applied);
+#endif
 }
 
 FVaCuusRebindResult UVaCuusInputProfile::RebindFromEvent(FName EventName, const TArray<FVaCuusJsKeyValue>& Payload, bool bAllowConflict)
@@ -271,6 +305,9 @@ FVaCuusRebindResult UVaCuusInputProfile::RebindFromEvent(FName EventName, const 
 	using namespace VaCuusInput;
 	using Status = EVaCuusRebindStatus;
 	if (EventName != TEXT("rebind") || Payload.Num() != 6) return Result(Status::InvalidRequest);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	return Result(Status::Unavailable);
+#else
 	const auto Find = [&Payload](const TCHAR* Field, EVaCuusJsValueKind Kind = EVaCuusJsValueKind::String)
 	{
 		return Payload.FindByPredicate([Field, Kind](const FVaCuusJsKeyValue& Pair)
@@ -298,4 +335,5 @@ FVaCuusRebindResult UVaCuusInputProfile::RebindFromEvent(FName EventName, const 
 	Row.ProfileId = Profile->Value.String;
 	Row.Key = Previous->Value.String;
 	return RebindKey(Row, FKey(FName(*Key->Value.String, FNAME_Find)), bAllowConflict);
+#endif
 }

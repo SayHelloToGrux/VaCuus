@@ -12,13 +12,18 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Misc/EngineVersionComparison.h"
 
 #if !UE_BUILD_SHIPPING || VACUUS_EXPEDITION_BOOT
 #include "VaCuusBundleMount.h"
 #include "Dom/JsonObject.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshDescription.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Components.h" // FMeshUVChannelInfo
+#else
 #include "MeshUVChannelInfo.h"
+#endif
 #include "Misc/Base64.h"
 #include "Misc/Compression.h"
 #include "Misc/FileHelper.h"
@@ -48,7 +53,11 @@ static UStaticMesh* BuildPart(UMaterialInterface* Material, const TArray<uint8>&
 	const FName Slot(TEXT("Scout"));
 	Attributes.GetPolygonGroupMaterialSlotNames()[Group] = Slot;
 	auto UVs = Attributes.GetVertexInstanceUVs();
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	UVs.SetNumIndices(1);
+#else
 	UVs.SetNumChannels(1);
+#endif
 	const int32 Count = Data.Num() / 9;
 	Geometry.ReserveNewVertices(Count);
 	Geometry.ReserveNewVertexInstances(Count);
@@ -135,7 +144,9 @@ static UStaticMesh* BuildPart(UMaterialInterface* Material, const TArray<uint8>&
 	FStaticMaterial& Surface = Mesh->GetStaticMaterials().Emplace_GetRef(Material, Slot);
 	Surface.UVChannelData = FMeshUVChannelInfo(0.f);
 	UStaticMesh::FBuildMeshDescriptionsParams Build;
-	Build.bFastBuild = true;
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
+	Build.bFastBuild = true; // 4.27 has no fast build
+#endif
 	Build.bMarkPackageDirty = false;
 	Build.bCommitMeshDescription = false;
 	return Mesh->BuildFromMeshDescriptions({&Geometry}, Build) ? Mesh : nullptr;
@@ -214,7 +225,7 @@ static bool LoadOutfit(int32 Index, int32 Light, FVaCuusScoutOutfit& Out)
 		TArray<uint8> EncodedData, Data;
 		Data.SetNumZeroed(Faces * 27);
 		if (!Joints.Contains(Joint) || Result.Pieces.Contains(Joint) || !FBase64::Decode(Encoded, EncodedData) ||
-			EncodedData.IsEmpty() || !FCompression::UncompressMemory(NAME_Zlib, Data.GetData(), Data.Num(),
+			EncodedData.Num() == 0 || !FCompression::UncompressMemory(NAME_Zlib, Data.GetData(), Data.Num(),
 				EncodedData.GetData(), EncodedData.Num()))
 		{
 			return false;
@@ -333,7 +344,7 @@ bool UVaCuusBasecampHero::SelectOutfit(int32 Index, int32 Light)
 #if UE_BUILD_SHIPPING && !VACUUS_EXPEDITION_BOOT
 	return false;
 #else
-	if (Outfits.IsEmpty()) Outfits.SetNum(3);
+	if (Outfits.Num() == 0) Outfits.SetNum(3);
 	if (!Outfits.IsValidIndex(Index) || !GetPreviewMeshComponent() || Light < INDEX_NONE || Light > 2)
 	{
 		return false;
@@ -343,7 +354,7 @@ bool UVaCuusBasecampHero::SelectOutfit(int32 Index, int32 Light)
 		return true;
 	}
 	auto& Outfit = Outfits[Index];
-	if ((Outfit.Pieces.IsEmpty() || Outfit.Light != Light) && !VaCuusBasecamp::LoadOutfit(Index, Light, Outfit))
+	if ((Outfit.Pieces.Num() == 0 || Outfit.Light != Light) && !VaCuusBasecamp::LoadOutfit(Index, Light, Outfit))
 	{
 		return false;
 	}
