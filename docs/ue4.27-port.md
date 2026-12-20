@@ -227,6 +227,16 @@ it and builds normally.
 - **The Expedition movie's silent audio track** (see "What 2.4.1 adds on 4.27") is in the asset both
   engines use. UE5 plays it as before.
 
+- **`VaCuus.Font.MissingGlyph` uses unassigned code points** (U+0378, U+0379, U+0380 to U+0383) instead
+  of Cyrillic. A face a project registered stays loaded for the process, and HSA's fallback Open Sans
+  covers Cyrillic, so the test failed when it ran after HSA's panel tests in one editor. No face maps an
+  unassigned code point.
+
+- **Each test starts without an idle UI thread** (`Tests/VaCuusTestIsolation.cpp`). A game session's panel
+  starts the UI thread and it outlives the session, so the tests that boot RmlUi on the game thread failed
+  their "RmlUi is down" check when a project's PIE panel test ran just before them in one editor. Before
+  each test the framework's `PreTestingEvent` stops a UI thread that has no views.
+
 ## API differences on 4.27
 
 - `FVaCuusJsValue::Number` is C++-only, because UE 4.27 Blueprint has no `double`. Blueprint reads the value
