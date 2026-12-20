@@ -5,7 +5,13 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Blueprint/WidgetTree.h"
+#include "Misc/EngineVersionComparison.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Input/CommonInputMode.h"
+#include "Input/UIActionBindingHandle.h"
+#else
 #include "CommonInputModeTypes.h"
+#endif
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -80,7 +86,17 @@ bool FVaCuusCommonUIStackTest::RunTest(const FString& Parameters)
 	}
 	UCommonActivatableWidgetStack* Stack = Root->WidgetTree->ConstructWidget<UCommonActivatableWidgetStack>();
 	Root->WidgetTree->RootWidget = Stack;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 4.27 has no SetTransitionDuration; the field is protected. Set it before the widget is built.
+	FFloatProperty* Duration = FindFProperty<FFloatProperty>(UCommonActivatableWidgetContainerBase::StaticClass(), TEXT("TransitionDuration"));
+	if (!TestNotNull(TEXT("Stack transition duration"), Duration))
+	{
+		return false;
+	}
+	Duration->SetPropertyValue_InContainer(Stack, 0.f);
+#else
 	Stack->SetTransitionDuration(0.f);
+#endif
 
 	const FString Document(TEXT("Tests/idle_gate_reload.rml"));
 	TestNull(TEXT("Push before construction creates no orphan entry"), UVaCuusActivatableScreen::PushDocument(Stack, Document));
@@ -159,7 +175,7 @@ bool FVaCuusCommonUIStackTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Covered screen disabled"), Surface->GetIsEnabled());
 	TestTrue(TEXT("Covered screen ignores pointer input"), Surface->GetVisibility() == ESlateVisibility::HitTestInvisible);
 	FirstView->PollStatus();
-	TestTrue(TEXT("Hidden document lost its hit regions"), FirstView->GetSnapshot().InteractiveRects.IsEmpty());
+	TestTrue(TEXT("Hidden document lost its hit regions"), FirstView->GetSnapshot().InteractiveRects.Num() == 0);
 	TestFalse(TEXT("A late Back from the covered document is ignored"), First->RequestBack());
 	TestTrue(TEXT("The top screen is still displayed"), Stack->GetActiveWidget() == Top);
 
@@ -173,7 +189,7 @@ bool FVaCuusCommonUIStackTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	FirstView->PollStatus();
-	TestFalse(TEXT("Restored document receives pointer input"), FirstView->GetSnapshot().InteractiveRects.IsEmpty());
+	TestFalse(TEXT("Restored document receives pointer input"), FirstView->GetSnapshot().InteractiveRects.Num() == 0);
 
 	UVaCuusActivatableScreen* Next = UVaCuusActivatableScreen::PushDocument(Stack, Document);
 	TestTrue(TEXT("Same-frame push isolated from the popped view"), Next && Next != Top && Next->GetVaCuusView() && Next->GetVaCuusView() != TopView);

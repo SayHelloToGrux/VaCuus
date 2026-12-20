@@ -151,7 +151,7 @@ bool FVaCuusGASBindingTest::RunTest(const FString& Parameters)
 	ASC->ClearAbility(Ability);
 	ASC->RemoveActiveGameplayEffect(Effect);
 	TestTrue(TEXT("Manual refresh after removal"), Binding->Refresh());
-	TestTrue(TEXT("Rows disappear"), Model.Effects.IsEmpty() && Model.Abilities.IsEmpty());
+	TestTrue(TEXT("Rows disappear"), Model.Effects.Num() == 0 && Model.Abilities.Num() == 0);
 	if (!Pump()) return false;
 	TestTrue(TEXT("RML drops both rows and restores the attribute"), Measured(42) && !Measured(101) && !Measured(203));
 

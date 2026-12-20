@@ -4,7 +4,12 @@
 
 #include "CoreMinimal.h"
 #include "AttributeSet.h"
+#include "Misc/EngineVersionComparison.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Engine/EngineTypes.h" // FTimerHandle
+#else
 #include "Engine/TimerHandle.h"
+#endif
 #include "UObject/Object.h"
 
 #include "VaCuusGASBinding.generated.h"
@@ -133,4 +138,8 @@ private:
 	TWeakObjectPtr<UAbilitySystemComponent> Source;
 	TWeakObjectPtr<UWorld> TimerWorld;
 	FTimerHandle RefreshTimer;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	/** 4.27 timers have no bMaxOncePerFrame: a looping timer fires once per elapsed period. */
+	uint64 LastRefreshFrame = 0;
+#endif
 };

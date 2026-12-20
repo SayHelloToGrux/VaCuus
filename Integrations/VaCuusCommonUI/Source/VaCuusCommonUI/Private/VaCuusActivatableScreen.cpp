@@ -3,7 +3,13 @@
 #include "VaCuusActivatableScreen.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Misc/EngineVersionComparison.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Input/CommonInputMode.h"
+#include "Input/UIActionBindingHandle.h"
+#else
 #include "CommonInputModeTypes.h"
+#endif
 #include "CommonInputSettings.h"
 #include "CommonInputSubsystem.h"
 #include "CommonUITypes.h"
@@ -11,7 +17,6 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
 #include "ICommonInputModule.h"
-#include "Misc/EngineVersionComparison.h"
 #include "SVaCuusWidget.h"
 #include "VaCuusUMGWidget.h"
 #include "VaCuusView.h"
@@ -68,11 +73,14 @@ void AppendBackKeys(const ULocalPlayer* Player, TArray<FKey>& Keys)
 {
 	// Follow the same choice of input source as CommonActivatableWidget.cpp:38-54.
 	const UCommonInputSettings& Settings = ICommonInputModule::GetSettings();
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 4.27's CommonUI has no Enhanced Input support: only the data table Back action applies.
 	if (CommonUI::IsEnhancedInputSupportEnabled() && Settings.GetEnhancedInputBackAction())
 	{
 		CommonUI::GetEnhancedInputActionKeys(Player, Settings.GetEnhancedInputBackAction(), Keys);
 		return;
 	}
+#endif
 
 	const FDataTableRowHandle Row = Settings.GetDefaultBackAction();
 	if (!Row.IsNull())

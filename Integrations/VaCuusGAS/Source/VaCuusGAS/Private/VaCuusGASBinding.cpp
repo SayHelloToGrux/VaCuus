@@ -64,15 +64,33 @@ bool UVaCuusGASBinding::ReadAbilitySystem(UAbilitySystemComponent* AbilitySystem
 
 	const float Now = static_cast<float>(World->GetTimeSeconds());
 	OutModel.Effects.Reset();
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 4.27 keeps the container protected. An empty query walks it in the same order and
+	// skips the same pending removals (GameplayEffect.cpp, FActiveGameplayEffectsContainer::GetActiveEffects).
+	for (const FActiveGameplayEffectHandle& Handle : AbilitySystem->GetActiveEffects(FGameplayEffectQuery()))
+	{
+		const FActiveGameplayEffect* Found = AbilitySystem->GetActiveGameplayEffect(Handle);
+		if (!Found) continue;
+		const FActiveGameplayEffect& Effect = *Found;
+#else
 	for (auto It = AbilitySystem->GetActiveGameplayEffects().CreateConstIterator(); It; ++It)
 	{
 		const FActiveGameplayEffect& Effect = *It;
+#endif
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		if (!IsValid(Effect.Spec.Def)) continue;
+#else
 		if (!IsValid(Effect.Spec.Def.Get())) continue;
+#endif
 		FVaCuusGASEffect& Row = OutModel.Effects.AddDefaulted_GetRef();
 		Row.Handle = Effect.Handle.ToString();
 		Row.EffectClass = Effect.Spec.Def->GetClass()->GetName();
 		Row.Level = Effect.Spec.GetLevel();
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		Row.Stacks = Effect.Spec.StackCount;
+#else
 		Row.Stacks = Effect.Spec.GetStackCount();
+#endif
 		Row.Duration = Effect.GetDuration();
 		Row.Remaining = Row.Duration < 0.f ? -1.f : FMath::Max(0.f, Effect.GetTimeRemaining(Now));
 		Row.Inhibited = Effect.bIsInhibited;
@@ -81,7 +99,11 @@ bool UVaCuusGASBinding::ReadAbilitySystem(UAbilitySystemComponent* AbilitySystem
 	OutModel.Abilities.Reset();
 	for (const FGameplayAbilitySpec& Spec : AbilitySystem->GetActivatableAbilities())
 	{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		if (Spec.PendingRemove || !IsValid(Spec.Ability)) continue;
+#else
 		if (Spec.PendingRemove || !IsValid(Spec.Ability.Get())) continue;
+#endif
 		FVaCuusGASAbility& Row = OutModel.Abilities.AddDefaulted_GetRef();
 		Row.Handle = Spec.Handle.ToString();
 		Row.AbilityClass = Spec.Ability->GetClass()->GetName();
@@ -123,10 +145,15 @@ UVaCuusGASBinding* UVaCuusGASBinding::WatchAbilitySystem(UVaCuusView* View, UAbi
 	{
 		UWorld* World = AbilitySystem->GetWorld();
 		Binding->TimerWorld = World;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		// OnTimer skips the repeats of a frame instead of bMaxOncePerFrame.
+		World->GetTimerManager().SetTimer(Binding->RefreshTimer, Binding, &ThisClass::OnTimer, RefreshSeconds, true);
+#else
 		FTimerManagerTimerParameters Params;
 		Params.bLoop = true;
 		Params.bMaxOncePerFrame = true;
 		World->GetTimerManager().SetTimer(Binding->RefreshTimer, Binding, &ThisClass::OnTimer, RefreshSeconds, Params);
+#endif
 	}
 	return Binding;
 }
@@ -151,6 +178,15 @@ bool UVaCuusGASBinding::Refresh()
 
 void UVaCuusGASBinding::OnTimer()
 {
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// After a hitch 4.27 calls a looping timer once per elapsed period in one frame
+	// (TimerManager.cpp, CallCount). One sample per frame is enough.
+	if (LastRefreshFrame == GFrameCounter)
+	{
+		return;
+	}
+	LastRefreshFrame = GFrameCounter;
+#endif
 	Refresh();
 }
 
