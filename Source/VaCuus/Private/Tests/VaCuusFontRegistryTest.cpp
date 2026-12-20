@@ -198,6 +198,12 @@ bool FVaCuusFontRegistryReplayTest::RunTest(const FString& Parameters)
  * -- proving that half needs a font asset, which is a licensing decision and not this bead's.
  * The half that IS proven is the one that matters for a re-vendor: the instrument distinguishes
  * covered text from uncovered text.
+ *
+ * THE UNCOVERED TEXT IS UNASSIGNED CODE POINTS, not Russian: no face can cover them, so the test
+ * holds whatever the host project registered before it. A registered face stays loaded for the
+ * life of the process (RmlUi cannot unload one, and the registry replays it into a restarted UI
+ * thread), and a game's fallback face may well cover Cyrillic: HSA's Open Sans does, and once its
+ * panel tests had run in the same editor a Cyrillic document substituted nothing.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusFontMissingGlyphTest, "VaCuus.Font.MissingGlyph",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -220,10 +226,11 @@ bool FVaCuusFontMissingGlyphTest::RunTest(const FString& Parameters)
 <body><div id="t">Health and ammo</div></body>
 </rml>)");
 
-	// Cyrillic: every one of these code points is outside the shipped face's coverage.
-	static const TCHAR* GCyrillicDocument = TEXT(R"(<rml>
+	// U+0378, U+0379 and U+0380 to U+0383 are unassigned in the Greek and Coptic block, so no face
+	// maps them, the shipped one or any face the host registered (see the comment above).
+	static const TCHAR* GUncoveredDocument = TEXT(R"(<rml>
 <head><style>body { display: block; font-family: LatoLatin; font-size: 16px; } div { display: block; }</style></head>
-<body><div id="t">Здоровье</div></body>
+<body><div id="t">&#x378;&#x379;&#x380;&#x381;&#x382;&#x383;</div></body>
 </rml>)");
 
 	FVaCuusModule& Module = FVaCuusModule::Get();
@@ -266,8 +273,8 @@ bool FVaCuusFontMissingGlyphTest::RunTest(const FString& Parameters)
 		Probe->NumReplacementGlyphs, AfterLatin);
 
 	// THE CLAIM.
-	UIThread->EnqueueLoadDocumentFromMemory(ViewId, GCyrillicDocument, /*LoadSerial=*/2);
-	if (!TestTrue(TEXT("frames ran over the Cyrillic document"), RunFrames(*UIThread, 3)))
+	UIThread->EnqueueLoadDocumentFromMemory(ViewId, GUncoveredDocument, /*LoadSerial=*/2);
+	if (!TestTrue(TEXT("frames ran over the uncovered document"), RunFrames(*UIThread, 3)))
 	{
 		return false;
 	}
