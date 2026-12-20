@@ -1,4 +1,4 @@
-// Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+// Copyright 2026 Vladimir Alyamkin. SPDX-License-Identifier: MIT
 
 #include "VaCuusWriteRouter.h"
 #include "Misc/EngineVersionComparison.h"
@@ -279,6 +279,8 @@ void WarnReadMissOnce(uint32 ViewId, FName ModelName, const FString& Path, const
 	}
 }
 
+} // namespace
+
 /**
  * One leaf, typed: the same FProperty accessor per kind as FVaCuusScalarDefinition::Get
  * (whose comments carry each choice's argument -- mask-aware bools, authored enum
@@ -287,7 +289,7 @@ void WarnReadMissOnce(uint32 ViewId, FName ModelName, const FString& Path, const
  * RmlUi types. No `default`: -Wswitch turns a new kind into a compile error here, the
  * house shape.
  */
-bool ReadScalarValue(EVaCuusFieldKind Kind, const FProperty* Property, const void* ValuePtr, FVaCuusJsValue& OutValue)
+bool FVaCuusWriteRouter::ReadScalarValue(EVaCuusFieldKind Kind, const FProperty* Property, const void* ValuePtr, FVaCuusJsValue& OutValue)
 {
 	switch (Kind)
 	{
@@ -385,7 +387,6 @@ bool ReadScalarValue(EVaCuusFieldKind Kind, const FProperty* Property, const voi
 	checkNoEntry();
 	return false;
 }
-}	 // namespace
 
 // ---------------------------------------------------------------------------------------
 // UI thread

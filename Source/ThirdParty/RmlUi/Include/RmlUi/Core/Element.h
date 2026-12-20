@@ -37,6 +37,8 @@ class RenderManager;
 class StyleSheet;
 class StyleSheetContainer;
 class TransformState;
+class FormattingContext;
+struct LayoutBoundaryRecord;
 struct ElementMeta;
 struct StackingContextChild;
 
@@ -84,6 +86,9 @@ public:
 	/// @param[in] include_parents True to include the address of all parent elements.
 	/// @return The address of the element.
 	String GetAddress(bool include_pseudo_classes = false, bool include_parents = true) const;
+
+	/// Opaque UI-thread identity for stale accessibility actions, independent of the author-provided id.
+	uint64_t GetAccessibleId() const;
 
 	/// Sets the position of this element, as a two-dimensional offset from another element.
 	/// @param[in] offset The offset (in pixels) of our primary box's top-left border corner from our offset parent's top-left border corner.
@@ -659,6 +664,12 @@ protected:
 private:
 	void SetParent(Element* parent);
 
+	/// VaCuus patch #25: dirties the layout at the nearest `layout-boundary: on` element from 'first' up, or the whole
+	/// document when there is none. DirtyLayout() starts at the parent, since a change to an element's own properties
+	/// may change how its parent places it; a change to its children starts at the element itself.
+	void DirtyLayoutFrom(Element* first);
+	void DirtyLayoutForChildren();
+
 	void SetDataModel(DataModel* new_data_model);
 
 	void DirtyAbsoluteOffset();
@@ -725,6 +736,11 @@ private:
 	bool dirty_transform : 1;
 	bool dirty_perspective : 1;
 
+	// VaCuus patch #25: queued on the owner document for a boundary-only layout pass.
+	bool layout_boundary_dirty : 1;
+	// VaCuus patch #25: the unusable-boundary warning was logged once already.
+	bool layout_boundary_warned : 1;
+
 	OwnedElementList children;
 	int num_non_dom_children;
 
@@ -782,6 +798,9 @@ private:
 
 	UniquePtr<TransformState> transform_state;
 
+	// VaCuus patch #25: set only on `layout-boundary: on` elements, by FormattingContext::FormatIndependent.
+	UniquePtr<LayoutBoundaryRecord> layout_boundary_record;
+
 	ElementAnimationList animations;
 
 	ElementMeta* meta;
@@ -793,6 +812,8 @@ private:
 	friend class Rml::ReplacedBox;
 	friend class Rml::LayoutEngine;
 	friend class Rml::ElementScroll;
+	friend class Rml::ElementDocument;
+	friend class Rml::FormattingContext;
 	friend RMLUICORE_API void Rml::ReleaseFontResources();
 };
 

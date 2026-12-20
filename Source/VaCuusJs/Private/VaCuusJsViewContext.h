@@ -1,4 +1,4 @@
-// Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+// Copyright 2026 Vladimir Alyamkin. SPDX-License-Identifier: MIT
 
 #pragma once
 
@@ -10,6 +10,8 @@
 #include "VaCuusJsEventListener.h"
 #include "VaCuusJsRuntime.h"
 #include "VaCuusJsValue.h"
+#include "VaCuusInputDevice.h"
+#include "Containers/SortedMap.h"
 
 namespace Rml
 {
@@ -182,6 +184,8 @@ public:
 	 * surface that fires identically in every view.
 	 */
 	void DispatchLanguageChanged(const FString& Tag);
+	void SetInputDevice(EVaCuusInputDevice Device);
+	void DispatchModelChange(FName Model);
 
 	/**
 	 * The identity cache's front door: one wrapper per live element, `===`
@@ -281,6 +285,24 @@ private:
 	JSValue GetHostHook(const char* Name);
 	bool DispatchHostHook(const char* Name, const TCHAR* SourceName, const FString* Argument);
 
+	struct FModelListener
+	{
+		FName Model;
+		JSValue Fn;
+	};
+	void ClearModelListeners();
+	TSortedMap<uint32, FModelListener> ModelListeners;
+	uint32 NextModelListener = 0;
+	static JSValue SubscribeModelThunk(JSContext*, JSValueConst, int, JSValueConst*);
+	static JSValue UnsubscribeModelThunk(JSContext*, JSValueConst, int, JSValueConst*, int, JSValueConst*);
+
+	EVaCuusInputDevice DeviceFamily = EVaCuusInputDevice::Keyboard;
+	TSortedMap<uint32, JSValue> DeviceListeners;
+	uint32 NextDeviceListener = 0;
+	static JSValue InputDeviceThunk(JSContext*, JSValueConst, int, JSValueConst*);
+	static JSValue SubscribeDeviceThunk(JSContext*, JSValueConst, int, JSValueConst*);
+	static JSValue UnsubscribeDeviceThunk(JSContext*, JSValueConst, int, JSValueConst*, int, JSValueConst*);
+
 	/**
 	 * THE ONE DOOR TO THE CONTEXT OPAQUE -- every thunk reads `this` through
 	 * here, never through a bare JS_GetContextOpaque. Null is a REAL answer: the
@@ -362,7 +384,7 @@ private:
 		JSContext* Ctx, JSValueConst This, int Argc, JSValueConst* Argv, int Magic, JSValueConst* FuncData);
 
 	/** The vacuus.view getter: {id, width, height} computed at read time. */
-	static JSValue ViewGetterThunk(JSContext* Ctx, JSValueConst This);
+	static JSValue ViewGetterThunk(JSContext* Ctx, JSValueConst This, int Argc, JSValueConst* Argv);
 
 	/** vacuus.stats(): {updateMs, renderMs, fps} from the always-on last-sample store (FVaCuusPerfLog). */
 	static JSValue StatsThunk(JSContext* Ctx, JSValueConst This, int Argc, JSValueConst* Argv);

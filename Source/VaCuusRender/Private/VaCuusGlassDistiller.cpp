@@ -1,4 +1,4 @@
-// Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+// Copyright 2026 Vladimir Alyamkin. SPDX-License-Identifier: MIT
 #include "Misc/EngineVersionComparison.h"
 #include "VaCuusGlassDistiller.h"
 
@@ -283,7 +283,7 @@ void FVaCuusGlassDistiller::Distill(const FVaCuusCommandBuffer& Buffer)
 					}
 				}
 				// Layer-to-layer composites (neither side 0) belong to the Exit-stage
-				// filter/mask stack the replayer also skips in v1; nothing to distill.
+				// filter/mask stack handled by the replayer.
 				break;
 			}
 

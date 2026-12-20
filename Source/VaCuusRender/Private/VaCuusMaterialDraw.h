@@ -1,4 +1,4 @@
-// Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+// Copyright 2026 Vladimir Alyamkin. SPDX-License-Identifier: MIT
 
 #pragma once
 
@@ -189,6 +189,9 @@ public:
 
 namespace VaCuusMaterialDraw
 {
+/** A synthetic view with a full-size viewport for scene-independent UI passes. */
+TUniformBufferRef<FViewUniformShaderParameters> CreateViewUniformBuffer(FIntPoint RTSize, const FMatrix44f& Projection);
+
 /**
  * Per-replay-pass state the material path keeps on the caller's stack: the synthetic
  * view uniform buffer, built LAZILY by the first material draw of the pass (a pass with

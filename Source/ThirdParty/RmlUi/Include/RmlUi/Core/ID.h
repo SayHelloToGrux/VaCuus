@@ -32,6 +32,14 @@ enum class ShorthandId : uint8_t {
 	Flex,
 	FlexFlow,
 	Nav,
+	GridColumn,
+	GridRow,
+	GridArea,
+	GridTemplate,
+	Grid,
+	PlaceItems,
+	PlaceSelf,
+	PlaceContent,
 
 	NumDefinedIds,
 	FirstCustomId = NumDefinedIds,
@@ -154,8 +162,25 @@ enum class PropertyId : uint8_t {
 	NavDown,
 	NavLeft,
 
+	// VaCuus patch #25 (VENDORED_TAG.txt).
+	LayoutBoundary,
+
 	RmlUi_Language,
 	RmlUi_Direction,
+	FontRendering,
+
+	GridTemplateColumns,
+	GridTemplateRows,
+	GridAutoColumns,
+	GridAutoRows,
+	GridColumnStart,
+	GridRowStart,
+	GridColumnEnd,
+	GridRowEnd,
+	GridTemplateAreas,
+	GridAutoFlow,
+	JustifyItems,
+	JustifySelf,
 
 	NumDefinedIds,
 	FirstCustomId = NumDefinedIds,

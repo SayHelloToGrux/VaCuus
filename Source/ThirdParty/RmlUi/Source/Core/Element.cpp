@@ -26,6 +26,7 @@
 #include "ElementStyle.h"
 #include "EventDispatcher.h"
 #include "EventSpecification.h"
+#include "Layout/LayoutBoundary.h"
 #include "Layout/LayoutEngine.h"
 #include "PluginRegistry.h"
 #include "Pool.h"
@@ -72,7 +73,8 @@ RMLUI_RTTI_Define(Element)
 Element::Element(const String& tag) :
 	local_stacking_context(false), local_stacking_context_forced(false), stacking_context_dirty(false), computed_values_are_default_initialized(true),
 	visible(true), offset_fixed(false), absolute_offset_dirty(true), rounded_main_padding_size_dirty(true), dirty_definition(false),
-	dirty_child_definitions(false), dirty_animation(false), dirty_transition(false), dirty_transform(false), dirty_perspective(false), tag(tag),
+	dirty_child_definitions(false), dirty_animation(false), dirty_transition(false), dirty_transform(false), dirty_perspective(false),
+	layout_boundary_dirty(false), layout_boundary_warned(false), tag(tag),
 	relative_offset_base(0, 0), relative_offset_position(0, 0), absolute_offset(0, 0), scroll_offset(0, 0)
 {
 	RMLUI_ASSERT(tag == StringUtilities::ToLower(tag));
@@ -283,6 +285,16 @@ const StyleSheet* Element::GetStyleSheet() const
 	if (ElementDocument* document = GetOwnerDocument())
 		return document->GetStyleSheet();
 	return nullptr;
+}
+
+uint64_t Element::GetAccessibleId() const
+{
+	// An id in markup can reappear after reload, as can an allocator address.
+	// Only the UI thread touches elements. Keep the sequence across document loads.
+	static uint64_t next_id = 1;
+	if (!meta->accessible_id)
+		meta->accessible_id = next_id++;
+	return meta->accessible_id;
 }
 
 String Element::GetAddress(bool include_pseudo_classes, bool include_parents) const
@@ -520,7 +532,13 @@ RenderBox Element::GetRenderBox(BoxArea fill_area, int index)
 	case BoxArea::Auto: RMLUI_ERROR;
 	}
 
-	return RenderBox{inner_size, box.offset, edge_sizes, meta->computed_values.border_radius()};
+	const auto& style = meta->computed_values;
+	if (style.has_relative_radius())
+	{
+		const Vector2f size = (fill_area == BoxArea::Border ? inner_size : box.padding_size + box.box.GetFrameSize(BoxArea::Border));
+		return RenderBox{inner_size, box.offset, edge_sizes, style.border_radius(&size)};
+	}
+	return RenderBox{inner_size, box.offset, edge_sizes, style.border_radius()};
 }
 
 int Element::GetNumBoxes()
@@ -1365,8 +1383,9 @@ Element* Element::AppendChild(ElementPtr child, bool dom_element)
 	// children's. This ensures correct styles being applied in the presence of tree-structural selectors such as ':first-child'.
 	DirtyDefinition(DirtyNodes::Self);
 
+	// VaCuus patch #25: our children changed, not our own properties.
 	if (dom_element)
-		DirtyLayout();
+		DirtyLayoutForChildren();
 
 	return child_ptr;
 }
@@ -1400,7 +1419,7 @@ Element* Element::InsertBefore(ElementPtr child, Element* adjacent_element)
 		if ((int)child_index >= GetNumChildren())
 			num_non_dom_children++;
 		else
-			DirtyLayout();
+			DirtyLayoutForChildren();
 
 		children.insert(children.begin() + child_index, std::move(child));
 		child_ptr->SetParent(this);
@@ -1493,7 +1512,7 @@ ElementPtr Element::RemoveChild(Element* child)
 
 			detached_child->SetParent(nullptr);
 
-			DirtyLayout();
+			DirtyLayoutForChildren();
 			DirtyStackingContext();
 			DirtyDefinition(DirtyNodes::Self);
 
@@ -1809,6 +1828,18 @@ void Element::OnAttributeChange(const ElementAttributes& changed_attributes)
 void Element::OnPropertyChange(const PropertyIdSet& changed_properties)
 {
 	RMLUI_ZoneScoped;
+	if (GetComputedValues().layout_boundary() && !layout_boundary_warned &&
+		(changed_properties.Contains(PropertyId::LayoutBoundary) || changed_properties.Contains(PropertyId::Position)))
+	{
+		const Style::Position position = GetPosition();
+		if (position != Style::Position::Absolute && position != Style::Position::Fixed)
+		{
+			// An in-flow block can be formatted by its parent context (BlockFormattingContext.cpp:225-253).
+			layout_boundary_warned = true;
+			Log::Message(Log::LT_WARNING, "layout-boundary ignored: the element must be absolutely positioned or fixed: %s", GetAddress().c_str());
+		}
+	}
+
 	const bool top_right_bottom_left_changed = (           //
 		changed_properties.Contains(PropertyId::Top) ||    //
 		changed_properties.Contains(PropertyId::Right) ||  //
@@ -1946,7 +1977,8 @@ void Element::OnPropertyChange(const PropertyIdSet& changed_properties)
 
 	const bool font_changed = (changed_properties.Contains(PropertyId::FontFamily) || changed_properties.Contains(PropertyId::FontStyle) ||
 		changed_properties.Contains(PropertyId::FontWeight) || changed_properties.Contains(PropertyId::FontSize) ||
-		changed_properties.Contains(PropertyId::FontKerning) || changed_properties.Contains(PropertyId::LetterSpacing));
+		changed_properties.Contains(PropertyId::FontKerning) || changed_properties.Contains(PropertyId::FontRendering) ||
+		changed_properties.Contains(PropertyId::LetterSpacing));
 
 	// Dirty the effects data when their visual looks may have changed.
 	if (border_radius_changed ||                            //
@@ -1984,8 +2016,36 @@ void Element::OnChildRemove(Element* /*child*/) {}
 
 void Element::DirtyLayout()
 {
-	if (Element* document = GetOwnerDocument())
-		document->DirtyLayout();
+	DirtyLayoutFrom(parent);
+}
+
+void Element::DirtyLayoutForChildren()
+{
+	if (GetComputedValues().layout_boundary())
+		DirtyLayoutFrom(this);
+	else
+		DirtyLayout();
+}
+
+void Element::DirtyLayoutFrom(Element* first)
+{
+	ElementDocument* document = GetOwnerDocument();
+	if (!document || document->layout_dirty)
+		return;
+
+	// VaCuus patch #25. The nearest boundary owns the change. Nested boundaries: the inner one is formatted alone, and
+	// if its outer box moved, the whole document is formatted (ElementDocument::UpdateLayout), not the outer boundary.
+	for (Element* ancestor = first; ancestor && ancestor != document; ancestor = ancestor->parent)
+	{
+		if (ancestor->GetComputedValues().layout_boundary())
+		{
+			document->DirtyLayoutBoundary(ancestor);
+			return;
+		}
+	}
+
+	Element* document_element = document;
+	document_element->DirtyLayout();
 }
 
 bool Element::IsLayoutDirty()
@@ -2138,6 +2198,8 @@ void Element::SetOwnerDocument(ElementDocument* document, bool force_set)
 	// If this element is a document, then never change owner_document, except if forced.
 	if (owner_document != this || force_set)
 	{
+		// A detached subtree can be reinserted under a different containing block in the same generation.
+		layout_boundary_record.reset();
 		owner_document = document;
 		for (ElementPtr& child : children)
 			child->SetOwnerDocument(document, false);
@@ -2383,7 +2445,8 @@ void Element::BuildLocalStackingContext()
 
 void Element::AddChildrenToStackingContext(Vector<StackingContextChild>& stacking_children)
 {
-	bool is_flex_container = (GetDisplay() == Style::Display::Flex);
+	const bool is_flex_container = (GetDisplay() == Style::Display::Flex || GetDisplay() == Style::Display::Grid ||
+		GetDisplay() == Style::Display::InlineGrid);
 	const int num_children = (int)children.size();
 	for (int i = 0; i < num_children; ++i)
 	{
@@ -2446,6 +2509,7 @@ void Element::AddToStackingContext(Vector<StackingContextChild>& stacking_childr
 		case Display::Block:
 		case Display::FlowRoot:
 		case Display::Table:
+		case Display::Grid:
 		case Display::Flex:
 			order = RenderOrder::Block;
 			render_as_atomic_unit = (display == Display::Table || is_flex_item);
@@ -2453,6 +2517,7 @@ void Element::AddToStackingContext(Vector<StackingContextChild>& stacking_childr
 
 		case Display::Inline:
 		case Display::InlineBlock:
+		case Display::InlineGrid:
 		case Display::InlineFlex:
 		case Display::InlineTable:
 			order = RenderOrder::Inline;
@@ -2921,15 +2986,8 @@ void Element::UpdateTransformState()
 			have_perspective = true;
 
 			// Compute the vanishing point from the perspective origin
-			if (computed.perspective_origin_x().type == Style::PerspectiveOrigin::Percentage)
-				vanish.x = pos.x + computed.perspective_origin_x().value * 0.01f * size.x;
-			else
-				vanish.x = pos.x + computed.perspective_origin_x().value;
-
-			if (computed.perspective_origin_y().type == Style::PerspectiveOrigin::Percentage)
-				vanish.y = pos.y + computed.perspective_origin_y().value * 0.01f * size.y;
-			else
-				vanish.y = pos.y + computed.perspective_origin_y().value;
+			vanish.x = pos.x + ResolveValue(computed.perspective_origin_x(), size.x);
+			vanish.y = pos.y + ResolveValue(computed.perspective_origin_y(), size.y);
 		}
 
 		if (have_perspective)
@@ -2979,19 +3037,8 @@ void Element::UpdateTransformState()
 			if (have_transform)
 			{
 				// Compute the transform origin
-				Vector3f transform_origin(pos.x + size.x * 0.5f, pos.y + size.y * 0.5f, 0);
-
-				if (computed.transform_origin_x().type == Style::TransformOrigin::Percentage)
-					transform_origin.x = pos.x + computed.transform_origin_x().value * size.x * 0.01f;
-				else
-					transform_origin.x = pos.x + computed.transform_origin_x().value;
-
-				if (computed.transform_origin_y().type == Style::TransformOrigin::Percentage)
-					transform_origin.y = pos.y + computed.transform_origin_y().value * size.y * 0.01f;
-				else
-					transform_origin.y = pos.y + computed.transform_origin_y().value;
-
-				transform_origin.z = computed.transform_origin_z();
+				const Vector3f transform_origin(pos.x + ResolveValue(computed.transform_origin_x(), size.x),
+					pos.y + ResolveValue(computed.transform_origin_y(), size.y), computed.transform_origin_z());
 
 				// Make the transformation apply relative to the transform origin
 				transform = Matrix4f::Translate(transform_origin) * transform * Matrix4f::Translate(-transform_origin);

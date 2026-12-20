@@ -1,4 +1,4 @@
-// Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+// Copyright 2026 Vladimir Alyamkin. SPDX-License-Identifier: MIT
 #if VACUUS_WITH_JS
 
 /*
@@ -194,6 +194,7 @@ void FVaCuusJsViewContext::InstallHostApi(JSValue Vacuus)
 	// JSValue-parameter rule, quickjs.h:199-201) -- the InstallGlobals contract.
 	JS_SetPropertyStr(Ctx, Vacuus, "emit", JS_NewCFunction(Ctx, &FVaCuusJsViewContext::EmitThunk, "emit", 2));
 	JS_SetPropertyStr(Ctx, Vacuus, "model", JS_NewCFunction(Ctx, &FVaCuusJsViewContext::ModelThunk, "model", 1));
+	JS_SetPropertyStr(Ctx, Vacuus, "onModelChange", JS_NewCFunction(Ctx, SubscribeModelThunk, "onModelChange", 2));
 	JS_SetPropertyStr(Ctx, Vacuus, "stats", JS_NewCFunction(Ctx, &FVaCuusJsViewContext::StatsThunk, "stats", 0));
 	JS_SetPropertyStr(Ctx, Vacuus, "textureStats",
 		JS_NewCFunction(Ctx, &FVaCuusJsViewContext::TextureStatsThunk, "textureStats", 0));
@@ -209,9 +210,9 @@ void FVaCuusJsViewContext::InstallHostApi(JSValue Vacuus)
 	// the first one. JS_DefinePropertyGetSet frees the atom's refs it takes; the atom
 	// itself is ours to free.
 	JSAtom ViewAtom = JS_NewAtom(Ctx, "view");
+	// QuickJS accepts any callable as the getter (quickjs.c:11117-11125).
 	JS_DefinePropertyGetSet(Ctx, Vacuus, ViewAtom,
-		JS_NewCFunction2(Ctx, reinterpret_cast<JSCFunction*>(&FVaCuusJsViewContext::ViewGetterThunk), "view", 0,
-			JS_CFUNC_getter, 0),
+		JS_NewCFunction(Ctx, &FVaCuusJsViewContext::ViewGetterThunk, "view", 0),
 		JS_UNDEFINED, JS_PROP_ENUMERABLE);
 	JS_FreeAtom(Ctx, ViewAtom);
 }
@@ -281,6 +282,48 @@ JSValue FVaCuusJsViewContext::EmitThunk(JSContext* Ctx, JSValueConst /*This*/, i
 	// backpressure where it happens instead of wondering why the game went deaf.
 	const bool bEnqueued = VaCuusGameBridge::EnqueueJsEvent(Self->ViewId, FName(*Name), MoveTemp(Payload));
 	return JS_NewBool(Ctx, bEnqueued);
+}
+
+JSValue FVaCuusJsViewContext::SubscribeModelThunk(JSContext* Context, JSValueConst, int Count, JSValueConst* Args)
+{
+	auto* View = GetSelfOrNull(Context);
+	if (!View) return JS_UNDEFINED;
+	if (Count < 2 || !JS_IsString(Args[0]) || !JS_IsFunction(Context, Args[1]))
+	{
+		return JS_ThrowTypeError(Context, "onModelChange expects a model name and a callback");
+	}
+	FString Name;
+	if (!VaCuusJsHostApiInternal::ToFString(Context, Args[0], Name)) return JS_EXCEPTION;
+	if (Name.IsEmpty() || Name.Len() >= NAME_SIZE || FName(*Name).IsNone())
+	{
+		return JS_ThrowRangeError(Context, "invalid model name");
+	}
+	if (View->NextModelListener == MAX_uint32)
+	{
+		return JS_ThrowRangeError(Context, "model subscription limit reached");
+	}
+	const uint32 Id = ++View->NextModelListener;
+	JSValue Token = JS_NewUint32(Context, Id);
+	JSValue Stop = JS_NewCFunctionData(Context, UnsubscribeModelThunk, 0, 0, 1, &Token);
+	JS_FreeValue(Context, Token);
+	if (!JS_IsException(Stop))
+	{
+		View->ModelListeners.Add(Id, FModelListener{FName(*Name), JS_DupValue(Context, Args[1])});
+	}
+	return Stop;
+}
+
+JSValue FVaCuusJsViewContext::UnsubscribeModelThunk(
+	JSContext* Context, JSValueConst, int, JSValueConst*, int, JSValueConst* Data)
+{
+	auto* View = GetSelfOrNull(Context);
+	uint32 Id;
+	FModelListener Removed;
+	if (View && JS_ToUint32(Context, &Id, Data[0]) == 0 && View->ModelListeners.RemoveAndCopyValue(Id, Removed))
+	{
+		JS_FreeValue(Context, Removed.Fn);
+	}
+	return JS_UNDEFINED;
 }
 
 JSValue FVaCuusJsViewContext::ModelThunk(JSContext* Ctx, JSValueConst /*This*/, int Argc, JSValueConst* Argv)
@@ -513,7 +556,8 @@ JSValue FVaCuusJsViewContext::TranslateThunk(JSContext* Ctx, JSValueConst /*This
 	return JS_NewString(Ctx, TCHAR_TO_UTF8(*Resolved));
 }
 
-JSValue FVaCuusJsViewContext::ViewGetterThunk(JSContext* Ctx, JSValueConst /*This*/)
+JSValue FVaCuusJsViewContext::ViewGetterThunk(
+	JSContext* Ctx, JSValueConst /*This*/, int /*Argc*/, JSValueConst* /*Argv*/)
 {
 	const FFacadeCallScope FacadeCall(Ctx);
 	FVaCuusJsViewContext* Self = FacadeCall.GetView();
@@ -543,6 +587,14 @@ JSValue FVaCuusJsViewContext::ViewGetterThunk(JSContext* Ctx, JSValueConst /*Thi
 	JS_SetPropertyStr(Ctx, View, "id", JS_NewUint32(Ctx, Self->ViewId));
 	JS_SetPropertyStr(Ctx, View, "width", JS_NewInt32(Ctx, Width));
 	JS_SetPropertyStr(Ctx, View, "height", JS_NewInt32(Ctx, Height));
+	JSValue Area = JS_NewObject(Ctx);
+	Rml::Context* Current = Self->CurrentDocument ? Self->CurrentDocument->GetContext() : nullptr;
+	for (const char* Side : {"left", "top", "right", "bottom"})
+	{
+		const int32 Pixels = Current ? Current->GetRootElement()->GetAttribute<int>(Rml::String("safe-") + Side, 0) : 0;
+		JS_SetPropertyStr(Ctx, Area, Side, JS_NewInt32(Ctx, Pixels));
+	}
+	JS_SetPropertyStr(Ctx, View, "safeArea", Area);
 	return View;
 }
 

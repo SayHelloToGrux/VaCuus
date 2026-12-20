@@ -1,4 +1,4 @@
-// Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+// Copyright 2026 Vladimir Alyamkin. SPDX-License-Identifier: MIT
 
 #include "VaCuusSubsystem.h"
 #include "Misc/EngineVersionComparison.h"
@@ -230,13 +230,9 @@ void UVaCuusSubsystem::PumpUIFrame()
 
 void UVaCuusSubsystem::PublishAndPulse()
 {
-	// THE PUBLISH HALF OF THE M3a DATA PIPELINE, HERE AND NOT IN UpdateModel(). Two reasons, and the first is
-	// not about measurement: several UpdateModel calls in one frame -- one per actor, one per subsystem --
-	// become ONE triple-buffer swap carrying each field's latest value, rather than one swap per call. The
-	// second is spec 6's: called from Tick() this runs inside the GameTick scope, which is where the
-	// game-thread budget is measured. It costs nothing when nothing changed (no outstanding field means no
-	// swap, no generation bump and therefore no UI-thread work at all), which is what spec 9's
-	// "idle -> 0 published frames" row rests on -- and which is also what makes a redundant pump free.
+	// Coalesce samples from all writers between publications. A load can also publish
+	// one view early. The pulse still covers later writes and any unacknowledged fields
+	// (VaCuusModelChannel.cpp:108-121). Idle channels skip the swap.
 	//
 	// From Tick() this now runs after FVaCuusWriteRouter::DrainGameThread() rather than before it, so a model
 	// the game writes from an OnModelWrite handler reaches the UI in the same frame instead of the next one.
@@ -492,8 +488,8 @@ int32 UVaCuusSubsystem::ClearAssetCachesAndReloadAllViews(const TCHAR* Reason)
 
 	// FIRST, AND WITHOUT REGARD TO WHETHER ANY VIEW IS FOUND BELOW. RmlUi's parsed
 	// stylesheet and template caches are process-global statics keyed on file name that
-	// OUTLIVE a PIE session -- Deinitialize() deliberately leaves the UI thread running,
-	// only FVaCuusModule::ShutdownModule stops it -- so an .rcss edited while nothing is
+	// OUTLIVE a PIE session -- Deinitialize() deliberately leaves the UI thread running
+	// until engine exit or module unload -- so an .rcss edited while nothing is
 	// live must still drop them. Otherwise the next Play re-reads the RML from disk and
 	// takes the previous session's stylesheet, silently, and RML edits appear to
 	// live-reload while RCSS edits do not.

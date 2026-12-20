@@ -30,7 +30,7 @@ set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SHA="HEAD"
 OUT=""
-ENGINE="${UE_ROOT:-/w/Unreal/UnrealEngine}"
+ENGINE="${UE_ROOT:-/w/Unreal/UE5.9}"
 FAST=0
 ZIP=0
 KEEP_CLONE=0
@@ -129,6 +129,7 @@ check "no Binaries"          '[ ! -d "$CLONE/VaCuus/Binaries" ]'
 check "no Intermediate"      '[ ! -d "$CLONE/VaCuus/Intermediate" ]'
 check "descriptor present"   '[ -f "$CLONE/VaCuus/VaCuus.uplugin" ]'
 check "agents-root source"   '[ -f "$CLONE/VaCuus/docs/buyer/agents-root.md" ]'
+check "MIT license" '[ "$(head -n1 "$CLONE/VaCuus/LICENSE.md")" = "MIT License" ]'
 check "third-party notices"  '[ -f "$CLONE/VaCuus/THIRD-PARTY-NOTICES.md" ]'
 
 # THE DESCRIPTOR IS WHAT A BUYER READS IN Edit -> Plugins, and it shipped for three
@@ -191,11 +192,14 @@ echo "  wrote AGENTS.md ($(wc -l < "$OUT/AGENTS.md") lines)"
 # that no scan had ever looked at. It records provenance only: whether the gates passed is
 # the gates' output to state, not this file's to claim about itself.
 step "5. manifest"
+# The public manifest should identify the engine without disclosing a local SDK path.
+STAMP="$(sed -n 's/.*"EngineVersion"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$OUT/VaCuus.uplugin")"
+[ -n "$STAMP" ] || die "BuildPlugin omitted the engine stamp"
 {
 	echo "VaCuus Fab package"
 	echo "commit:        $RESOLVED_SHA"
 	echo "built:         $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-	echo "engine:        $ENGINE"
+	echo "engine:        Unreal Engine $STAMP"
 	echo "mode:          $([ "$FAST" = 1 ] && echo 'fast (filter only)' || echo 'full (-StrictIncludes)')"
 	echo "files:         $(find "$OUT" -type f | wc -l)"
 } > "$OUT/PACKAGE-MANIFEST.txt"

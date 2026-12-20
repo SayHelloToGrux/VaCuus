@@ -1,4 +1,4 @@
-// Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+// Copyright 2026 Vladimir Alyamkin. SPDX-License-Identifier: MIT
 
 using UnrealBuildTool;
 #if UE_5_0_OR_LATER
@@ -173,6 +173,16 @@ public class VaCuusRml : ModuleRules
 		});
 		PrivateDependencyModuleNames.Add("VaCuusVectorDependencies");
 
+		// VaCuus patch #26 (VENDORED_TAG.txt): RmlUi's zones as Unreal Insights CPU scopes
+		// (Include/RmlUi/Core/Profiling.h). Off by default: every zone is a scope on the layout and
+		// style hot paths. Set true locally to profile. Private, so only this module's own sources
+		// compile them; Core, already a dependency, carries CpuProfilerTrace.
+		bool bRmlInsightsZones = false;
+		if (bRmlInsightsZones)
+		{
+			PrivateDefinitions.Add("RMLUI_UE_INSIGHTS_PROFILING=1");
+		}
+
 		PrivateDependencyModuleNames.AddRange(new[] { "Core" });
 
 		// FreeType2 plus the two libraries IT needs, named here rather than inherited.
@@ -199,6 +209,18 @@ public class VaCuusRml : ModuleRules
 		// does not, which is the second half of why this is a Mac-first failure.
 		//
 		// The calls below are OUR module's, where bUsePrecompiled is false, so they always run.
+		// Share the engine's FreeType, ICU and HarfBuzz versions. Dedicated servers may
+		// omit shaping. Some installed SDKs also omit the single-file MSDF generator.
+		if (Target.bCompileFreeType && Target.bCompileICU)
+		{
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "HarfBuzz", "ICU");
+			PrivateDefinitions.Add("VACUUS_TEXT_SHAPING=WITH_HARFBUZZ");
+			string MsdfRoot = Path.Combine(Target.UEThirdPartySourceDirectory, "msdfgen");
+			if (File.Exists(Path.Combine(MsdfRoot, "msdfgen.cpp")) && File.Exists(Path.Combine(MsdfRoot, "msdfgen.h")))
+			{
+				PrivateDefinitions.Add("VACUUS_TEXT_MSDF=WITH_HARFBUZZ");
+			}
+		}
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "FreeType2");
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "zlib");
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "UElibPNG");

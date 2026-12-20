@@ -1,4 +1,4 @@
-// Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+// Copyright 2026 Vladimir Alyamkin. SPDX-License-Identifier: MIT
 
 #pragma once
 
@@ -34,6 +34,10 @@ class IVaCuusDocumentHost;
  *   UVaCuusView* View = Subsystem->CreateView(VaCuusSlateView::MakeDocumentHost(Element), Size);
  *   TSharedRef<SVaCuusWidget> Widget = SNew(SVaCuusWidget, View, Element);
  *   Viewport->AddViewportWidgetContent(Widget, ZOrder);
+ *
+ * For split screen, construct the widget with .InputPlayer(Player) and use
+ * Viewport->AddViewportWidgetForPlayer(Player, Widget, ZOrder) and its matching
+ * RemoveViewportWidgetForPlayer. Each local player needs its own element, view and widget.
  *
  * TEARDOWN IS THE PART THAT BITES, and it is the widget's contract rather than this
  * header's: call SVaCuusWidget::ReleaseOwnPointerCapture() and DetachView() BEFORE the view

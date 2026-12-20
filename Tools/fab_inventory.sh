@@ -92,6 +92,94 @@ present "Content/DevUI/fonts/LatoLatin-Regular.ttf"
 present "Content/Bundles/DevUIBundle.uasset"
 present "Content/DevUI/RefHud"
 present "Content/DevUI/M5Hud/hud_bundle.js"
+present "Content/DevUI/Northbound/northbound.rml"
+present "Content/DevUI/Northbound/northbound.rcss"
+present "Content/DevUI/Northbound/northbound.js"
+present "Content/DevUI/Northbound/OFL.txt"
+present "Content/DevUI/vacuus-game.rcss"
+present "Web/apps/northbound/src/app.tsx"
+present "Web/packages/preact-vacuus/src/game.tsx"
+present "docs/buyer/game-components.md"
+present "docs/buyer/preview.md"
+present "docs/buyer/agent-tools.md"
+present "docs/buyer/advanced-game-ui.md"
+present "docs/buyer/rendering-2.md"
+present "docs/buyer/scene-integration.md"
+present "Content/DevUI/Features/scene.rml"
+present "Content/DevUI/Features/scene.js"
+for asset in ops.rml ops.rcss ops.js topo.svg; do
+	present "Content/DevUI/SummitOps/$asset"
+done
+for item in backpack binoculars boot camera carabiner first-aid goggles headlamp helmet jacket lantern mittens rations rope tent thermos ticket watch; do
+	present "Content/DevUI/SummitOps/gear/$item.svg"
+done
+for asset in camp.rml camp.rcss camp.js camp.provenance.json afterglow.svg check.svg chevron.svg crate.svg icebreaker.svg lid.svg platform.svg shard.svg snow.svg sunburst.svg weather.svg wheel.svg; do
+	present "Content/DevUI/Basecamp/$asset"
+done
+for suit in 0 1 2; do
+	for part in .mesh.json .png -left.png -right.png; do
+		present "Content/DevUI/Basecamp/character/scout-$suit$part"
+	done
+done
+for asset in src/briefing.tsx src/camp.tsx src/field.ts cache.json gear.json quiet.json tour.json trail.json wheel.json; do
+	present "Web/apps/basecamp/$asset"
+done
+present "Content/DevUI/vacuus-systems.rcss"
+for asset in branching-dialogue.tsx comparison.tsx inventory.tsx radial.tsx packing.ts feedback.ts reload.js; do
+	present "Web/packages/preact-vacuus/src/$asset"
+done
+present "Content/Movies/expedition-sky.webm"
+for asset in expedition.rml expedition.rcss expedition.js expedition.provenance.json cloud.svg shelf.svg skyline.svg sun.svg widgets.rcss; do
+	present "Content/DevUI/Expedition/$asset"
+done
+for asset in src/expedition.tsx src/camp.tsx src/bridge.ts src/ascent.tsx src/model.ts assets.json career.json controls.json crew.json gestures.json settings.json profiles.json tour.json; do
+	present "Web/apps/expedition/$asset"
+done
+for component in expedition-kit journey; do
+	present "Web/packages/preact-vacuus/src/$component.tsx"
+done
+present "Source/VaCuusEditor/Private/VaCuusWidgetExport.cpp"
+for api in VaCuusGameSettings VaCuusMediaSurface VaCuusPartyPreviewComponent; do
+	present "Source/VaCuusRender/Public/$api.h"
+done
+for lib in assets doctor import-ui verify-stage project-assets project-build project schema tokens; do
+	present "Web/packages/cli/lib/$lib.mjs"
+done
+for guide in project-tools capture agent-qa expedition expedition-integration import-ui visual-audit basecamp gameplay-systems feedback-loading assets-and-tokens runtime-iteration model-integrations multiplayer-input; do
+	present "docs/buyer/$guide.md"
+done
+present "Web/apps/summit-ops/src/ops.tsx"
+present "Web/apps/summit-ops/src/cargo.ts"
+for scenario in drag focus operations virtual; do
+	present "Web/apps/summit-ops/$scenario.json"
+done
+for component in virtual focus viewport slots skills map effects; do
+	present "Web/packages/preact-vacuus/src/$component.tsx"
+done
+present "docs/buyer/preview-windows.md"
+present "docs/buyer/preview-macos.md"
+present "docs/buyer/common-ui.md"
+present "Content/DevUI/Features/stage.js"
+present "Content/DevUI/RadioLog/radio.rml"
+present "Content/DevUI/RadioLog/radio.rcss"
+present "Content/DevUI/RadioLog/radio.js"
+present "Content/DevUI/RadioLog/radio.provenance.json"
+present "Content/DevUI/RadioLog/receiver.svg"
+present "Content/DevUI/TrailConsole/trail.rml"
+present "Content/DevUI/TrailConsole/trail.js"
+present "Content/DevUI/TrailConsole/trail.rcss"
+present "Content/DevUI/TrailConsole/beacon.svg"
+present "Content/DevUI/TrailConsole/trail.provenance.json"
+present "Content/DevUI/TrailConsole/bindings.rml"
+present "Web/apps/radio-log/src/radio.tsx"
+present "Web/packages/preact-vacuus/UNICODE-LICENSE"
+present "Web/packages/preact-vacuus/src/graphemes.ts"
+present "Web/packages/preact-vacuus/src/break-properties.ts"
+present "Web/packages/preact-vacuus/src/typewriter.tsx"
+present "Web/packages/preact-vacuus/src/input-prompt.tsx"
+
+# CommonUI installs as a sibling plugin and has its own release archive.
+absent  "Integrations/VaCuusCommonUI"
 
 # Repo-only trees can never ship
 absent  "Tools"
@@ -119,6 +207,10 @@ present "docs/buyer/perf-guide.md"
 present "docs/buyer/rcss-matrix.md"
 present "docs/buyer/vector-assets.md"
 present "docs/buyer/ui-recipes.md"
+present "docs/buyer/game-components.md"
+present "docs/buyer/game-input.md"
+present "docs/buyer/markers.md"
+present "docs/buyer/preview.md"
 present "Content/DevUI/vector_demo.rml"
 present "Content/DevUI/vectors/check.svg"
 present "Content/DevUI/vectors/pulse.json"
@@ -177,6 +269,11 @@ fi
 present "AGENTS.md"
 present "docs/buyer/ai-guide.md"
 present "THIRD-PARTY-NOTICES.md"
+if cmp -s "$(dirname "$0")/../LICENSE.md" "$PKG/LICENSE.md"; then
+	ok "MIT license matches the release source"
+else
+	bad "missing or outdated LICENSE.md"
+fi
 present "PACKAGE-MANIFEST.txt"
 
 # ...and it must be the BUYER's file, not the repository's. The two are different documents

@@ -1,4 +1,4 @@
-// Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+// Copyright 2026 Vladimir Alyamkin. SPDX-License-Identifier: MIT
 
 using UnrealBuildTool;
 
@@ -44,6 +44,9 @@ public class VaCuusEditor : ModuleRules
 
 			"Slate",
 			"SlateCore",
+			"Json",
+			"UMG",
+			"UMGEditor",
 			"UnrealEd"
 		});
 	}

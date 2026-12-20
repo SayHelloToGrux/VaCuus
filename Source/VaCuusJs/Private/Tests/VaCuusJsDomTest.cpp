@@ -1,4 +1,4 @@
-// Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+// Copyright 2026 Vladimir Alyamkin. SPDX-License-Identifier: MIT
 #include "Misc/EngineVersionComparison.h"
 #include "VaCuusTestCompat.h"
 
@@ -613,9 +613,9 @@ button { display: block; tab-index: auto; width: 100px; height: 40px; }
 	//
 	// ON A DIFFERENT ELEMENT THAN STEP 1, and that is a property of RmlUi rather than tidiness:
 	// OnFocusChange dispatches Blur and Focus over the SET DIFFERENCE of the old and new focus
-	// chains (Context.cpp:1706-1718), so re-focusing the element that already holds focus dispatches
+	// chains (Context.cpp:1723-1730, :2110-2118), so re-focusing the element that already holds focus dispatches
 	// nothing at all -- and the pseudo classes are set from the Focus event's target phase
-	// (Element.cpp:2036-2047). Options therefore only land on a focus that actually moves.
+	// (Element.cpp:2071-2085). Options therefore only land on a focus that actually moves.
 	Rig.Eval(ViewId, "document.getElementById('row').focus({focusVisible: true})");
 	bool bFocusVisible = false;
 	Rig.RunOnUI([&bFocusVisible, Probe]()
@@ -947,6 +947,19 @@ bool FVaCuusJsDomTwoViewIsolationTest::RunTest(const FString& Parameters)
 			" document.getElementById('only-alpha'),"
 			" document.getElementById('only-beta') !== null].map(String).join('|')"),
 		FString(TEXT("beta|null|true")));
+
+	const char* ReadView = "(({id, width, height}) => [id, width, height].join('|'))(vacuus.view)";
+	TestEqual(TEXT("vacuus.view reports the initial bounds"), Rig.Eval(ViewAlpha, ReadView),
+		FString::Printf(TEXT("%u|400|300"), ViewAlpha));
+
+	Rig.Thread->EnqueueResize(ViewAlpha, FIntPoint(640, 360), 1.f, FIntVector4(4, 12, 8, 24));
+	const char* ReadArea = "(({left,top,right,bottom}) => [left,top,right,bottom].join('|'))(vacuus.view.safeArea)";
+	TestEqual(TEXT("Physical safe insets travel with this resize"), Rig.Eval(ViewAlpha, ReadArea), FString(TEXT("4|12|8|24")));
+	TestEqual(TEXT("Insets stay local to their view"), Rig.Eval(ViewBeta, ReadArea), FString(TEXT("0|0|0|0")));
+	TestEqual(TEXT("vacuus.view reports the resized bounds on the next read"), Rig.Eval(ViewAlpha, ReadView),
+		FString::Printf(TEXT("%u|640|360"), ViewAlpha));
+	TestEqual(TEXT("the other view keeps its own id and bounds"), Rig.Eval(ViewBeta, ReadView),
+		FString::Printf(TEXT("%u|400|300"), ViewBeta));
 
 	TestEqual(TEXT("no JS error anywhere in the run"), FWrappedDomHost::Inner->GetRuntime()->GetNumErrors(), uint64(0));
 	return true;

@@ -274,8 +274,15 @@ interface VaCuusConsole {
 	error(...args: any[]): void;
 }
 
+/** Data that can cross a live edit. Scripts must exclude secrets and validate incoming state. */
+type VaCuusReloadValue = string | number | boolean | null | readonly VaCuusReloadValue[] | { readonly [name: string]: VaCuusReloadValue };
+
 /** The `vacuus` host object (M4 spec 3.11 + the M5 localization hook). */
 interface VaCuusHost {
+	/** Last intentional input in this view. Keyboard includes the mouse. */
+	inputDevice(): 'keyboard' | 'gamepad' | 'touch';
+	/** Subscribes to actual transitions. The returned function unsubscribes safely even during dispatch. */
+	onInputDeviceChange(callback: (device: 'keyboard' | 'gamepad' | 'touch') => void): () => void;
 	/**
 	 * Fire-and-forget to the game thread (UVaCuusView::OnJsEvent). Payload: own
 	 * enumerable string properties, flat; bool/number/string values cross,
@@ -290,6 +297,8 @@ interface VaCuusHost {
 	 * unbound name/path reads null with one Warning per (model, path).
 	 */
 	model(name: string): { readonly name: string; get(path: string): boolean | number | string | null };
+	/** Called after this view applies a model update. Read current values with model(name).get(path). */
+	onModelChange(name: string, callback: () => void): () => void;
 	/** Process-wide UI-frame figures from the always-on last-sample store; zeros until the scopes have run. */
 	stats(): { updateMs: number; renderMs: number; fps: number };
 	/**
@@ -331,13 +340,17 @@ interface VaCuusHost {
 	/** Every cached file texture in THIS view. See releaseTexture. */
 	releaseTextures(): void;
 	/** Getter, computed per read: width/height track the context through resizes. 0x0 before a document binds. */
-	readonly view: { id: number; width: number; height: number };
+	readonly view: { id: number; width: number; height: number; safeArea: { left: number; top: number; right: number; bottom: number } };
 	/**
 	 * Assign a function; invoked at document close/replace/view removal, before
 	 * the tree dies — the place to serialize transient state via emit. Null until
 	 * assigned (feature-testable, like `document`).
 	 */
 	onUnload: (() => void) | null;
+	/** Editor only. Null until assigned, undefined in games. Called before unload on a preserved edit. */
+	saveReloadState: (() => VaCuusReloadValue | undefined) | null | undefined;
+	/** Available before the first script on a preserved edit. Undefined on a cold start or in games. */
+	readonly reloadState: VaCuusReloadValue | undefined;
 	/**
 	 * Assign a function; invoked after the game publishes a new translation table, once per
 	 * view. `tag` is whatever the pusher labelled it with ("ru", a culture name, anything) —

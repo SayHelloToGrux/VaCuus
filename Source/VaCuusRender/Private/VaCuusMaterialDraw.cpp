@@ -1,4 +1,4 @@
-// Copyright 2026 Vladimir Alyamkin. All Rights Reserved.
+// Copyright 2026 Vladimir Alyamkin. SPDX-License-Identifier: MIT
 #include "Misc/EngineVersionComparison.h"
 #include "VaCuusMaterialDraw.h"
 
@@ -139,7 +139,7 @@ static void CreateMaterialView(FPassState& PassState, FIntPoint RTSize, const FM
 	PassState.View = View;
 }
 #else
-static TUniformBufferRef<FViewUniformShaderParameters> CreateViewUniformBuffer(FIntPoint RTSize, const FMatrix44f& Projection)
+TUniformBufferRef<FViewUniformShaderParameters> CreateViewUniformBuffer(FIntPoint RTSize, const FMatrix44f& Projection)
 {
 	static const FEngineShowFlags DefaultShowFlags(ESFIM_Game);
 	const FIntRect ViewRect(0, 0, RTSize.X, RTSize.Y);
