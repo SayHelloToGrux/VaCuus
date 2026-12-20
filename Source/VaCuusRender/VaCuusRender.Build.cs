@@ -101,6 +101,9 @@ public class VaCuusRender : ModuleRules
 		// UE 4.27 keeps the post-process inputs and ScreenPass.h in the renderer's private headers
 		// (VaCuusWorldTonemap and its test); UE5 made them public.
 		PrivateIncludePaths.Add(System.IO.Path.Combine(EngineDirectory, "Source", "Runtime", "Renderer", "Private"));
+		// UE 4.27 initializes no movie player when an engine PreLoadScreen is registered;
+		// the loading screen asks the PreLoadScreen manager (VaCuusLoadingScreen.cpp).
+		PrivateDependencyModuleNames.Add("PreLoadScreen");
 #endif
 
 		PublicDependencyModuleNames.AddRange(new string[] {

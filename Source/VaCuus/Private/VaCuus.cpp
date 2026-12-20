@@ -78,6 +78,15 @@ void FVaCuusModule::StartupModule()
 	// Obj.cpp:5960). OnPreExit runs first (LaunchEngineLoop.cpp:7102-7111), while module
 	// unload comes after both broadcasts (LaunchEngineLoop.cpp:5277, LaunchEngineLoop.cpp:5336).
 	FCoreDelegates::OnPreExit.AddRaw(this, &FVaCuusModule::StopUIThread);
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#if PLATFORM_ANDROID && !PLATFORM_LUMIN
+	// 4.27 Android skips AppPreExit, and with it OnPreExit, and module shutdown
+	// (LaunchEngineLoop.cpp:4263-4295). UEngine::PreExit broadcasts OnEnginePreExit there too
+	// (UnrealEngine.cpp:1878): after the game engine has cleaned up its worlds (GameEngine.cpp:1169-1209)
+	// and before the render thread stops.
+	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FVaCuusModule::StopUIThread);
+#endif
+#endif
 
 	UE_LOG(LogVaCuus, Log, TEXT("VaCuus runtime module started"));
 }
@@ -90,6 +99,9 @@ void FVaCuusModule::ShutdownModule()
 	VaCuusAgent::Shutdown();
 	// The module can unload before engine exit, leaving a dangling raw callback.
 	FCoreDelegates::OnPreExit.RemoveAll(this);
+#if UE_VERSION_OLDER_THAN(5, 0, 0) && PLATFORM_ANDROID
+	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
+#endif
 	FWorldDelegates::OnWorldCleanup.Remove(WorldCleanupHandle);
 	WorldCleanupHandle.Reset();
 

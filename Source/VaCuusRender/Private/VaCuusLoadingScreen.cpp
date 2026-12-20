@@ -9,6 +9,9 @@
 #include "Engine/StreamableManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "MoviePlayer.h"
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "PreLoadScreenManager.h"
+#endif
 #include "Styling/CoreStyle.h"
 #include "VaCuusUMGWidget.h"
 #include "VaCuusView.h"
@@ -257,10 +260,13 @@ bool UVaCuusLoadingScreen::PrepareMapLoadingScreen(const FText& Label)
 	IGameMoviePlayer* Movies = IsMoviePlayerEnabled() ? GetMoviePlayer() : nullptr;
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 	// 4.27 cannot be asked whether the movie player is initialized. The engine
-	// initializes it whenever Slate has a renderer outside commandlets and
-	// dedicated servers (LaunchEngineLoop.cpp:3160-3181), so ask that instead.
+	// initializes it when Slate has a renderer outside commandlets and dedicated
+	// servers, unless an engine PreLoadScreen is registered in its place
+	// (LaunchEngineLoop.cpp:3158-3181), so ask that instead.
+	const FPreLoadScreenManager* PreLoadScreens = FPreLoadScreenManager::Get();
 	const bool bMoviesReady = !IsRunningCommandlet() && !IsRunningDedicatedServer() &&
-		FSlateApplication::IsInitialized() && FSlateApplication::Get().GetRenderer();
+		FSlateApplication::IsInitialized() && FSlateApplication::Get().GetRenderer() &&
+		!(PreLoadScreens && PreLoadScreens->HasRegisteredPreLoadScreenType(EPreLoadScreenTypes::EngineLoadingScreen));
 	if (!Movies || !bMoviesReady || Movies->IsMovieCurrentlyPlaying() ||
 #else
 	if (!Movies || !Movies->IsInitialized() || Movies->IsMovieCurrentlyPlaying() ||
