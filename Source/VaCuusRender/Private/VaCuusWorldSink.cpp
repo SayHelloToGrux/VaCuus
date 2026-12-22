@@ -125,7 +125,16 @@ void FVaCuusWorldSink::CopyToDestination(FRHICommandListImmediate& RHICmdList)
 		// left, and only after our first copy is SRVMask its steady state.
 		RHICmdList.Transition(FRHITransitionInfo(Source, ERHIAccess::SRVMask, ERHIAccess::CopySrc));
 		RHICmdList.Transition(FRHITransitionInfo(Destination, ERHIAccess::Unknown, ERHIAccess::CopyDest));
-		RHICmdList.CopyTexture(Source, Destination, FRHICopyTextureInfo());
+		// The extent is named, not left zero: a zero Size means "the whole resource", which UE 4.27's
+		// D3D11 turns into ID3D11DeviceContext::CopyResource (D3D11Texture.cpp:2728-2733 there) -- and
+		// CopyResource requires both resources to match in mip count, so into a mips-on destination
+		// (the chain against the replay RT's single mip) D3D11 dropped the call and mip 0 stayed
+		// clear (HSA-11.5). A named Size takes CopySubresourceRegion of mip 0 instead
+		// (:2700-2726), the region every RHI copies for a zero Size anyway.
+		FRHICopyTextureInfo CopyInfo;
+		const FIntPoint Extent = VaCuusRHI::GetSizeXY(Source);
+		CopyInfo.Size = FIntVector(Extent.X, Extent.Y, 1);
+		RHICmdList.CopyTexture(Source, Destination, CopyInfo);
 		RHICmdList.Transition(FRHITransitionInfo(Destination, ERHIAccess::CopyDest, ERHIAccess::SRVMask));
 		RHICmdList.Transition(FRHITransitionInfo(Source, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
 

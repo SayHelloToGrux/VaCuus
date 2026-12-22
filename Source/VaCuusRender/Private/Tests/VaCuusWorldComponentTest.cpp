@@ -635,7 +635,6 @@ bool FVaCuusWorldResizeRaceTest::RunTest(const FString& Parameters)
  * (bAutoGenerateMips/Filter reach the RT object) and the counters' zeros; the
  * NumMips/counter-motion/sampler halves run wherever the suite has a real RHI.
  */
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusWorldMipChainTest, "VaCuus.World.MipChain",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -684,8 +683,14 @@ bool FVaCuusWorldMipChainTest::RunTest(const FString& Parameters)
 	const bool bTextureResourcesExist = FApp::CanEverRender();
 	// TextureRenderTarget2D.cpp:96-103's exact formula; 128x64 -> 8. NPOT sides are
 	// fine: only the max side sets the count and the generator clamps each level to
-	// max(size >> level, 1) (GenerateMips.cpp:158-160).
+	// max(size >> level, 1) (GenerateMips.cpp:158-160). UE 4.27 counts
+	// CeilToInt(Log2(max side)) instead, one level short: 128x64 -> 7
+	// (TextureRenderTarget2D.cpp:46-48 there).
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	const int32 ExpectedNumMips = FMath::CeilToInt(FMath::Log2(128.f));
+#else
 	const int32 ExpectedNumMips = int32(FMath::FloorLog2(128u)) + 1;
+#endif
 
 	// The bound-sampler probe (see the test comment: the sampler is the invariant).
 	// Safe to read from the game thread after FlushRenderingCommands: the field is
@@ -709,7 +714,7 @@ bool FVaCuusWorldMipChainTest::RunTest(const FString& Parameters)
 		FRHITexture* TextureRHI = Resource ? Resource->GetRenderTargetTexture() : nullptr;
 		if (TestNotNull(TEXT("ON: the RHI texture exists"), TextureRHI))
 		{
-			TestEqual(TEXT("ON: ...and was created with the chain"), int32(TextureRHI->GetDesc().NumMips), ExpectedNumMips);
+			TestEqual(TEXT("ON: ...and was created with the chain"), int32(VaCuusRHI::GetTextureDesc(TextureRHI).NumMips), ExpectedNumMips);
 		}
 		SamplerOn = BoundSampler();
 		TestNotNull(TEXT("ON: the resource carries a sampler"), SamplerOn);
@@ -783,8 +788,6 @@ bool FVaCuusWorldMipChainTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-#endif // Mip chain allocation test
-
 namespace VaCuusWorldMipsGPU
 {
 /** One mip level of the panel RT, staged through a 1-mip texture (FRHIGPUTextureReadback has no mip parameter) and read back. */
@@ -845,7 +848,6 @@ static FMipReadback ReadMip(FRHICommandListImmediate& RHICmdList, FRHITexture* W
 }
 }	 // namespace VaCuusWorldMipsGPU
 
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
 /**
  * GPU proof that the chain is REAL -- generated pixels in mip 1, not just a mip
  * count in a desc. The tiny document's solid #d04030 div (premultiplied a=1, so
@@ -945,7 +947,7 @@ bool FVaCuusWorldMipContentGPUTest::RunTest(const FString& Parameters)
 	([&Mip0, &Mip1, Resource](FRHICommandListImmediate& RHICmdList)
 		{
 			FRHITexture* WorldRT = Resource->GetRenderTargetTexture();
-			if (!WorldRT || WorldRT->GetDesc().NumMips < 2)
+			if (!WorldRT || VaCuusRHI::GetTextureDesc(WorldRT).NumMips < 2)
 			{
 				return;
 			}
@@ -1022,7 +1024,6 @@ bool FVaCuusWorldMipContentGPUTest::RunTest(const FString& Parameters)
  * with mips on a wipe also rebuilds the chain from cleared content, so mip 1 is read
  * too. Under NullRHI this self-skips loudly, as MipContentGPU does.
  */
-#endif // Mip content test
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVaCuusWorldFirstPublishSurvivesClearTest, "VaCuus.World.FirstPublishSurvivesDeferredClear",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -1076,11 +1077,7 @@ bool FVaCuusWorldFirstPublishSurvivesClearTest::RunTest(const FString& Parameter
 	for (const bool bRequestMips : MipLegs)
 	{
 		const TCHAR* Leg = bRequestMips ? TEXT("default mip request") : TEXT("mips off");
-#if UE_VERSION_OLDER_THAN(5, 0, 0)
-		const bool bMips = false;
-#else
 		const bool bMips = bRequestMips;
-#endif
 
 		AActor* Actor = World->SpawnActor<AActor>();
 		UVaCuusWorldComponent* Component = NewObject<UVaCuusWorldComponent>(Actor);
@@ -1117,11 +1114,6 @@ bool FVaCuusWorldFirstPublishSurvivesClearTest::RunTest(const FString& Parameter
 		{
 			return false;
 		}
-
-#if UE_VERSION_OLDER_THAN(5, 0, 0)
-		TestEqual(TEXT("The legacy panel allocates one mip"), Component->GetRenderTarget()->GetNumMips(), 1);
-		TestEqual(TEXT("The legacy panel generates zero mips"), Sink->GetNumMipGenerations(), uint64(0));
-#endif
 
 		const auto ReadPanel = [Resource, bMips](FMipReadback& OutMip0, FMipReadback& OutMip1)
 		{

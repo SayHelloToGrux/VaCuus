@@ -150,8 +150,7 @@ it and builds normally.
 
 - **Legacy screen drawing on GLES or a multiview texture array** is guarded. The custom
   drawer requires a single 2D layer and does not apply the GLES vertical-axis convention.
-- **`vacuus.WorldDemo.Mips`** is guarded on 4.27 because the world renderer uses a single-mip target.
-- **Automation cases** requiring parallel RHI upload or world-panel mip generation remain guarded.
+- **Automation cases** requiring parallel RHI upload remain guarded.
 - **Enhanced Input key profiles** (`UVaCuusInputProfile`), **MSDF glyphs** and the **MVVM companion**: see
   "What 2.4.1 adds on 4.27".
 
@@ -191,10 +190,16 @@ it and builds normally.
 - **`FUtf8String` / `FAnsiString` properties** (UE5 types) are not bound.
 - **The world subsystem's begin-play hook** subscribes to `UWorld::OnWorldBeginPlay` (4.27's
   `UWorldSubsystem` has no `OnWorldBeginPlay`).
-- **World panels have no mips** on 4.27; `bGenerateMips` is ignored. With `bAutoGenerateMips` the 4.27 render
-  target is created mip- and UAV-capable, and the sink's RDG mip pass over it left mip 0 empty: the panel stayed
-  clear. Without mips it draws. (The mip code is ported, `FGenerateMips` compute on SM5 and raster on mobile; it
-  is just not reached.)
+- **World panel mips** work as on UE5: `bGenerateMips` is on by default, the render target is trilinear, and the
+  sink regenerates the chain after each copy (Hellsplit Arena HSA-11.5). On 4.27:
+  - The sink names its copy's extent. A zero `FRHICopyTextureInfo::Size` becomes `CopyResource` on 4.27's D3D11
+    (`D3D11Texture.cpp:2728-2733`), which needs equal mip counts. Into a mips-on panel the call was dropped and
+    mip 0 stayed clear, which is why the first port had panel mips off.
+  - 4.27 counts the chain as `CeilToInt(Log2(max side))`, one level short of UE5's `FloorLog2 + 1`
+    (`TextureRenderTarget2D.cpp:46-48`): a 128 x 64 panel has 7 mips, not 8.
+  - The generator is the RHI's: D3D11 and GLES generate natively; Vulkan asks for `FGenerateMips`, compute on
+    SM5 and raster on mobile. On Vulkan the engine also gives an auto-mip render target the UAV flag; a device
+    without storage support for `B8G8R8A8` strips the storage bit with an engine `ensure` at creation.
 - **The model layer holds bound structs by plain pointer** (`TVaCuusThreadSafeStrongPtr`). It takes and drops them
   on the UI thread, and 4.27's `TStrongObjectPtr` is game-thread-only. Native USTRUCTs are never collected; a
   Blueprint user struct bound as a model must be kept alive by its owner.

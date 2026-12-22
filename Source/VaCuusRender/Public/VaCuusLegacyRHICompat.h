@@ -110,6 +110,7 @@ struct FTextureDescView
 {
 	EPixelFormat Format = PF_Unknown;
 	FIntPoint Extent = FIntPoint::ZeroValue;
+	uint8 NumMips = 1;
 	uint8 NumSamples = 1;
 };
 
@@ -124,6 +125,7 @@ inline FTextureDescView GetTextureDesc(const FRHITexture* Texture)
 	FTextureDescView Desc;
 	Desc.Format = Texture->GetFormat();
 	Desc.Extent = FIntPoint(Texture->GetSizeXYZ().X, Texture->GetSizeXYZ().Y);
+	Desc.NumMips = uint8(Texture->GetNumMips());
 	Desc.NumSamples = uint8(Texture->GetNumSamples());
 	return Desc;
 }

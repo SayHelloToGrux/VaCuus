@@ -790,14 +790,12 @@ void UVaCuusWorldComponent::UpdateRenderTarget()
 	// (TextureLODSettings.cpp, GetSamplerFilter), blending between the mips the sink
 	// now maintains. TF_Default when off is the class default untouched: the LOD
 	// group's filter, exactly the pre-mips behavior.
-#if UE_VERSION_OLDER_THAN(5, 0, 0)
-	// UE 4.27: panel mips are off. With bAutoGenerateMips the 4.27 render target is created mip- and UAV-
-	// capable, and the sink's mip pass over it left mip 0 empty (seen 2026-11-27, D3D11: the panel stayed
-	// clear; without mips it draws). bGenerateMips is kept as a property but has no effect here.
-	const bool bUseMips = false;
-#else
+	//
+	// UE 4.27 too (HSA-11.5): the port had them off because a mips-on panel stayed clear on D3D11. The
+	// mip pass was not the cause -- the sink's whole-resource copy was (VaCuusWorldSink.cpp,
+	// CopyToDestination), and it now names its extent. 4.27 counts the chain as
+	// CeilToInt(Log2(max side)), one short of the 1x1 level (TextureRenderTarget2D.cpp:46-48).
 	const bool bUseMips = bGenerateMips;
-#endif
 	bool bChanged = false;
 	if (RenderTarget == nullptr)
 	{
