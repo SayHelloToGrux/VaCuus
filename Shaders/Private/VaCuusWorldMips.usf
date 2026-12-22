@@ -1,0 +1,28 @@
+// Copyright 2026 Vladimir Alyamkin. SPDX-License-Identifier: MIT
+
+// One level of a world panel's mip chain from the level above it (UE 4.27, VaCuusWorldSink.cpp).
+
+#include "/Engine/Public/Platform.ush"
+
+// The whole viewport in one triangle, in the engine's clip-space convention (y up).
+void MainVS(uint VertexId : SV_VertexID, out float4 Position : SV_POSITION)
+{
+	float2 Corner = float2((VertexId << 1) & 2, VertexId & 2);
+	Position = float4(Corner * float2(2, -2) + float2(-1, 1), 0.5, 1);
+}
+
+// The level above, as an SRV of that level alone: its level 0 is the source mip.
+Texture2D SourceMip;
+// The source level's last texel; an odd side's last destination texel would read one past it.
+int2 SourceMax;
+
+// The 2x2 box under the destination texel, read with Load: exact on every RHI, with no sampler
+// and no UV arithmetic for a half-precision fragment stage to round. The pixels are
+// premultiplied, the right form to average.
+float4 MainPS(float4 Position : SV_POSITION) : SV_Target0
+{
+	const int2 Near = int2(Position.xy) * 2;
+	const int2 Far = min(Near + 1, SourceMax);
+	return 0.25f * (SourceMip.Load(int3(Near, 0)) + SourceMip.Load(int3(Far.x, Near.y, 0)) +
+		SourceMip.Load(int3(Near.x, Far.y, 0)) + SourceMip.Load(int3(Far, 0)));
+}

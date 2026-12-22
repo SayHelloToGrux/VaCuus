@@ -791,27 +791,61 @@ void UVaCuusWorldComponent::UpdateRenderTarget()
 	// now maintains. TF_Default when off is the class default untouched: the LOD
 	// group's filter, exactly the pre-mips behavior.
 	//
-	// UE 4.27 too (HSA-11.5): the port had them off because a mips-on panel stayed clear on D3D11. The
-	// mip pass was not the cause -- the sink's whole-resource copy was (VaCuusWorldSink.cpp,
-	// CopyToDestination), and it now names its extent. 4.27 counts the chain as
-	// CeilToInt(Log2(max side)), one short of the 1x1 level (TextureRenderTarget2D.cpp:46-48).
+	// UE 4.27 (HSA-11.5) keeps the flag up only while the resource is created, and lowers it before
+	// anything on the render thread can read it again. Up, it sizes the chain: CreateResource is the
+	// only writer of the private NumMips, and 4.27 counts it CeilToInt(Log2(max side)), one level
+	// short of UE5 and none at all for a side of 1 (TextureRenderTarget2D.cpp:46-58), hence the
+	// side check. Left up, it would hand the chain's CONTENTS to the engine, whose 4.27 generators
+	// are both wrong for a panel on Quest: the raster pass draws each level into a quarter of it
+	// (see the shader classes in VaCuusWorldSink.cpp), and the compute pass every (re)init runs on
+	// Vulkan (UpdateDeferredResource, :597-601, VulkanDynamicRHI.h:406) writes a UAV into
+	// PF_B8G8R8A8, a format Vulkan does not require to support storage. Down, the deferred update
+	// only clears mip 0 and the sink builds every level, on every RHI. The texture keeps the UAV
+	// and GenerateMipCapable flags InitDynamicRHI gave it (:506-514); nothing writes through them,
+	// and a Vulkan device without storage support for the format drops the usage bit at creation
+	// with an engine ensure (VulkanTexture.cpp:431-435).
+	//
+	// THE FLUSHES make "only while created" hold on the render thread, which reads the flag in
+	// InitDynamicRHI (wanted up) and in every UpdateDeferredResource (wanted down). The first
+	// drains the previous resource's updates -- a second re-init in one frame still has its
+	// predecessor's UpdateResourceImmediate and slot update queued -- before the flag goes up;
+	// the second lets the new resource's InitDynamicRHI run before it comes down. Both are game
+	// thread and the only enqueuer of this object's commands is this function, so no reader
+	// runs in between. A re-init is a creation, a resize or a mips toggle, never a frame.
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	const bool bUseMips = bGenerateMips && FMath::Max(CurrentDrawSize.X, CurrentDrawSize.Y) > 2;
+	const bool bTargetHasMips = RenderTarget != nullptr && RenderTarget->GetNumMips() > 1;
+#else
 	const bool bUseMips = bGenerateMips;
+	const bool bTargetHasMips = RenderTarget != nullptr && RenderTarget->bAutoGenerateMips;
+#endif
+	const auto InitTarget = [this, bUseMips]()
+	{
+		RenderTarget->Filter = bUseMips ? TF_Trilinear : TF_Default;
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		FlushRenderingCommands();
+		RenderTarget->bAutoGenerateMips = bUseMips;
+		RenderTarget->InitCustomFormat(CurrentDrawSize.X, CurrentDrawSize.Y, PF_B8G8R8A8, /*bInForceLinearGamma=*/true);
+		FlushRenderingCommands();
+		RenderTarget->bAutoGenerateMips = false;
+#else
+		RenderTarget->bAutoGenerateMips = bUseMips;
+		RenderTarget->InitCustomFormat(CurrentDrawSize.X, CurrentDrawSize.Y, PF_B8G8R8A8, /*bInForceLinearGamma=*/true);
+#endif
+	};
+
 	bool bChanged = false;
 	if (RenderTarget == nullptr)
 	{
 		RenderTarget = NewObject<UTextureRenderTarget2D>(this);
 		RenderTarget->ClearColor = FLinearColor::Transparent;
-		RenderTarget->bAutoGenerateMips = bUseMips;
-		RenderTarget->Filter = bUseMips ? TF_Trilinear : TF_Default;
-		RenderTarget->InitCustomFormat(CurrentDrawSize.X, CurrentDrawSize.Y, PF_B8G8R8A8, /*bInForceLinearGamma=*/true);
+		InitTarget();
 		bChanged = true;
 	}
 	else if (RenderTarget->SizeX != CurrentDrawSize.X || RenderTarget->SizeY != CurrentDrawSize.Y ||
-			 RenderTarget->bAutoGenerateMips != bUseMips)
+			 bTargetHasMips != bUseMips)
 	{
-		RenderTarget->bAutoGenerateMips = bUseMips;
-		RenderTarget->Filter = bUseMips ? TF_Trilinear : TF_Default;
-		RenderTarget->InitCustomFormat(CurrentDrawSize.X, CurrentDrawSize.Y, PF_B8G8R8A8, /*bInForceLinearGamma=*/true);
+		InitTarget();
 		bChanged = true;
 	}
 

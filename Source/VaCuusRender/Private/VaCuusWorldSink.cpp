@@ -14,6 +14,117 @@
 #include "RendererInterface.h"
 #include "RenderGraphBuilder.h"
 
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "CommonRenderResources.h" // GEmptyVertexDeclaration
+#include "GlobalShader.h"
+#include "PipelineStateCache.h"
+#include "RenderGraphUtils.h"
+#include "RHIStaticStates.h"
+#include "ShaderParameterStruct.h"
+
+/**
+ * UE 4.27's world panel mip chain, one level from the level above it, on every RHI (HSA-11.5).
+ *
+ * Not FGenerateMips, whose 4.27 raster pass is what Quest would run: its vertex shader passes
+ * the screen rectangle's 0..1 positions straight to SV_Position (ComputeGenerateMips.usf:47-51,
+ * GScreenRectangleVertexBuffer, CommonRenderResources.cpp:26-36), so each level gets a quarter
+ * of its pixels and the rest keeps whatever it held. Its compute pass writes a UAV into
+ * PF_B8G8R8A8, a format Vulkan does not require to support storage (VaCuusWorldComponent.cpp,
+ * UpdateRenderTarget, keeps the engine from running either). One pass for every RHI also means
+ * the desktop tests run the code the headset runs.
+ */
+class FVaCuusWorldMipsVS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FVaCuusWorldMipsVS);
+	SHADER_USE_PARAMETER_STRUCT(FVaCuusWorldMipsVS, FGlobalShader);
+	using FParameters = FEmptyShaderParameters;
+};
+
+class FVaCuusWorldMipsPS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FVaCuusWorldMipsPS);
+	SHADER_USE_PARAMETER_STRUCT(FVaCuusWorldMipsPS, FGlobalShader);
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, SourceMip)
+		SHADER_PARAMETER(FIntPoint, SourceMax)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+};
+
+IMPLEMENT_GLOBAL_SHADER(FVaCuusWorldMipsVS, "/Plugin/VaCuus/Private/VaCuusWorldMips.usf", "MainVS", SF_Vertex);
+IMPLEMENT_GLOBAL_SHADER(FVaCuusWorldMipsPS, "/Plugin/VaCuus/Private/VaCuusWorldMips.usf", "MainPS", SF_Pixel);
+
+namespace VaCuusWorldMipsPrivate
+{
+static FIntPoint MipExtent(const FRDGTextureDesc& Desc, uint32 MipLevel)
+{
+	return FIntPoint(FMath::Max(Desc.Extent.X >> MipLevel, 1), FMath::Max(Desc.Extent.Y >> MipLevel, 1));
+}
+
+static void AddMipPasses(FRDGBuilder& GraphBuilder, FRDGTextureRef Texture)
+{
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	TShaderMapRef<FVaCuusWorldMipsVS> VertexShader(ShaderMap);
+	TShaderMapRef<FVaCuusWorldMipsPS> PixelShader(ShaderMap);
+
+	const FRDGTextureDesc& Desc = Texture->Desc;
+	for (uint32 MipLevel = 1; MipLevel < Desc.NumMips; ++MipLevel)
+	{
+		const FIntPoint DestExtent = MipExtent(Desc, MipLevel);
+
+		// Mip N-1 is read through an SRV of that level alone while mip N is the render target,
+		// and RDG transitions the two subresources apart; the engine's raster generator binds
+		// the same pair (GenerateMips.cpp:110-112).
+		FVaCuusWorldMipsPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVaCuusWorldMipsPS::FParameters>();
+		PassParameters->SourceMip = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(Texture, MipLevel - 1));
+		PassParameters->SourceMax = MipExtent(Desc, MipLevel - 1) - FIntPoint(1, 1);
+		// No load: the triangle covers every pixel of the level.
+		PassParameters->RenderTargets[0] = FRenderTargetBinding(Texture, ERenderTargetLoadAction::ENoAction, MipLevel);
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("VaCuusWorldMips DestMipLevel=%d", MipLevel),
+			PassParameters,
+			ERDGPassFlags::Raster,
+			[VertexShader, PixelShader, PassParameters, DestExtent](FRHICommandList& RHICmdList)
+			{
+				RHICmdList.SetViewport(0.0f, 0.0f, 0.0f, float(DestExtent.X), float(DestExtent.Y), 1.0f);
+
+				FGraphicsPipelineStateInitializer Pipeline;
+				RHICmdList.ApplyCachedRenderTargets(Pipeline);
+				Pipeline.BlendState = TStaticBlendState<>::GetRHI();
+				Pipeline.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+				Pipeline.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+				Pipeline.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
+				Pipeline.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+				Pipeline.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+				Pipeline.PrimitiveType = PT_TriangleList;
+				SetGraphicsPipelineState(RHICmdList, Pipeline);
+				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
+				RHICmdList.DrawPrimitive(0, 1, 1);
+			});
+	}
+}
+
+static void AddMipClearPasses(FRDGBuilder& GraphBuilder, FRDGTextureRef Texture)
+{
+	for (uint32 MipLevel = 1; MipLevel < Texture->Desc.NumMips; ++MipLevel)
+	{
+		// The render target's own clear value, transparent (the component sets ClearColor
+		// before InitCustomFormat; InitDynamicRHI binds it, TextureRenderTarget2D.cpp:503).
+		FRenderTargetParameters* Parameters = GraphBuilder.AllocParameters<FRenderTargetParameters>();
+		Parameters->RenderTargets[0] = FRenderTargetBinding(Texture, ERenderTargetLoadAction::EClear, MipLevel);
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("VaCuusWorldMipClear MipLevel=%d", MipLevel),
+			Parameters,
+			ERDGPassFlags::Raster,
+			[](FRHICommandList&) {});
+	}
+}
+} // namespace VaCuusWorldMipsPrivate
+#endif
+
 void FVaCuusWorldSink::SetPendingBuffer_RenderThread(FRHICommandListImmediate& RHICmdList, TUniquePtr<FVaCuusCommandBuffer> InBuffer)
 {
 	check(IsInRenderingThread());
@@ -64,6 +175,19 @@ void FVaCuusWorldSink::SetDestination_RenderThread(FRHICommandListImmediate& RHI
 	// slot it wrapped, so a retired destination is not kept alive by our cache.
 	// GenerateDestinationMips rebuilds it on the next >1-mip copy.
 	DestinationPooled.SafeRelease();
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// UE 4.27: the levels below mip 0 of a fresh destination hold whatever memory they were
+	// given -- on Vulkan, a pool allocation's previous contents -- until the first copy builds
+	// them, and the repaint below skips before the first replay or mid-resize. UE5's engine
+	// builds them from the cleared mip 0 at init (its UpdateDeferredResource); the 4.27
+	// panel's render target leaves that to us (VaCuusWorldComponent.cpp,
+	// UpdateRenderTarget), so they start cleared too.
+	if (Destination.IsValid() && Destination->GetNumMips() > 1)
+	{
+		ClearDestinationMips(RHICmdList);
+	}
+#endif
 
 	// The immediate repaint the header calls load-bearing: a fresh destination on an
 	// idle view would otherwise wait for a publish the idle gate never sends. No-ops
@@ -197,9 +321,8 @@ void FVaCuusWorldSink::GenerateDestinationMips(FRHICommandListImmediate& RHICmdL
 	// (a straight-alpha average would bleed the transparent texels' dead RGB into
 	// glyph edges as fringes).
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-	// UE 4.27 takes the pass instead of a feature level: compute on SM5, raster on mobile (Quest).
-	FGenerateMips::Execute(GraphBuilder, DestinationRDG, FGenerateMipsParams{},
-		GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5 ? EGenerateMipsPass::Compute : EGenerateMipsPass::Raster);
+	// UE 4.27: our own raster pass on every RHI, not FGenerateMips (see the shader classes above).
+	VaCuusWorldMipsPrivate::AddMipPasses(GraphBuilder, DestinationRDG);
 #else
 	FGenerateMips::Execute(GraphBuilder, GMaxRHIFeatureLevel, DestinationRDG, FGenerateMipsParams{});
 #endif
@@ -208,3 +331,13 @@ void FVaCuusWorldSink::GenerateDestinationMips(FRHICommandListImmediate& RHICmdL
 
 	NumMipGenerations.fetch_add(1, std::memory_order_relaxed);
 }
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+void FVaCuusWorldSink::ClearDestinationMips(FRHICommandListImmediate& RHICmdList)
+{
+	FRDGBuilder GraphBuilder(RHICmdList);
+	CacheRenderTarget(Destination, TEXT("VaCuusWorldPanelMips"), DestinationPooled);
+	VaCuusWorldMipsPrivate::AddMipClearPasses(GraphBuilder, GraphBuilder.RegisterExternalTexture(DestinationPooled));
+	GraphBuilder.Execute();
+}
+#endif

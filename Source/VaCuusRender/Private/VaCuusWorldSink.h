@@ -131,8 +131,16 @@ private:
 	 */
 	void CopyToDestination(FRHICommandListImmediate& RHICmdList);
 
-	/** FGenerateMips over the (already >1-mip) destination; see the .cpp for the transition story. */
+	/**
+	 * The chain under mip 0 of the (already >1-mip) destination: FGenerateMips on UE5, VaCuus's
+	 * own raster pass on 4.27; see the .cpp for the transition story.
+	 */
 	void GenerateDestinationMips(FRHICommandListImmediate& RHICmdList);
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	/** UE 4.27: clears every level under mip 0 of a fresh destination (SetDestination_RenderThread). */
+	void ClearDestinationMips(FRHICommandListImmediate& RHICmdList);
+#endif
 
 	FVaCuusReplayRenderer Replayer;
 

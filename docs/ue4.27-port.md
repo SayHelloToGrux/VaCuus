@@ -195,11 +195,22 @@ it and builds normally.
   - The sink names its copy's extent. A zero `FRHICopyTextureInfo::Size` becomes `CopyResource` on 4.27's D3D11
     (`D3D11Texture.cpp:2728-2733`), which needs equal mip counts. Into a mips-on panel the call was dropped and
     mip 0 stayed clear, which is why the first port had panel mips off.
+  - The chain is built by VaCuus's own raster pass (`VaCuusWorldMips.usf`, `VaCuusWorldSink.cpp`) on every RHI,
+    not by `FGenerateMips`. 4.27's raster generator, the one mobile would run, draws each level into a quarter
+    of it: its vertex shader passes the screen rectangle's 0..1 positions straight to `SV_Position`
+    (`ComputeGenerateMips.usf:47-51`, `CommonRenderResources.cpp:26-36`). Its compute generator writes a UAV
+    into `PF_B8G8R8A8`, which Vulkan does not require to support storage. One pass everywhere also means the
+    desktop tests (`VaCuus.World.MipContentGPU` reads mips 1 and 2) cover the Quest path.
+  - `bAutoGenerateMips` is the only way to give the render target a chain, and with it up the engine runs its
+    own generator at every (re)init (`UpdateDeferredResource`, `TextureRenderTarget2D.cpp:597-601`). The
+    component raises it only while the resource is created and lowers it after a `FlushRenderingCommands`, with
+    a second flush before raising it so no queued update of the previous resource reads it. The texture keeps
+    the `UAV` and `GenerateMipCapable` flags it was created with; nothing writes through them. A Vulkan device
+    without storage support for `B8G8R8A8` drops the storage bit at creation with an engine `ensure`
+    (`VulkanTexture.cpp:431-435`). A fresh destination's lower levels are cleared by the sink.
   - 4.27 counts the chain as `CeilToInt(Log2(max side))`, one level short of UE5's `FloorLog2 + 1`
-    (`TextureRenderTarget2D.cpp:46-48`): a 128 x 64 panel has 7 mips, not 8.
-  - The generator is the RHI's: D3D11 and GLES generate natively; Vulkan asks for `FGenerateMips`, compute on
-    SM5 and raster on mobile. On Vulkan the engine also gives an auto-mip render target the UAV flag; a device
-    without storage support for `B8G8R8A8` strips the storage bit with an engine `ensure` at creation.
+    (`TextureRenderTarget2D.cpp:46-48`): a 128 x 64 panel has 7 mips, not 8. A panel whose longer side is 2 or
+    less has no chain.
 - **The model layer holds bound structs by plain pointer** (`TVaCuusThreadSafeStrongPtr`). It takes and drops them
   on the UI thread, and 4.27's `TStrongObjectPtr` is game-thread-only. Native USTRUCTs are never collected; a
   Blueprint user struct bound as a model must be kept alive by its owner.

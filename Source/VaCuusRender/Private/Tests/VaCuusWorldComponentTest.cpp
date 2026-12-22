@@ -702,7 +702,15 @@ bool FVaCuusWorldMipChainTest::RunTest(const FString& Parameters)
 	};
 
 	// 1. ON at registration.
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 4.27 raises the flag only while the resource is created, so the chain's contents are the sink's
+	// alone (VaCuusWorldComponent.cpp, UpdateRenderTarget): left up, the engine's own deferred update
+	// would run its 4.27 generator on every (re)init.
+	TestFalse(TEXT("ON: 4.27 lowers the flag once the resource exists"), RenderTarget->bAutoGenerateMips);
+	TestEqual(TEXT("ON: ...after it sized the chain"), RenderTarget->GetNumMips(), ExpectedNumMips);
+#else
 	TestTrue(TEXT("ON: the RT object asks for mips"), RenderTarget->bAutoGenerateMips);
+#endif
 	TestEqual(TEXT("ON: trilinear filtering, so minification blends between the mips"),
 		RenderTarget->Filter, TEnumAsByte<TextureFilter>(TF_Trilinear));
 	FRHISamplerState* SamplerOn = nullptr;
@@ -861,6 +869,10 @@ static FMipReadback ReadMip(FRHICommandListImmediate& RHICmdList, FRHITexture* W
  *     the allocation held (typically zero, never accidentally 208/64/48/255).
  *   - mip 1 (56,28), whose source block is entirely background: generated
  *     transparent black, exactly.
+ *   - mip 2 at (6,3) and (24,12), the same two cases one level down: mip 2 is built
+ *     from mip 1, so a generator that stops after one level, or draws only part of
+ *     each level (UE 4.27's own raster pass fills a quarter, HSA-11.5), fails here or
+ *     at (12,6) above.
  *
  * Venue discipline copied from VaCuus.Render.Composite.LinearOutputGPU: under
  * NullRHI this self-skips loudly and passes vacuously; the real-RHI leg carries
@@ -942,21 +954,22 @@ bool FVaCuusWorldMipContentGPUTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	FMipReadback Mip0, Mip1;
+	FMipReadback Mip0, Mip1, Mip2;
 	ENQUEUE_RENDER_COMMAND(VaCuusWorldMipReadback)
-	([&Mip0, &Mip1, Resource](FRHICommandListImmediate& RHICmdList)
+	([&Mip0, &Mip1, &Mip2, Resource](FRHICommandListImmediate& RHICmdList)
 		{
 			FRHITexture* WorldRT = Resource->GetRenderTargetTexture();
-			if (!WorldRT || VaCuusRHI::GetTextureDesc(WorldRT).NumMips < 2)
+			if (!WorldRT || VaCuusRHI::GetTextureDesc(WorldRT).NumMips < 3)
 			{
 				return;
 			}
 			Mip0 = ReadMip(RHICmdList, WorldRT, 0);
 			Mip1 = ReadMip(RHICmdList, WorldRT, 1);
+			Mip2 = ReadMip(RHICmdList, WorldRT, 2);
 		});
 	FlushRenderingCommands();
 
-	if (!TestTrue(TEXT("Both mip readbacks completed"), Mip0.bRead && Mip1.bRead))
+	if (!TestTrue(TEXT("All three mip readbacks completed"), Mip0.bRead && Mip1.bRead && Mip2.bRead))
 	{
 		return false;
 	}
@@ -976,6 +989,9 @@ bool FVaCuusWorldMipContentGPUTest::RunTest(const FString& Parameters)
 	TestClose(TEXT("mip 0 div center (the copy)"), Mip0.At(24, 12), DivColor, 2);
 	TestClose(TEXT("mip 1 over the div equals the div color (the generation)"), Mip1.At(12, 6), DivColor, 6);
 	TestClose(TEXT("mip 1 over the background is transparent black"), Mip1.At(56, 28), FColor(0, 0, 0, 0), 2);
+	// Mip 2 is built from mip 1, not from the copy: a level the chain skipped or half-drew shows here.
+	TestClose(TEXT("mip 2 over the div equals the div color (the chain goes on)"), Mip2.At(6, 3), DivColor, 6);
+	TestClose(TEXT("mip 2 over the background is transparent black"), Mip2.At(24, 12), FColor(0, 0, 0, 0), 2);
 
 	AddInfo(FString::Printf(TEXT("GPU evidence: mip0(24,12)=(%d %d %d %d), mip1(12,6)=(%d %d %d %d), mip1(56,28)=(%d %d %d %d), ")
 							TEXT("%llu cop(ies), %llu generation(s)"),
