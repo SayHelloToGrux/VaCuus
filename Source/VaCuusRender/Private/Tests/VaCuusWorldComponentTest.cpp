@@ -1009,25 +1009,27 @@ bool FVaCuusWorldMipContentGPUTest::RunTest(const FString& Parameters)
 	// UE5's RDG does not use FMemStack, so there this holds trivially.
 	int32 StackBefore = -1;
 	int32 StackAfter = -1;
-	const uint64 GenerationsBeforeProbe = Sink->GetNumMipGenerations();
+	int64 ProbeGenerations = -1;
 	ENQUEUE_RENDER_COMMAND(VaCuusWorldMemStackProbe)
-	([&StackBefore, &StackAfter, Sink, Resource](FRHICommandListImmediate& RHICmdList)
+	([&StackBefore, &StackAfter, &ProbeGenerations, Sink, Resource](FRHICommandListImmediate& RHICmdList)
 		{
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 			const FTextureRHIRef WorldRT(Resource->GetRenderTargetTexture().GetReference());
 #else
 			const FTextureRHIRef WorldRT = Resource->GetRenderTargetTexture();
 #endif
+			// Counted in here: a publish from the still-running UI thread can land between commands.
+			const uint64 GenerationsBefore = Sink->GetNumMipGenerations();
 			StackBefore = FMemStack::Get().GetByteCount();
 			for (int32 Round = 0; Round < 8; ++Round)
 			{
 				Sink->SetDestination_RenderThread(RHICmdList, WorldRT);
 			}
 			StackAfter = FMemStack::Get().GetByteCount();
+			ProbeGenerations = int64(Sink->GetNumMipGenerations() - GenerationsBefore);
 		});
 	FlushRenderingCommands();
-	TestEqual(TEXT("The stack probe generated the chain eight times"),
-		int64(Sink->GetNumMipGenerations() - GenerationsBeforeProbe), int64(8));
+	TestEqual(TEXT("The stack probe generated the chain eight times"), ProbeGenerations, int64(8));
 	TestEqual(TEXT("...and left the render thread's FMemStack as it found it"), StackAfter, StackBefore);
 	AddInfo(FString::Printf(TEXT("Render-thread FMemStack around 8 destination re-sets: %d -> %d bytes"), StackBefore, StackAfter));
 

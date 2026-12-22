@@ -547,13 +547,13 @@ void UVaCuusWorldComponent::SetGenerateMips(bool bInGenerateMips)
 	bGenerateMips = bInGenerateMips;
 
 	// Cheap because the resize path already is: UpdateRenderTarget notices the RT's
-	// bAutoGenerateMips no longer matches, re-inits at the same extent and enqueues
-	// the slot update FIFO behind the resource recreation (spec 2(g)); the slot
-	// update's immediate repaint then refills mip 0 from the replayer's persistent
-	// OutputRT -- and builds the chain when one now exists -- so even an IDLE panel
-	// (no publish coming, the M2 trap) shows pixels again without waiting. Before
-	// registration there is no sink and this is a no-op; OnRegister applies the
-	// property when it builds the RT.
+	// mip state (bAutoGenerateMips; bRenderTargetMips on UE 4.27) no longer matches,
+	// re-inits at the same extent and enqueues the slot update FIFO behind the resource
+	// recreation (spec 2(g)); the slot update's immediate repaint then refills mip 0 from
+	// the replayer's persistent OutputRT -- and builds the chain when one now exists -- so
+	// even an IDLE panel (no publish coming, the M2 trap) shows pixels again without
+	// waiting. Before registration there is no sink and this is a no-op; OnRegister
+	// applies the property when it builds the RT.
 	UpdateRenderTarget();
 }
 
@@ -820,9 +820,14 @@ void UVaCuusWorldComponent::UpdateRenderTarget()
 #endif
 	const auto InitTarget = [this, bUseMips]()
 	{
-		RenderTarget->Filter = bUseMips ? TF_Trilinear : TF_Default;
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
+		// Every field InitDynamicRHI reads is written after the Wait.
 		RenderTargetInitFence.Wait();
+		RenderTarget->Filter = bUseMips ? TF_Trilinear : TF_Default;
+		// CreateResource raises bCanCreateUAV with the flag on Vulkan (TextureRenderTarget2D.cpp:50-53) and
+		// nothing lowers it, so without this a panel once created with mips kept TexCreate_UAV (:511-514)
+		// through every later recreation, mips off included.
+		RenderTarget->bCanCreateUAV = false;
 		RenderTarget->bAutoGenerateMips = bUseMips;
 		RenderTarget->InitCustomFormat(CurrentDrawSize.X, CurrentDrawSize.Y, PF_B8G8R8A8, /*bInForceLinearGamma=*/true);
 		bRenderTargetMips = bUseMips;
@@ -834,6 +839,7 @@ void UVaCuusWorldComponent::UpdateRenderTarget()
 				Target->bAutoGenerateMips = false;
 			});
 #else
+		RenderTarget->Filter = bUseMips ? TF_Trilinear : TF_Default;
 		RenderTarget->bAutoGenerateMips = bUseMips;
 		RenderTarget->InitCustomFormat(CurrentDrawSize.X, CurrentDrawSize.Y, PF_B8G8R8A8, /*bInForceLinearGamma=*/true);
 #endif
