@@ -791,30 +791,29 @@ void UVaCuusWorldComponent::UpdateRenderTarget()
 	// now maintains. TF_Default when off is the class default untouched: the LOD
 	// group's filter, exactly the pre-mips behavior.
 	//
-	// UE 4.27 (HSA-11.5) keeps the flag up only while the resource is created, and lowers it before
-	// anything on the render thread can read it again. Up, it sizes the chain: CreateResource is the
-	// only writer of the private NumMips, and 4.27 counts it CeilToInt(Log2(max side)), one level
-	// short of UE5 and none at all for a side of 1 (TextureRenderTarget2D.cpp:46-58), hence the
-	// side check. Left up, it would hand the chain's CONTENTS to the engine, whose 4.27 generators
-	// are both wrong for a panel on Quest: the raster pass draws each level into a quarter of it
-	// (see the shader classes in VaCuusWorldSink.cpp), and the compute pass every (re)init runs on
-	// Vulkan (UpdateDeferredResource, :597-601, VulkanDynamicRHI.h:406) writes a UAV into
-	// PF_B8G8R8A8, a format Vulkan does not require to support storage. Down, the deferred update
-	// only clears mip 0 and the sink builds every level, on every RHI. The texture keeps the UAV
-	// and GenerateMipCapable flags InitDynamicRHI gave it (:506-514); nothing writes through them,
-	// and a Vulkan device without storage support for the format drops the usage bit at creation
-	// with an engine ensure (VulkanTexture.cpp:431-435).
+	// UE 4.27 (HSA-11.5) keeps the flag up only while the resource is created. Up, it sizes the
+	// chain: CreateResource is the only writer of the private NumMips, and 4.27 counts it
+	// CeilToInt(Log2(max side)) -- one level short of UE5 for a power-of-two side, none for a side of
+	// 1 (TextureRenderTarget2D.cpp:46-58), hence the side check. Left up, it would also hand the
+	// chain's CONTENTS to the engine, which regenerates it in every UpdateDeferredResource (:597-601):
+	// on Vulkan with its compute generator (VulkanDynamicRHI.h:406), a UAV write into PF_B8G8R8A8,
+	// a format Vulkan does not require to support storage. The sink's raster pass builds every level
+	// instead, the same code on every RHI (VaCuusWorldSink.cpp).
 	//
-	// THE FLUSHES make "only while created" hold on the render thread, which reads the flag in
-	// InitDynamicRHI (wanted up) and in every UpdateDeferredResource (wanted down). The first
-	// drains the previous resource's updates -- a second re-init in one frame still has its
-	// predecessor's UpdateResourceImmediate and slot update queued -- before the flag goes up;
-	// the second lets the new resource's InitDynamicRHI run before it comes down. Both are game
-	// thread and the only enqueuer of this object's commands is this function, so no reader
-	// runs in between. A re-init is a creation, a resize or a mips toggle, never a frame.
+	// THE LOWERING is a render command, enqueued right behind the recreation InitCustomFormat
+	// enqueues, so the render thread sees the flag in FIFO order: up in the new resource's
+	// InitDynamicRHI, down in the UpdateResourceImmediate and the slot update below and in every
+	// later update. Up in InitDynamicRHI adds TexCreate_UAV | GenerateMipCapable (:506-514); nothing
+	// writes through them, and a Vulkan device without storage support for the format drops the
+	// usage bit at creation with an engine ensure (VulkanTexture.cpp:431-435; :439-443 in the Oculus
+	// fork). From then on only the render thread touches the flag; this thread keeps the state in
+	// bRenderTargetMips. THE FENCE hands the flag back: the next re-init raises it here, which must
+	// not overtake a lowering or an update still queued from this one (two re-inits in one frame).
+	// RenderTargetInitFence is begun after the slot update and is normally long passed, so its Wait
+	// returns at once.
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 	const bool bUseMips = bGenerateMips && FMath::Max(CurrentDrawSize.X, CurrentDrawSize.Y) > 2;
-	const bool bTargetHasMips = RenderTarget != nullptr && RenderTarget->GetNumMips() > 1;
+	const bool bTargetHasMips = RenderTarget != nullptr && bRenderTargetMips;
 #else
 	const bool bUseMips = bGenerateMips;
 	const bool bTargetHasMips = RenderTarget != nullptr && RenderTarget->bAutoGenerateMips;
@@ -823,11 +822,17 @@ void UVaCuusWorldComponent::UpdateRenderTarget()
 	{
 		RenderTarget->Filter = bUseMips ? TF_Trilinear : TF_Default;
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
-		FlushRenderingCommands();
+		RenderTargetInitFence.Wait();
 		RenderTarget->bAutoGenerateMips = bUseMips;
 		RenderTarget->InitCustomFormat(CurrentDrawSize.X, CurrentDrawSize.Y, PF_B8G8R8A8, /*bInForceLinearGamma=*/true);
-		FlushRenderingCommands();
-		RenderTarget->bAutoGenerateMips = false;
+		bRenderTargetMips = bUseMips;
+		// Raw capture, like the slot update's resource below: UTexture::BeginDestroy fences the render
+		// thread before the object can be freed, so it outlives every command enqueued before it.
+		ENQUEUE_RENDER_COMMAND(VaCuusWorldLowerMipsFlag)(
+			[Target = RenderTarget](FRHICommandListImmediate&)
+			{
+				Target->bAutoGenerateMips = false;
+			});
 #else
 		RenderTarget->bAutoGenerateMips = bUseMips;
 		RenderTarget->InitCustomFormat(CurrentDrawSize.X, CurrentDrawSize.Y, PF_B8G8R8A8, /*bInForceLinearGamma=*/true);
@@ -898,6 +903,11 @@ void UVaCuusWorldComponent::UpdateRenderTarget()
 				LocalSink->SetDestination_RenderThread(RHICmdList, Resource ? Resource->GetRenderTargetTexture() : nullptr);
 #endif
 			});
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		// Passed once the render thread has run everything above (see THE FENCE).
+		RenderTargetInitFence.BeginFence();
+#endif
 
 		if (MaterialInstance)
 		{

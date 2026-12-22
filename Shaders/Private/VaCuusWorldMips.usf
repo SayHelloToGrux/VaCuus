@@ -13,16 +13,15 @@ void MainVS(uint VertexId : SV_VertexID, out float4 Position : SV_POSITION)
 
 // The level above, as an SRV of that level alone: its level 0 is the source mip.
 Texture2D SourceMip;
-// The source level's last texel; an odd side's last destination texel would read one past it.
-int2 SourceMax;
+SamplerState SourceSampler;
+float2 InvDestSize;
 
-// The 2x2 box under the destination texel, read with Load: exact on every RHI, with no sampler
-// and no UV arithmetic for a half-precision fragment stage to round. The pixels are
-// premultiplied, the right form to average.
+// One bilinear tap at the destination texel's centre. For an even source side it lands on the
+// corner the 2x2 source texels under the destination texel share, so it is their exact average;
+// for an odd side it lands where the texel sits geometrically, so no level drifts against mip 0
+// (UE5's FGenerateMips samples the same point). The pixels are premultiplied, the right form to
+// average. Full precision: see FVaCuusWorldMipsPS::ModifyCompilationEnvironment.
 float4 MainPS(float4 Position : SV_POSITION) : SV_Target0
 {
-	const int2 Near = int2(Position.xy) * 2;
-	const int2 Far = min(Near + 1, SourceMax);
-	return 0.25f * (SourceMip.Load(int3(Near, 0)) + SourceMip.Load(int3(Far.x, Near.y, 0)) +
-		SourceMip.Load(int3(Near.x, Far.y, 0)) + SourceMip.Load(int3(Far, 0)));
+	return SourceMip.SampleLevel(SourceSampler, Position.xy * InvDestSize, 0);
 }

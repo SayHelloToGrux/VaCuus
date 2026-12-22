@@ -17,21 +17,23 @@
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "CommonRenderResources.h" // GEmptyVertexDeclaration
 #include "GlobalShader.h"
+#include "Misc/MemStack.h"
 #include "PipelineStateCache.h"
 #include "RenderGraphUtils.h"
 #include "RHIStaticStates.h"
+#include "ShaderCompilerCore.h" // CFLAG_UseFullPrecisionInPS
 #include "ShaderParameterStruct.h"
 
 /**
  * UE 4.27's world panel mip chain, one level from the level above it, on every RHI (HSA-11.5).
  *
- * Not FGenerateMips, whose 4.27 raster pass is what Quest would run: its vertex shader passes
- * the screen rectangle's 0..1 positions straight to SV_Position (ComputeGenerateMips.usf:47-51,
+ * Not FGenerateMips. Its 4.27 raster pass, the one this sink called on mobile, passes the
+ * screen rectangle's 0..1 positions straight to SV_Position (ComputeGenerateMips.usf:47-51,
  * GScreenRectangleVertexBuffer, CommonRenderResources.cpp:26-36), so each level gets a quarter
  * of its pixels and the rest keeps whatever it held. Its compute pass writes a UAV into
  * PF_B8G8R8A8, a format Vulkan does not require to support storage (VaCuusWorldComponent.cpp,
  * UpdateRenderTarget, keeps the engine from running either). One pass for every RHI also means
- * the desktop tests run the code the headset runs.
+ * the desktop tests run the pass the headset runs, if not its Vulkan compile.
  */
 class FVaCuusWorldMipsVS : public FGlobalShader
 {
@@ -48,9 +50,20 @@ public:
 	SHADER_USE_PARAMETER_STRUCT(FVaCuusWorldMipsPS, FGlobalShader);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, SourceMip)
-		SHADER_PARAMETER(FIntPoint, SourceMax)
+		SHADER_PARAMETER_SAMPLER(SamplerState, SourceSampler)
+		SHADER_PARAMETER(FVector2D, InvDestSize)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		// Vulkan on mobile compiles pixel shaders at mediump unless asked otherwise (the Oculus
+		// fork's VulkanBackend.cpp:3989, VulkanShaderCompiler.cpp:3084-3086). At half precision
+		// a pixel position past 1024 loses its .5, and a UV near 1 moves in steps of 1/2048: half
+		// a texel of a 1024-wide level, which a 2048-wide panel's mip 1 is.
+		OutEnvironment.CompilerFlags.Add(CFLAG_UseFullPrecisionInPS);
+	}
 };
 
 IMPLEMENT_GLOBAL_SHADER(FVaCuusWorldMipsVS, "/Plugin/VaCuus/Private/VaCuusWorldMips.usf", "MainVS", SF_Vertex);
@@ -79,7 +92,8 @@ static void AddMipPasses(FRDGBuilder& GraphBuilder, FRDGTextureRef Texture)
 		// the same pair (GenerateMips.cpp:110-112).
 		FVaCuusWorldMipsPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVaCuusWorldMipsPS::FParameters>();
 		PassParameters->SourceMip = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(Texture, MipLevel - 1));
-		PassParameters->SourceMax = MipExtent(Desc, MipLevel - 1) - FIntPoint(1, 1);
+		PassParameters->SourceSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		PassParameters->InvDestSize = FVector2D(1.0f / DestExtent.X, 1.0f / DestExtent.Y);
 		// No load: the triangle covers every pixel of the level.
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(Texture, ERenderTargetLoadAction::ENoAction, MipLevel);
 
@@ -292,6 +306,14 @@ void FVaCuusWorldSink::GenerateDestinationMips(FRHICommandListImmediate& RHICmdL
 	// the TYPE of this path rather than a FRHICommandListImmediate::Get() check() here: a
 	// runtime check parked behind the >1-mip branch is a rule most runs never evaluate,
 	// while the parameter rejects a non-immediate caller at every call site, in every build.
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// UE 4.27's RDG keeps its bookkeeping on the thread's FMemStack (SceneRenderingAllocator
+	// containers, RenderGraphDefinitions.h:291 and :419) and pushes no mark of its own. The
+	// engine's own graphs run under one (UpdateDeferredResource, TextureRenderTarget2D.cpp:579;
+	// Slate's DrawWindow_RenderThread, SlateRHIRenderer.cpp:694); these run in a bare render
+	// command, where without this mark every publish would leave its graph on the stack for good.
+	FMemMark MemMark(FMemStack::Get());
+#endif
 	FRDGBuilder GraphBuilder(RHICmdList);
 
 	CacheRenderTarget(Destination, TEXT("VaCuusWorldPanelMips"), DestinationPooled);
@@ -335,6 +357,7 @@ void FVaCuusWorldSink::GenerateDestinationMips(FRHICommandListImmediate& RHICmdL
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 void FVaCuusWorldSink::ClearDestinationMips(FRHICommandListImmediate& RHICmdList)
 {
+	FMemMark MemMark(FMemStack::Get()); // see GenerateDestinationMips
 	FRDGBuilder GraphBuilder(RHICmdList);
 	CacheRenderTarget(Destination, TEXT("VaCuusWorldPanelMips"), DestinationPooled);
 	VaCuusWorldMipsPrivate::AddMipClearPasses(GraphBuilder, GraphBuilder.RegisterExternalTexture(DestinationPooled));

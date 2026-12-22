@@ -196,21 +196,28 @@ it and builds normally.
     (`D3D11Texture.cpp:2728-2733`), which needs equal mip counts. Into a mips-on panel the call was dropped and
     mip 0 stayed clear, which is why the first port had panel mips off.
   - The chain is built by VaCuus's own raster pass (`VaCuusWorldMips.usf`, `VaCuusWorldSink.cpp`) on every RHI,
-    not by `FGenerateMips`. 4.27's raster generator, the one mobile would run, draws each level into a quarter
-    of it: its vertex shader passes the screen rectangle's 0..1 positions straight to `SV_Position`
-    (`ComputeGenerateMips.usf:47-51`, `CommonRenderResources.cpp:26-36`). Its compute generator writes a UAV
-    into `PF_B8G8R8A8`, which Vulkan does not require to support storage. One pass everywhere also means the
-    desktop tests (`VaCuus.World.MipContentGPU` reads mips 1 and 2) cover the Quest path.
-  - `bAutoGenerateMips` is the only way to give the render target a chain, and with it up the engine runs its
-    own generator at every (re)init (`UpdateDeferredResource`, `TextureRenderTarget2D.cpp:597-601`). The
-    component raises it only while the resource is created and lowers it after a `FlushRenderingCommands`, with
-    a second flush before raising it so no queued update of the previous resource reads it. The texture keeps
-    the `UAV` and `GenerateMipCapable` flags it was created with; nothing writes through them. A Vulkan device
-    without storage support for `B8G8R8A8` drops the storage bit at creation with an engine `ensure`
-    (`VulkanTexture.cpp:431-435`). A fresh destination's lower levels are cleared by the sink.
-  - 4.27 counts the chain as `CeilToInt(Log2(max side))`, one level short of UE5's `FloorLog2 + 1`
-    (`TextureRenderTarget2D.cpp:46-48`): a 128 x 64 panel has 7 mips, not 8. A panel whose longer side is 2 or
-    less has no chain.
+    not by `FGenerateMips`. Each level is one bilinear tap per texel at its centre in the level above, the point
+    UE5's generator samples; the pixel shader is compiled at full precision, because Vulkan on mobile defaults
+    pixel shaders to mediump. 4.27's raster generator, the one VaCuus called on mobile before, draws each level
+    into a quarter of it: its vertex shader passes the screen rectangle's 0..1 positions straight to
+    `SV_Position` (`ComputeGenerateMips.usf:47-51`, `CommonRenderResources.cpp:26-36`). Its compute generator
+    writes a UAV into `PF_B8G8R8A8`, which Vulkan does not require to support storage. The desktop tests
+    (`VaCuus.World.MipContentGPU` reads mips 1 and 2) run the same pass on D3D11; the Vulkan shader compile and
+    image layouts are only exercised on the device.
+  - `bAutoGenerateMips` is the only way to give the render target a chain, and with it up the engine
+    regenerates the chain in every `UpdateDeferredResource` (`TextureRenderTarget2D.cpp:597-601`), with
+    compute on Vulkan. The component raises it only for the resource's creation: a render command enqueued
+    right after `InitCustomFormat` lowers it, so on the render thread `InitDynamicRHI` sees it up and every
+    later update sees it down. The component keeps the mip state itself and waits on a render command fence
+    before raising the flag again. The texture keeps the `UAV` and `GenerateMipCapable` flags it was created
+    with; nothing writes through them. A Vulkan device without storage support for `B8G8R8A8` drops the
+    storage bit at creation with an engine `ensure` (`VulkanTexture.cpp:431-435`, `:439-443` in the Oculus
+    fork). A fresh destination's lower levels are cleared by the sink.
+  - The sink's graphs run in a bare render command, so each holds an `FMemMark`: 4.27's RDG keeps its
+    bookkeeping on `FMemStack` and pushes no mark of its own.
+  - 4.27 counts the chain as `CeilToInt(Log2(max side))` (`TextureRenderTarget2D.cpp:46-48`). For a
+    power-of-two longer side that is one level short of UE5's `FloorLog2 + 1`: a 128 x 64 panel has 7 mips,
+    not 8. A panel whose longer side is 2 or less has no chain.
 - **The model layer holds bound structs by plain pointer** (`TVaCuusThreadSafeStrongPtr`). It takes and drops them
   on the UI thread, and 4.27's `TStrongObjectPtr` is game-thread-only. Native USTRUCTs are never collected; a
   Blueprint user struct bound as a model must be kept alive by its owner.

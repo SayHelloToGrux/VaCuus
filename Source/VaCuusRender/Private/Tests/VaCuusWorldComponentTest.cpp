@@ -2,6 +2,7 @@
 #include "Misc/EngineVersionComparison.h"
 #include "VaCuusLegacyRHICompat.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/MemStack.h"
 
 #include "VaCuus.h"
 #include "VaCuusBasecamp.h"
@@ -705,9 +706,10 @@ bool FVaCuusWorldMipChainTest::RunTest(const FString& Parameters)
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 	// 4.27 raises the flag only while the resource is created, so the chain's contents are the sink's
 	// alone (VaCuusWorldComponent.cpp, UpdateRenderTarget): left up, the engine's own deferred update
-	// would run its 4.27 generator on every (re)init.
+	// would run its 4.27 generator on every (re)init. A render command lowers it; the flush orders
+	// that write before this read. The chain it sized is checked below, where a resource exists.
+	FlushRenderingCommands();
 	TestFalse(TEXT("ON: 4.27 lowers the flag once the resource exists"), RenderTarget->bAutoGenerateMips);
-	TestEqual(TEXT("ON: ...after it sized the chain"), RenderTarget->GetNumMips(), ExpectedNumMips);
 #else
 	TestTrue(TEXT("ON: the RT object asks for mips"), RenderTarget->bAutoGenerateMips);
 #endif
@@ -998,6 +1000,36 @@ bool FVaCuusWorldMipContentGPUTest::RunTest(const FString& Parameters)
 		Mip0.At(24, 12).R, Mip0.At(24, 12).G, Mip0.At(24, 12).B, Mip0.At(24, 12).A, Mip1.At(12, 6).R, Mip1.At(12, 6).G,
 		Mip1.At(12, 6).B, Mip1.At(12, 6).A, Mip1.At(56, 28).R, Mip1.At(56, 28).G, Mip1.At(56, 28).B, Mip1.At(56, 28).A,
 		Sink->GetNumCopies(), Sink->GetNumMipGenerations()));
+
+	// THE GRAPHS LEAVE NOTHING ON THE RENDER THREAD'S STACK (HSA-11.5). UE 4.27's RDG keeps its
+	// bookkeeping on FMemStack, and the sink builds its graphs in bare render commands; without a
+	// mark of their own every publish of a mips-on panel left its graph there for good
+	// (VaCuusWorldSink.cpp, GenerateDestinationMips). Re-setting the same destination runs both of
+	// them, the lower levels' clear and, through the repaint, the copy's generation, eight times.
+	// UE5's RDG does not use FMemStack, so there this holds trivially.
+	int32 StackBefore = -1;
+	int32 StackAfter = -1;
+	const uint64 GenerationsBeforeProbe = Sink->GetNumMipGenerations();
+	ENQUEUE_RENDER_COMMAND(VaCuusWorldMemStackProbe)
+	([&StackBefore, &StackAfter, Sink, Resource](FRHICommandListImmediate& RHICmdList)
+		{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+			const FTextureRHIRef WorldRT(Resource->GetRenderTargetTexture().GetReference());
+#else
+			const FTextureRHIRef WorldRT = Resource->GetRenderTargetTexture();
+#endif
+			StackBefore = FMemStack::Get().GetByteCount();
+			for (int32 Round = 0; Round < 8; ++Round)
+			{
+				Sink->SetDestination_RenderThread(RHICmdList, WorldRT);
+			}
+			StackAfter = FMemStack::Get().GetByteCount();
+		});
+	FlushRenderingCommands();
+	TestEqual(TEXT("The stack probe generated the chain eight times"),
+		int64(Sink->GetNumMipGenerations() - GenerationsBeforeProbe), int64(8));
+	TestEqual(TEXT("...and left the render thread's FMemStack as it found it"), StackAfter, StackBefore);
+	AddInfo(FString::Printf(TEXT("Render-thread FMemStack around 8 destination re-sets: %d -> %d bytes"), StackBefore, StackAfter));
 
 	Component->UnregisterComponent();
 	if (TestTrue(TEXT("UI frames ran after the unregister"), RunFrames(*UIThread, 2)))

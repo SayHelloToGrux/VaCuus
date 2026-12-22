@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Components/MeshComponent.h"
+#include "Misc/EngineVersionComparison.h"
+#include "RenderCommandFence.h"
 
 #include "VaCuusWorldComponent.generated.h"
 
@@ -333,6 +335,14 @@ private:
 	// Raw pointer, not TObjectPtr: UE 4.27's header tool does not know TObjectPtr, and both engines' tools accept this.
 	UPROPERTY(Transient)
 	UTextureRenderTarget2D* RenderTarget = nullptr;
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	/** UE 4.27: whether RenderTarget was last created with a chain. Its own bAutoGenerateMips goes down after creation (UpdateRenderTarget). */
+	bool bRenderTargetMips = false;
+
+	/** UE 4.27: passed once the render thread has run the last (re)init's commands, the flag lowering included (UpdateRenderTarget). */
+	FRenderCommandFence RenderTargetInitFence;
+#endif
 
 	/** See GetMaterialInstance(). */
 	// Raw pointer, not TObjectPtr: UE 4.27's header tool does not know TObjectPtr, and both engines' tools accept this.
